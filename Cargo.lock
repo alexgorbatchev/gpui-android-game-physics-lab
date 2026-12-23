@@ -3440,7 +3440,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-android-game-physics-lab"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -3465,8 +3465,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-mobile-updater"
-version = "0.1.0"
-source = "git+https://github.com/alexgorbatchev/gpui-mobile-updater?rev=edb0ce773d640c69e8aa4fa8b6dcd8c65464253e#edb0ce773d640c69e8aa4fa8b6dcd8c65464253e"
+version = "0.2.0"
+source = "git+https://github.com/alexgorbatchev/gpui-mobile-updater?rev=00ad206c8f4782f133b624acfa68d3057dee8b8c#00ad206c8f4782f133b624acfa68d3057dee8b8c"
 dependencies = [
  "jni 0.22.5",
  "log",

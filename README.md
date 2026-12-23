@@ -27,7 +27,7 @@
 - On the desktop each 3D frame is always copied, so 3D frame rates there are lower than the engines alone would allow.
 - Avian runs in a Bevy world of its own without a renderer, so its physics time excludes drawing.
 - The app stops drawing and simulating in the background.
-- The Android app fetches a small file from this repository's latest release when it opens, and again on return at most once an hour. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
+- The Android app fetches a small file from this repository's latest release when it opens, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
 - The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
 - Jelly needs soft bodies, which only Rapier has here.
 

@@ -3,6 +3,7 @@
 use std::{
     fs,
     sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
 };
 
 use android_activity::AndroidApp;
@@ -11,6 +12,9 @@ use gpui_mobile::android::{host, jni};
 use gpui_mobile_updater::Updater;
 
 use crate::{lab::Lab, scene::Scene, settings::Engine, settings::Tweaks, ui, update::Ask};
+
+/// The least time between checks for a new version on return to the app.
+const RECHECK: Duration = Duration::from_secs(15 * 60);
 
 /// The top and bottom insets, as the bits of an `f32`.
 static INSETS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
@@ -92,6 +96,9 @@ fn android_main(app: AndroidApp) {
                     .detach();
                     let mut lab = Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default());
                     lab.updates.drive = updater.map(|updater| {
+                        // On every launch, and on return after a while away.
+                        updater.check_every(RECHECK);
+                        updater.check();
                         Box::new(move |ask| match ask {
                             Ask::Install => updater.install(),
                             Ask::Cancel => updater.cancel(),
