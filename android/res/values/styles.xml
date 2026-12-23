@@ -1,0 +1,8 @@
+<resources>
+    <color name="backdrop">#10141C</color>
+    <style name="Lab" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+    </style>
+</resources>

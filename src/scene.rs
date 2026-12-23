@@ -1,0 +1,535 @@
+//! The scenes, described once and built by any engine.
+//!
+//! Flat scenes lie in the plane z = 0 and turn about z alone, so both dimensions share
+//! every type here.
+
+use bevy::math::{Quat, Vec2, Vec3};
+
+use crate::settings::Space;
+
+/// Half the width of a flat arena, in meters. Its height follows the screen.
+pub const FLAT_HALF_WIDTH: f32 = 5.0;
+/// Half the side of the 3D floor, in meters.
+pub const FLOOR_HALF: f32 = 11.0;
+/// How many palette colors moving bodies cycle through.
+pub const COLORS: u8 = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// A circle or sphere.
+    Ball(f32),
+    /// Half extents. A flat scene ignores the third.
+    Cuboid(Vec3),
+    /// Half the straight part, then the radius; it stands along y.
+    Capsule(f32, f32),
+    /// A regular polygon, by corners and radius. Flat scenes only.
+    Polygon(u8, f32),
+}
+
+impl Shape {
+    /// The box around it before it turns.
+    pub fn half_extents(self) -> Vec3 {
+        match self {
+            Self::Ball(r) | Self::Polygon(_, r) => Vec3::splat(r),
+            Self::Cuboid(half) => half,
+            Self::Capsule(half, r) => Vec3::new(r, half + r, r),
+        }
+    }
+
+    /// A polygon's corners, counterclockwise.
+    pub fn corners(sides: u8, radius: f32) -> Vec<Vec2> {
+        (0..sides)
+            .map(|k| {
+                Vec2::from_angle(f32::from(k) / f32::from(sides) * std::f32::consts::TAU) * radius
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    pub shape: Shape,
+    pub at: Vec3,
+    pub turn: Quat,
+    pub fixed: bool,
+    pub color: u8,
+    pub density: f32,
+    pub velocity: Vec3,
+    /// It returns to where it began after falling out of the scene.
+    pub recycled: bool,
+}
+
+impl Body {
+    pub fn new(shape: Shape, at: Vec3) -> Self {
+        Self {
+            shape,
+            at,
+            turn: Quat::IDENTITY,
+            fixed: false,
+            color: 0,
+            density: 1.0,
+            velocity: Vec3::ZERO,
+            recycled: false,
+        }
+    }
+
+    fn wall(shape: Shape, at: Vec3) -> Self {
+        Self {
+            fixed: true,
+            ..Self::new(shape, at)
+        }
+    }
+
+    fn color(mut self, k: usize) -> Self {
+        self.color = (k % COLORS as usize) as u8;
+        self
+    }
+
+    fn angle(mut self, radians: f32) -> Self {
+        self.turn = Quat::from_rotation_z(radians);
+        self
+    }
+}
+
+/// Two bodies that turn freely about a shared point.
+#[derive(Clone, Copy, Debug)]
+pub struct Joint {
+    pub a: usize,
+    pub b: usize,
+    /// In world space, where the bodies start.
+    pub anchor: Vec3,
+    /// Least and greatest angle between the two, in flat scenes.
+    pub limits: Option<(f32, f32)>,
+    /// Drawn as a cable.
+    pub cable: bool,
+}
+
+/// A deformable disk.
+#[derive(Clone, Copy, Debug)]
+pub struct Blob {
+    pub at: Vec2,
+    pub radius: f32,
+    pub color: u8,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Recipe {
+    pub bodies: Vec<Body>,
+    pub joints: Vec<Joint>,
+    pub blobs: Vec<Blob>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scene {
+    Pile,
+    Pyramid,
+    Galton,
+    Chains,
+    Ragdolls,
+    Jelly,
+    Heap,
+    Wrecking,
+    Dominoes,
+    Bridge,
+}
+
+impl Scene {
+    pub const ALL: [Self; 10] = [
+        Self::Pile,
+        Self::Pyramid,
+        Self::Galton,
+        Self::Chains,
+        Self::Ragdolls,
+        Self::Jelly,
+        Self::Heap,
+        Self::Wrecking,
+        Self::Dominoes,
+        Self::Bridge,
+    ];
+
+    pub fn space(self) -> Space {
+        match self {
+            Self::Pile
+            | Self::Pyramid
+            | Self::Galton
+            | Self::Chains
+            | Self::Ragdolls
+            | Self::Jelly => Space::Flat,
+            Self::Heap | Self::Wrecking | Self::Dominoes | Self::Bridge => Space::Solid,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pile | Self::Heap => "Pile",
+            Self::Pyramid => "Pyramid",
+            Self::Galton => "Galton",
+            Self::Chains => "Chains",
+            Self::Ragdolls => "Ragdolls",
+            Self::Jelly => "Jelly",
+            Self::Wrecking => "Wrecking ball",
+            Self::Dominoes => "Dominoes",
+            Self::Bridge => "Bridge",
+        }
+    }
+
+    /// The scene with about `count` moving bodies. `height` is a flat arena's.
+    pub fn build(self, count: u32, height: f32) -> Recipe {
+        let count = count as usize;
+        let mut recipe = Recipe::default();
+        match self.space() {
+            Space::Flat => arena(&mut recipe, height, self == Self::Galton),
+            Space::Solid => floor(&mut recipe),
+        }
+        let mut dice = Dice(0x9E37_79B9);
+        match self {
+            Self::Pile => {
+                for k in 0..count {
+                    let body = flat_body(&mut dice, k).at_grid(k, 9, 1.0, height * 0.35);
+                    recipe.bodies.push(body);
+                }
+            }
+            Self::Pyramid => pyramid(&mut recipe, count),
+            Self::Galton => galton(&mut recipe, count, height, &mut dice),
+            Self::Chains => chains(&mut recipe, count, height),
+            Self::Ragdolls => {
+                for k in 0..(count / 11).max(1) {
+                    let x = (k % 4) as f32 * 2.3 - 3.45 + dice.spread(0.2);
+                    ragdoll(
+                        &mut recipe,
+                        Vec2::new(x, 3.0 + (k / 4) as f32 * 3.2),
+                        dice.spread(0.5),
+                        k,
+                    );
+                }
+            }
+            Self::Jelly => {
+                for k in 0..(count / 16).max(1) {
+                    recipe.blobs.push(Blob {
+                        at: Vec2::new(
+                            (k % 4) as f32 * 2.3 - 3.45 + dice.spread(0.25),
+                            2.0 + (k / 4) as f32 * 2.2,
+                        ),
+                        radius: 0.7 + dice.unit() * 0.25,
+                        color: k as u8 % COLORS,
+                    });
+                }
+                for k in 0..count / 8 {
+                    let body = flat_body(&mut dice, k).at_grid(k, 9, 1.0, height * 0.7);
+                    recipe.bodies.push(body);
+                }
+            }
+            Self::Heap => {
+                for k in 0..count {
+                    recipe.bodies.push(solid_body(&mut dice, k));
+                }
+            }
+            Self::Wrecking => wrecking(&mut recipe, count),
+            Self::Dominoes => dominoes(&mut recipe, count),
+            Self::Bridge => bridge(&mut recipe, count, &mut dice),
+        }
+        recipe
+    }
+}
+
+impl Body {
+    /// Puts it in slot `k` of a loose grid that fills upward from `base`.
+    fn at_grid(mut self, k: usize, columns: usize, gap: f32, base: f32) -> Self {
+        self.at = Vec3::new(
+            ((k % columns) as f32 - (columns - 1) as f32 / 2.0) * gap
+                + (k / columns % 2) as f32 * 0.12,
+            base + (k / columns) as f32 * gap * 0.8,
+            0.0,
+        );
+        self
+    }
+}
+
+/// A small repeatable source of variety, so every engine gets the same scene.
+pub struct Dice(pub u32);
+
+impl Dice {
+    pub fn unit(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    pub fn spread(&mut self, reach: f32) -> f32 {
+        (self.unit() * 2.0 - 1.0) * reach
+    }
+}
+
+pub fn flat_body(dice: &mut Dice, k: usize) -> Body {
+    let size = 0.18 + dice.unit() * 0.16;
+    let shape = match k % 5 {
+        0 | 1 => Shape::Ball(size),
+        2 => Shape::Cuboid(Vec3::new(size, size * 0.8, 1.0)),
+        3 => Shape::Capsule(size * 0.8, size * 0.6),
+        _ => Shape::Polygon(3 + (k / 5 % 4) as u8, size * 1.15),
+    };
+    Body::new(shape, Vec3::ZERO)
+        .color(k)
+        .angle(dice.spread(1.5))
+}
+
+pub fn solid_body(dice: &mut Dice, k: usize) -> Body {
+    // A few sizes rather than any, so capsules can share meshes.
+    let size = 0.3 + (dice.unit() * 4.0).floor() * 0.07;
+    let shape = match k % 3 {
+        0 => Shape::Ball(size),
+        1 => Shape::Cuboid(Vec3::new(size, size * 0.8, size * 0.9)),
+        _ => Shape::Capsule(size * 0.8, size * 0.7),
+    };
+    let ring = Vec2::from_angle(k as f32 * 2.4) * (0.6 + dice.unit() * 2.4);
+    let mut body = Body::new(shape, Vec3::new(ring.x, 2.0 + k as f32 * 0.16, ring.y)).color(k);
+    body.turn = Quat::from_rotation_x(dice.spread(3.0)) * Quat::from_rotation_z(dice.spread(3.0));
+    body
+}
+
+fn arena(recipe: &mut Recipe, height: f32, open: bool) {
+    let side = Shape::Cuboid(Vec3::new(0.5, height, 1.0));
+    for x in [-1.0, 1.0] {
+        let at = Vec3::new(x * (FLAT_HALF_WIDTH + 0.5), height / 2.0, 0.0);
+        recipe.bodies.push(Body::wall(side, at));
+    }
+    if !open {
+        recipe.bodies.push(Body::wall(
+            Shape::Cuboid(Vec3::new(FLAT_HALF_WIDTH + 1.0, 0.5, 1.0)),
+            Vec3::new(0.0, -0.4, 0.0),
+        ));
+    }
+}
+
+fn floor(recipe: &mut Recipe) {
+    recipe.bodies.push(Body::wall(
+        Shape::Cuboid(Vec3::new(FLOOR_HALF, 0.5, FLOOR_HALF)),
+        Vec3::new(0.0, -0.5, 0.0),
+    ));
+}
+
+fn pyramid(recipe: &mut Recipe, count: usize) {
+    let half = Vec3::new(0.28, 0.2, 1.0);
+    let rows = ((count as f32 * 2.0).sqrt() as usize).clamp(2, 17);
+    for row in 0..rows {
+        for k in 0..rows - row {
+            let x = (k as f32 - (rows - row - 1) as f32 / 2.0) * (half.x * 2.0 + 0.02);
+            let y = 0.1 + half.y + row as f32 * (half.y * 2.0 + 0.005);
+            recipe
+                .bodies
+                .push(Body::new(Shape::Cuboid(half), Vec3::new(x, y, 0.0)).color(row));
+        }
+    }
+}
+
+fn galton(recipe: &mut Recipe, count: usize, height: f32, dice: &mut Dice) {
+    for row in 0..11 {
+        for k in 0..13 {
+            let x = (k as f32 - 6.0) * 0.8 + (row % 2) as f32 * 0.4;
+            let y = height * 0.32 + row as f32 * height * 0.045;
+            recipe
+                .bodies
+                .push(Body::wall(Shape::Ball(0.1), Vec3::new(x, y, 0.0)));
+        }
+    }
+    for k in 0..=12 {
+        recipe.bodies.push(Body::wall(
+            Shape::Cuboid(Vec3::new(0.05, height * 0.1, 1.0)),
+            Vec3::new((k as f32 - 6.0) * 0.8, height * 0.1, 0.0),
+        ));
+    }
+    for k in 0..count {
+        let at = Vec3::new(dice.spread(0.5), height * 0.9 + k as f32 * 0.24, 0.0);
+        let mut body = Body::new(Shape::Ball(0.15), at).color(k);
+        body.recycled = true;
+        recipe.bodies.push(body);
+    }
+}
+
+fn chains(recipe: &mut Recipe, count: usize, height: f32) {
+    let (half, radius) = (0.16, 0.07);
+    let pitch = half * 2.0 + radius;
+    let links = ((height * 0.55 / pitch) as usize).clamp(4, 30);
+    let ropes = (count / links).clamp(1, 7);
+    for rope in 0..ropes {
+        let x = (rope as f32 - (ropes - 1) as f32 / 2.0) * (8.0 / ropes as f32);
+        let top = Vec3::new(x, height * 0.92, 0.0);
+        let mut last = recipe.bodies.len();
+        recipe.bodies.push(Body::wall(Shape::Ball(0.12), top));
+        for k in 0..links {
+            let next = recipe.bodies.len();
+            // Strung out sideways, so the ropes swing from the start.
+            let hang = Quat::from_rotation_z(0.9);
+            let along = hang * Vec3::NEG_Y;
+            let shape = Shape::Capsule(half, radius);
+            let mut link = Body::new(shape, top + along * pitch * (k as f32 + 0.5)).color(rope);
+            link.turn = hang;
+            recipe.bodies.push(link);
+            recipe.joints.push(Joint {
+                a: last,
+                b: next,
+                anchor: top + along * pitch * k as f32,
+                limits: None,
+                cable: false,
+            });
+            last = next;
+        }
+        let along = Quat::from_rotation_z(0.9) * Vec3::NEG_Y;
+        let next = recipe.bodies.len();
+        let at = top + along * (pitch * links as f32 + 0.3);
+        recipe
+            .bodies
+            .push(Body::new(Shape::Ball(0.3), at).color(rope));
+        recipe.joints.push(Joint {
+            a: last,
+            b: next,
+            anchor: top + along * pitch * links as f32,
+            limits: None,
+            cable: false,
+        });
+    }
+}
+
+fn ragdoll(recipe: &mut Recipe, at: Vec2, lean: f32, k: usize) {
+    let lean = Quat::from_rotation_z(lean);
+    let first = recipe.bodies.len();
+    let place = |x: f32, y: f32| at.extend(0.0) + lean * Vec3::new(x, y, 0.0);
+    // Head, chest, hips, then each side's arm and leg from the body outward.
+    let parts = [
+        (Shape::Ball(0.24), 0.0, 1.02),
+        (Shape::Cuboid(Vec3::new(0.27, 0.28, 1.0)), 0.0, 0.48),
+        (Shape::Cuboid(Vec3::new(0.23, 0.15, 1.0)), 0.0, 0.03),
+        (Shape::Capsule(0.13, 0.09), -0.38, 0.52),
+        (Shape::Capsule(0.13, 0.08), -0.38, 0.12),
+        (Shape::Capsule(0.13, 0.09), 0.38, 0.52),
+        (Shape::Capsule(0.13, 0.08), 0.38, 0.12),
+        (Shape::Capsule(0.17, 0.1), -0.13, -0.38),
+        (Shape::Capsule(0.17, 0.09), -0.13, -0.88),
+        (Shape::Capsule(0.17, 0.1), 0.13, -0.38),
+        (Shape::Capsule(0.17, 0.09), 0.13, -0.88),
+    ];
+    for (shape, x, y) in parts {
+        let mut body = Body::new(shape, place(x, y)).color(k);
+        body.turn = lean;
+        recipe.bodies.push(body);
+    }
+    let joints = [
+        (1, 0, 0.0, 0.77, 0.4),
+        (1, 2, 0.0, 0.19, 0.3),
+        (1, 3, -0.36, 0.7, 1.6),
+        (3, 4, -0.38, 0.32, 1.2),
+        (1, 5, 0.36, 0.7, 1.6),
+        (5, 6, 0.38, 0.32, 1.2),
+        (2, 7, -0.13, -0.12, 1.0),
+        (7, 8, -0.13, -0.63, 1.2),
+        (2, 9, 0.13, -0.12, 1.0),
+        (9, 10, 0.13, -0.63, 1.2),
+    ];
+    for (a, b, x, y, reach) in joints {
+        recipe.joints.push(Joint {
+            a: first + a,
+            b: first + b,
+            anchor: place(x, y),
+            limits: Some((-reach, reach)),
+            cable: false,
+        });
+    }
+}
+
+fn wrecking(recipe: &mut Recipe, count: usize) {
+    let half = Vec3::new(0.5, 0.25, 0.25);
+    let columns = 9;
+    for k in 0..count {
+        let (row, column) = (k / columns, k % columns);
+        let x = (column as f32 - (columns - 1) as f32 / 2.0) * 1.02 + (row % 2) as f32 * 0.5;
+        let at = Vec3::new(x - 0.25, half.y + row as f32 * 0.5, 0.0);
+        recipe
+            .bodies
+            .push(Body::new(Shape::Cuboid(half), at).color(row));
+    }
+    let pivot = Vec3::new(0.0, 13.0, 0.0);
+    let anchor = recipe.bodies.len();
+    recipe.bodies.push(Body::wall(Shape::Ball(0.2), pivot));
+    let mut ball = Body::new(Shape::Ball(1.1), Vec3::new(0.0, 8.0, 9.7)).color(2);
+    ball.density = 5.0;
+    recipe.bodies.push(ball);
+    recipe.joints.push(Joint {
+        a: anchor,
+        b: anchor + 1,
+        anchor: pivot,
+        limits: None,
+        cable: true,
+    });
+}
+
+fn dominoes(recipe: &mut Recipe, count: usize) {
+    let half = Vec3::new(0.32, 0.6, 0.08);
+    // A spiral that winds outward at a constant gap between tiles.
+    let (mut angle, gap) = (4.0_f32, 0.62);
+    for k in 0..count {
+        let radius = 0.35 * angle;
+        if radius > FLOOR_HALF - 1.0 {
+            break;
+        }
+        let at = Vec3::new(angle.cos() * radius, half.y, angle.sin() * radius);
+        let mut tile = Body::new(Shape::Cuboid(half), at).color(k / 6);
+        // Face along the path.
+        tile.turn = Quat::from_rotation_y(-angle);
+        if k == 0 {
+            let along = Vec3::new(-angle.sin(), 0.0, angle.cos());
+            let mut ball = Body::new(Shape::Ball(0.3), at + along * -1.2 + Vec3::Y * 0.3).color(2);
+            ball.density = 4.0;
+            ball.velocity = along * 5.0;
+            recipe.bodies.push(ball);
+        }
+        recipe.bodies.push(tile);
+        angle += gap / radius;
+    }
+}
+
+fn bridge(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    let planks = 16;
+    let half = Vec3::new(0.38, 0.08, 1.3);
+    let pitch = 0.82;
+    let start = -(planks as f32) / 2.0 * pitch;
+    let y = 3.0;
+    let mut last = recipe.bodies.len();
+    let tower = Shape::Cuboid(Vec3::new(0.6, 1.6, 1.5));
+    recipe
+        .bodies
+        .push(Body::wall(tower, Vec3::new(start - 0.6, 1.6, 0.0)));
+    recipe
+        .bodies
+        .push(Body::wall(tower, Vec3::new(-start + 0.6, 1.6, 0.0)));
+    let far = last + 1;
+    for k in 0..=planks {
+        let next = if k == planks {
+            far
+        } else {
+            recipe.bodies.len()
+        };
+        let x = start + k as f32 * pitch;
+        if k < planks {
+            let mut plank =
+                Body::new(Shape::Cuboid(half), Vec3::new(x + pitch / 2.0, y, 0.0)).color(k / 2);
+            plank.density = 2.0;
+            recipe.bodies.push(plank);
+        }
+        for z in [-1.1, 1.1] {
+            recipe.joints.push(Joint {
+                a: last,
+                b: next,
+                anchor: Vec3::new(x, y, z),
+                limits: None,
+                cable: false,
+            });
+        }
+        last = next;
+    }
+    for k in 0..count.saturating_sub(planks) {
+        let mut body = solid_body(dice, k);
+        body.at = Vec3::new(dice.spread(5.0), 5.5 + k as f32 * 0.22, dice.spread(0.8));
+        recipe.bodies.push(body);
+    }
+}

@@ -1,0 +1,859 @@
+//! The interface around the scene.
+
+use bevy::math::Vec2;
+use ely_core::{
+    buttons::Button,
+    forms::{Slider, Switch},
+    primitives::{Icon, IconName, Tooltip},
+    theme::{ActiveTheme, ControlSize, Density, IconSize, Mode, Radius, TextSize, Theme},
+};
+use gpui::{
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, TouchDragEvent,
+    TouchPhase, Window, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
+};
+
+use crate::{
+    lab::{Lab, Reach, Tool},
+    settings::{Engine, Paint, Route, Space, Tweaks},
+    stats::GRAPH,
+};
+
+/// How tall a control is, in points: about a fingertip.
+const TARGET: f32 = 40.0;
+
+/// The dark theme, with controls large enough for a finger.
+pub fn init(cx: &mut App) -> anyhow::Result<()> {
+    ely_core::init(cx)?;
+    Theme::set_mode_now(Mode::Dark, cx);
+    Theme::update(cx, |theme| {
+        theme.density = Density::Comfortable;
+        // Slider tracks and knobs, which the theme draws too close to the panel's own color.
+        theme.colors.border = rgb(0x74_74_74).into();
+        theme.colors.border_strong = rgb(0xc8_c8_c8).into();
+    });
+    Ok(())
+}
+
+/// Space the system's own bars take from the top and bottom, in points.
+fn insets() -> (f32, f32) {
+    #[cfg(target_os = "android")]
+    return crate::android::insets();
+    #[cfg(not(target_os = "android"))]
+    (0.0, 0.0)
+}
+
+impl Render for Lab {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A phone stops drawing an app it has put away.
+        if window.is_window_active() || !cfg!(target_os = "android") {
+            window.request_animation_frame();
+        }
+        let (top, bottom) = insets();
+        let colors = cx.theme().colors.clone();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .font_family(cx.theme().font_family.clone())
+            .text_size(cx.theme().text_size(TextSize::Base))
+            .text_color(colors.fg)
+            .child(self.header(cx).pt(px(top + 8.0)))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(scene(cx.entity()))
+                    .when(self.show_stats, |area| area.child(self.nerd_stats(cx)))
+                    .when_some(self.notice(), |area, notice| {
+                        area.bg(rgb(crate::palette::BACKDROP)).child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(colors.fg_muted)
+                                .child(notice),
+                        )
+                    }),
+            )
+            .when(self.show_tweaks, |root| root.child(self.tweak_sheet(cx)))
+            .child(self.toolbar(cx).pb(px(bottom + 8.0)))
+    }
+}
+
+impl Lab {
+    fn notice(&self) -> Option<&'static str> {
+        (self.space() == Space::Solid && self.rendered.is_none())
+            .then(|| self.trouble.unwrap_or("Starting Bevy…"))
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let lab = cx.entity();
+        let space = self.space();
+        let engine = self.sim.engine;
+        let spaces = segments(
+            &lab,
+            "space",
+            [("2D", Space::Flat), ("3D", Space::Solid)],
+            space,
+            Lab::enter,
+            cx,
+        );
+        let engines = segments(
+            &lab,
+            "engine",
+            Engine::ALL
+                .into_iter()
+                .filter(|engine| engine.space() == space)
+                .map(|engine| (engine.name(), engine)),
+            engine,
+            |lab, engine| lab.show(engine, lab.sim.scene),
+            cx,
+        );
+        let scenes = segments(
+            &lab,
+            "scene",
+            self.scenes().map(|scene| (scene.name(), scene)),
+            self.sim.scene,
+            |lab, scene| lab.show(lab.sim.engine, scene),
+            cx,
+        );
+        let colors = &cx.theme().colors;
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(8.0))
+            .px(px(12.0))
+            .pb(px(8.0))
+            .bg(colors.surface)
+            .border_b_1()
+            .border_color(colors.active)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(div().flex_none().child(spaces))
+                    .child(div().flex_1().min_w_0().child(engines)),
+            )
+            .child(div().min_w_0().child(scenes))
+    }
+
+    fn toolbar(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let lab = cx.entity();
+        let picker = segments(
+            &lab,
+            "tool",
+            [
+                ("Grab", Tool::Grab),
+                ("Spawn", Tool::Spawn),
+                ("Blast", Tool::Blast),
+            ],
+            self.tool,
+            |lab, tool| lab.tool = tool,
+            cx,
+        );
+        let colors = cx.theme().colors.clone();
+        let radius = cx.theme().radius(Radius::Md);
+        let button = |id: &'static str, icon, name: &'static str, on: bool, act: fn(&mut Lab)| {
+            let press = update(&lab, move |lab, _: &gpui::ClickEvent| act(lab));
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .aria_label(name)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(TARGET))
+                .rounded(radius)
+                .cursor_pointer()
+                .when(on, |button| button.bg(colors.active))
+                .child(Icon::new(icon).size(IconSize::Md).color(colors.fg))
+                .tooltip(Tooltip::text(name))
+                .on_click(press)
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .gap(px(2.0))
+            .px(px(12.0))
+            .pt(px(8.0))
+            .bg(colors.surface)
+            .border_t_1()
+            .border_color(colors.active)
+            .child(div().min_w_0().child(picker))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(if self.paused {
+                        button("run", IconName::Play, "Run", false, |lab| {
+                            lab.paused = false
+                        })
+                    } else {
+                        button("run", IconName::Pause, "Pause", false, |lab| {
+                            lab.paused = true
+                        })
+                    })
+                    .child(button(
+                        "step",
+                        IconName::StepForward,
+                        "Step once",
+                        false,
+                        Lab::single_step,
+                    ))
+                    .child(button(
+                        "reset",
+                        IconName::RotateCcw,
+                        "Reset the scene",
+                        false,
+                        Lab::reset,
+                    ))
+                    .child(button(
+                        "stats",
+                        IconName::Activity,
+                        "Nerd stats",
+                        self.show_stats,
+                        |lab| lab.show_stats = !lab.show_stats,
+                    ))
+                    .child(button(
+                        "tweaks",
+                        IconName::SlidersHorizontal,
+                        "Tweaks",
+                        self.show_tweaks,
+                        |lab| lab.show_tweaks = !lab.show_tweaks,
+                    )),
+            )
+    }
+
+    /// The panel over the scene. Shorter while the tweak sheet is open.
+    fn nerd_stats(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let colors = theme.colors.clone();
+        let rows = self.figures(self.show_tweaks);
+        div()
+            .absolute()
+            .top(px(8.0))
+            .left(px(12.0))
+            .w(px(276.0))
+            .p(px(8.0))
+            .rounded(theme.radius(Radius::Lg))
+            .bg(gpui::hsla(0.61, 0.28, 0.06, 0.8))
+            .font_family(theme.mono_family.clone())
+            .text_size(px(10.0))
+            .line_height(px(14.0))
+            .child(graph(self.stats.graph()))
+            .children(rows.into_iter().map(move |(name, value)| {
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(54.0))
+                            .text_color(colors.fg_muted)
+                            .child(name),
+                    )
+                    .child(div().flex_1().min_w_0().child(value))
+            }))
+    }
+
+    fn figures(&self, short: bool) -> Vec<(&'static str, String)> {
+        let (stats, counts) = (&self.stats, &self.counts);
+        let (pace, costs, process) = (stats.pace, stats.costs, stats.process);
+        let solid = self.space() == Space::Solid;
+        let mut rows = vec![
+            ("fps", format!("{:.1}", pace.fps)),
+            (
+                "frame ms",
+                format!(
+                    "p50 {:.1}  p95 {:.1}  p99 {:.1}",
+                    pace.median, pace.p95, pace.p99
+                ),
+            ),
+            (
+                "physics",
+                format!(
+                    "{:.2} ms  ({:.1} steps of {:.1} ms)",
+                    costs.physics,
+                    costs.steps,
+                    1000.0 / self.tweaks.hertz as f32
+                ),
+            ),
+        ];
+        let shared = self.tweaks.route == Route::Shared && cfg!(target_os = "android");
+        rows.push((
+            "draw ms",
+            match (solid, shared) {
+                (false, _) => format!("gpui {:.2}", costs.paint),
+                (true, true) => format!("bevy {:.1}  gpui {:.2}", costs.stage, costs.paint),
+                (true, false) => format!(
+                    "bevy {:.1}  copy {:.1}  gpui {:.2}",
+                    costs.stage, costs.copy, costs.paint
+                ),
+            },
+        ));
+        rows.push((
+            "bodies",
+            format!("{}  awake {}", self.sim.moving(), counts.awake),
+        ));
+        if short {
+            return rows;
+        }
+        rows.push((
+            "contacts",
+            format!("{}  joints {}", counts.contacts, counts.joints),
+        ));
+        rows.push((
+            "solver",
+            format!(
+                "{} substeps  islands {}",
+                self.tweaks.substeps,
+                counts.islands.map_or("n/a".into(), |n| n.to_string())
+            ),
+        ));
+        rows.push(("dropped", format!("{} steps", stats.dropped)));
+        rows.push((
+            "memory",
+            match counts.memory {
+                Some(engine) => format!(
+                    "{} MB  engine {:.1} MB",
+                    process.memory >> 20,
+                    engine as f64 / 1_048_576.0
+                ),
+                None => format!("{} MB", process.memory >> 20),
+            },
+        ));
+        rows.push((
+            "cpu",
+            format!("{:.2} cores  {} threads", process.cores, process.threads),
+        ));
+        rows.push(("engine", self.sim.engine.package().into()));
+        if solid {
+            if let Some(gpu) = self.gpu() {
+                let info = gpu.adapter.get_info();
+                rows.push(("gpu", format!("{}  {:?}", info.name, info.backend)));
+            }
+            if let Some(size) = self.rendered {
+                rows.push((
+                    "target",
+                    format!("{}×{}  MSAA {}×", size.x, size.y, self.tweaks.samples),
+                ));
+            }
+            rows.push((
+                "route",
+                if shared {
+                    "shared GPU texture".into()
+                } else {
+                    "CPU readback".into()
+                },
+            ));
+        }
+        rows
+    }
+
+    fn tweak_sheet(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let lab = cx.entity();
+        let tweaks = &self.tweaks;
+        let solid = self.space() == Space::Solid;
+        let slide = |id, label, shown: String, value: f32, range, reach, set| {
+            slider_row(&lab, id, label, shown, value, range, reach, set, cx)
+        };
+        let flip =
+            |id: &'static str, label: &'static str, on, reach, set: fn(&mut Tweaks, bool)| {
+                Switch::new(id, on)
+                    .label(label)
+                    .on_change({
+                        let lab = lab.clone();
+                        move |on, _, cx| {
+                            lab.update(cx, |lab, cx| {
+                                lab.tweak(reach, |tweaks| set(tweaks, on));
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .into_any_element()
+            };
+        let world = vec![
+            slide(
+                "bodies",
+                "Bodies",
+                tweaks.bodies.to_string(),
+                tweaks.bodies as f32,
+                (10.0, 800.0, 10.0),
+                Reach::Scene,
+                |t, v| t.bodies = v as u32,
+            ),
+            slide(
+                "gravity",
+                "Gravity",
+                format!("{:.1}", tweaks.gravity),
+                tweaks.gravity,
+                (-10.0, 30.0, 0.2),
+                Reach::World,
+                |t, v| t.gravity = v,
+            ),
+            slide(
+                "wind",
+                "Sideways pull",
+                format!("{:.1}", tweaks.wind),
+                tweaks.wind,
+                (-15.0, 15.0, 0.5),
+                Reach::World,
+                |t, v| t.wind = v,
+            ),
+            slide(
+                "bounce",
+                "Bounce",
+                format!("{:.2}", tweaks.bounce),
+                tweaks.bounce,
+                (0.0, 1.0, 0.05),
+                Reach::World,
+                |t, v| t.bounce = v,
+            ),
+            slide(
+                "friction",
+                "Friction",
+                format!("{:.2}", tweaks.friction),
+                tweaks.friction,
+                (0.0, 1.5, 0.05),
+                Reach::World,
+                |t, v| t.friction = v,
+            ),
+            slide(
+                "speed",
+                "Time scale",
+                format!("{:.2}×", tweaks.speed),
+                tweaks.speed,
+                (0.05, 2.0, 0.05),
+                Reach::Frame,
+                |t, v| t.speed = v,
+            ),
+        ];
+        let solver = vec![
+            slide(
+                "substeps",
+                "Substeps",
+                tweaks.substeps.to_string(),
+                tweaks.substeps as f32,
+                (1.0, 16.0, 1.0),
+                Reach::Frame,
+                |t, v| t.substeps = v as u32,
+            ),
+            slide(
+                "hertz",
+                "Step rate",
+                format!("{} Hz", tweaks.hertz),
+                tweaks.hertz as f32,
+                (20.0, 240.0, 10.0),
+                Reach::Frame,
+                |t, v| t.hertz = v as u32,
+            ),
+            flip(
+                "sleeping",
+                "Let resting bodies sleep",
+                tweaks.sleeping,
+                Reach::World,
+                |t, on| t.sleeping = on,
+            ),
+        ];
+        let picture = vec![
+            row(
+                "Color by",
+                segments(
+                    &lab,
+                    "paint",
+                    [
+                        ("Palette", Paint::Palette),
+                        ("Speed", Paint::Speed),
+                        ("Sleep", Paint::Sleep),
+                    ],
+                    tweaks.paint,
+                    |lab, v| lab.tweak(Reach::Frame, |t| t.paint = v),
+                    cx,
+                ),
+            )
+            .into_any_element(),
+            flip(
+                "contacts",
+                "Contact points",
+                tweaks.contacts,
+                Reach::Frame,
+                |t, on| {
+                    t.contacts = on;
+                },
+            ),
+            flip(
+                "velocities",
+                "Velocities",
+                tweaks.velocities,
+                Reach::Frame,
+                |t, on| {
+                    t.velocities = on;
+                },
+            ),
+            flip(
+                "bounds",
+                "Bounding boxes",
+                tweaks.bounds,
+                Reach::Frame,
+                |t, on| {
+                    t.bounds = on;
+                },
+            ),
+        ];
+        let mut sections = vec![("World", world), ("Solver", solver), ("Picture", picture)];
+        if solid {
+            let mut render = vec![
+                slide(
+                    "zoom",
+                    "Zoom",
+                    format!("{:.2}×", tweaks.zoom),
+                    tweaks.zoom,
+                    (0.4, 3.0, 0.05),
+                    Reach::Frame,
+                    |t, v| t.zoom = v,
+                ),
+                slide(
+                    "resolution",
+                    "Resolution",
+                    format!("{:.0}%", tweaks.resolution * 100.0),
+                    tweaks.resolution,
+                    (0.2, 1.0, 0.05),
+                    Reach::Frame,
+                    |t, v| t.resolution = v,
+                ),
+                row(
+                    "Antialiasing",
+                    segments(
+                        &lab,
+                        "samples",
+                        [("Off", 1), ("2×", 2), ("4×", 4)],
+                        tweaks.samples,
+                        |lab, v| lab.tweak(Reach::Frame, |t| t.samples = v),
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+                flip(
+                    "shadows",
+                    "Shadows",
+                    tweaks.shadows,
+                    Reach::Frame,
+                    |t, on| {
+                        t.shadows = on;
+                    },
+                ),
+            ];
+            if cfg!(target_os = "android") {
+                render.push(
+                    row(
+                        "Frame route",
+                        segments(
+                            &lab,
+                            "route",
+                            [("Shared GPU", Route::Shared), ("Readback", Route::Readback)],
+                            tweaks.route,
+                            |lab, v| lab.tweak(Reach::Frame, |t| t.route = v),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            }
+            sections.push(("3D rendering", render));
+        }
+        let colors = &cx.theme().colors;
+        div()
+            .id("tweak-sheet")
+            .flex_none()
+            .h(relative(0.42))
+            .overflow_y_scroll()
+            .bg(colors.surface)
+            .border_t_1()
+            .border_color(colors.active)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(18.0))
+                    .p(px(12.0))
+                    .children(sections.into_iter().map(|(title, rows)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.0))
+                            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
+                            .children(rows)
+                    }))
+                    .child(
+                        div().flex().child(
+                            Button::new("defaults", "Restore defaults")
+                                .size(ControlSize::Lg)
+                                .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
+                                    lab.tweak(Reach::Scene, |tweaks| *tweaks = Tweaks::default());
+                                })),
+                        ),
+                    ),
+            )
+    }
+}
+
+/// A handler that changes the lab and draws it again.
+fn update<T: ?Sized + 'static>(
+    lab: &Entity<Lab>,
+    act: impl Fn(&mut Lab, &T) + 'static,
+) -> impl Fn(&T, &mut Window, &mut App) + 'static {
+    let lab = lab.clone();
+    move |value, _, cx| {
+        lab.update(cx, |lab, cx| {
+            act(lab, value);
+            cx.notify();
+        });
+    }
+}
+
+fn row(label: &'static str, control: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(div().flex_none().w(px(96.0)).child(label))
+        .child(div().flex_1().min_w_0().child(control))
+}
+
+/// One choice of a few, side by side. Labels keep their full width, and the strip scrolls
+/// sideways when they need more than the screen has.
+fn segments<T: Copy + PartialEq + 'static>(
+    lab: &Entity<Lab>,
+    id: &'static str,
+    options: impl IntoIterator<Item = (&'static str, T)>,
+    chosen: T,
+    choose: fn(&mut Lab, T),
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let colors = &theme.colors;
+    let options = options.into_iter().map(|(name, value)| {
+        let on = value == chosen;
+        div()
+            .id(name)
+            .flex()
+            .flex_grow_1()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(TARGET))
+            .px(px(11.0))
+            .rounded(theme.radius(Radius::Md))
+            .cursor_pointer()
+            .text_color(if on { colors.fg } else { colors.fg_muted })
+            .when(on, |segment| {
+                segment
+                    .bg(colors.active)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+            })
+            .on_click(update(lab, move |lab, _: &gpui::ClickEvent| {
+                if !on {
+                    choose(lab, value);
+                }
+            }))
+            .child(name)
+    });
+    div()
+        .id(id)
+        .overflow_x_scroll()
+        .rounded(theme.radius(Radius::Lg))
+        .bg(colors.sunken)
+        .child(
+            div()
+                .flex()
+                .min_w_full()
+                .p(px(2.0))
+                .children(options.collect::<Vec<_>>()),
+        )
+}
+
+#[expect(clippy::too_many_arguments, reason = "one call site, one row each")]
+fn slider_row(
+    lab: &Entity<Lab>,
+    id: &'static str,
+    label: &'static str,
+    shown: String,
+    value: f32,
+    (least, most, grain): (f64, f64, f64),
+    reach: Reach,
+    set: fn(&mut Tweaks, f32),
+    cx: &App,
+) -> AnyElement {
+    let change = {
+        let lab = lab.clone();
+        move |value: f64, _: &mut Window, cx: &mut App| {
+            lab.update(cx, |lab, cx| {
+                lab.tweak(reach, |tweaks| set(tweaks, value as f32));
+                cx.notify();
+            });
+        }
+    };
+    let track = {
+        let change = change.clone();
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                let shown = window.content_mask().bounds.intersect(&bounds);
+                window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble || !shown.contains(&event.start_position) {
+                        return;
+                    }
+                    if event.phase == TouchPhase::Started {
+                        window.prevent_default();
+                    }
+                    // The thumb's middle stops this far short of either end.
+                    let inset = px(8.0);
+                    let share = (event.position.x - bounds.left() - inset)
+                        / (bounds.size.width - inset * 2.0);
+                    let value = least + f64::from(share.clamp(0.0, 1.0)) * (most - least);
+                    let value = least + ((value - least) / grain).round() * grain;
+                    change(value.clamp(least, most), window, cx);
+                });
+            },
+        )
+    };
+    row(
+        label,
+        div()
+            .relative()
+            .py(px(6.0))
+            .child(
+                Slider::new(id, f64::from(value))
+                    .label(label)
+                    .range(least, most)
+                    .step(grain)
+                    .on_change(change),
+            )
+            // GPUI turns a finger's drag into scrolling unless something claims it, and
+            // the slider alone answers only a mouse.
+            .child(track.absolute().inset_0()),
+    )
+    .child(
+        div()
+            .flex_none()
+            .w(px(52.0))
+            .text_right()
+            .font_family(cx.theme().mono_family.clone())
+            .text_size(cx.theme().text_size(TextSize::Sm))
+            .child(shown),
+    )
+    .into_any_element()
+}
+
+/// The scene itself, and every way to touch it.
+fn scene(lab: Entity<Lab>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            lab.update(cx, |lab, cx| lab.frame(bounds, window, cx));
+            let local = move |at: gpui::Point<Pixels>| {
+                let at = at - bounds.origin;
+                Vec2::new(at.x.into(), at.y.into())
+            };
+            let act = move |lab: &Entity<Lab>, cx: &mut App, act: &dyn Fn(&mut Lab)| {
+                lab.update(cx, |lab, cx| {
+                    act(lab);
+                    cx.notify();
+                });
+            };
+            let touched = lab.clone();
+            window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || !bounds.contains(&event.start_position) {
+                    return;
+                }
+                let at = local(event.position);
+                match event.phase {
+                    TouchPhase::Started => {
+                        window.prevent_default();
+                        act(&touched, cx, &|lab| lab.press(at));
+                    }
+                    TouchPhase::Moved => act(&touched, cx, &|lab| lab.drag(at)),
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        act(&touched, cx, &Lab::release);
+                    }
+                }
+            });
+            let pressed = lab.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && bounds.contains(&event.position)
+                {
+                    act(&pressed, cx, &|lab| lab.press(local(event.position)));
+                }
+            });
+            let moved = lab.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.dragging() {
+                    act(&moved, cx, &|lab| lab.drag(local(event.position)));
+                }
+            });
+            let released = lab.clone();
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble {
+                    act(&released, cx, &Lab::release);
+                }
+            });
+            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && bounds.contains(&event.position) {
+                    let by = f32::from(event.delta.pixel_delta(px(16.0)).y);
+                    act(&lab, cx, &|lab| {
+                        lab.tweak(Reach::Frame, |tweaks| {
+                            tweaks.zoom = (tweaks.zoom * (by * 0.004).exp()).clamp(0.4, 3.0);
+                        });
+                    });
+                }
+            });
+        },
+    )
+    .size_full()
+}
+
+/// Recent frame times as bars, against the time one frame has at 60 a second.
+fn graph(frames: Vec<f32>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let width = bounds.size.width / GRAPH as f32;
+            // The top of the graph is two frames at 60 Hz.
+            let most = 1000.0 / 30.0;
+            for (k, interval) in frames.iter().enumerate() {
+                let height = bounds.size.height * (interval / most).clamp(0.03, 1.0);
+                let color = match interval {
+                    ms if *ms < 18.0 => 0x4f_d1_a5,
+                    ms if *ms < 34.0 => 0xff_c8_57,
+                    _ => 0xff_5c_5c,
+                };
+                let corner = point(bounds.left() + width * k as f32, bounds.bottom() - height);
+                window.paint_quad(fill(
+                    Bounds::new(corner, size(width * 0.8, height)),
+                    rgb(color),
+                ));
+            }
+            let middle = point(bounds.left(), bounds.top() + bounds.size.height / 2.0);
+            window.paint_quad(fill(
+                Bounds::new(middle, size(bounds.size.width, px(1.0))),
+                gpui::hsla(0.0, 0.0, 1.0, 0.35),
+            ));
+        },
+    )
+    .w_full()
+    .h(px(34.0))
+    .mb(px(6.0))
+}

@@ -1,0 +1,231 @@
+//! Draws flat scenes, and the marks laid over scenes of either kind, with GPUI alone.
+
+use bevy::math::{Vec2, Vec3};
+use gpui::{
+    Background, Bounds, Path, Pixels, Point, Window, fill, hsla, point, px, rgb, rgba, size,
+};
+
+use crate::{
+    camera::Camera,
+    palette,
+    scene::Shape,
+    settings::{Space, Tweaks},
+    sim::Sim,
+};
+
+/// Paths of one color, drawn together: each one GPUI paints costs a pass of its own.
+struct Batch(Option<Path<Pixels>>);
+
+impl Batch {
+    /// A convex shape, by its corners in order.
+    fn convex(&mut self, corners: &[Point<Pixels>]) {
+        let [first, rest @ ..] = corners else { return };
+        let path = self.0.get_or_insert_with(|| Path::new(*first));
+        path.move_to(*first);
+        for corner in rest {
+            path.line_to(*corner);
+        }
+    }
+
+    fn disk(&mut self, at: Point<Pixels>, radius: f32) {
+        let corners = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|k| {
+            let (y, x) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
+            at + point(px(x * radius), px(y * radius))
+        });
+        self.convex(&corners);
+    }
+
+    fn line(&mut self, a: Point<Pixels>, b: Point<Pixels>, width: f32) {
+        let along = Vec2::new(f32::from(b.x - a.x), f32::from(b.y - a.y));
+        let side = along.normalize_or_zero().perp() * width / 2.0;
+        let side = point(px(side.x), px(side.y));
+        self.convex(&[a + side, b + side, b - side, a - side]);
+    }
+
+    fn paint(self, color: impl Into<Background>, window: &mut Window) {
+        if let Some(path) = self.0 {
+            window.paint_path(path, color);
+        }
+    }
+}
+
+pub struct Painter<'a> {
+    pub sim: &'a Sim,
+    pub tweaks: &'a Tweaks,
+    pub camera: &'a Camera,
+    pub bounds: Bounds<Pixels>,
+}
+
+impl Painter<'_> {
+    fn place(&self, at: Vec3) -> Option<Point<Pixels>> {
+        let at = self.camera.project(at)?;
+        Some(self.bounds.origin + point(px(at.x), px(at.y)))
+    }
+
+    /// A place in a flat scene, where nothing is ever behind the eye.
+    fn flat(&self, at: Vec2) -> Point<Pixels> {
+        self.place(at.extend(0.0)).unwrap_or(self.bounds.origin)
+    }
+
+    fn dot(
+        &self,
+        at: Point<Pixels>,
+        radius: f32,
+        color: impl Into<Background>,
+        window: &mut Window,
+    ) {
+        let corner = point(at.x - px(radius), at.y - px(radius));
+        let square = Bounds::new(corner, size(px(radius * 2.0), px(radius * 2.0)));
+        window.paint_quad(fill(square, color).corner_radii(px(radius)));
+    }
+
+    pub fn scene(&self, window: &mut Window) {
+        window.paint_quad(fill(self.bounds, rgb(palette::BACKDROP)));
+        let scale = self.camera.scale();
+        let mut batches: Vec<Batch> = (0..palette::COUNT).map(|_| Batch(None)).collect();
+        let mut spokes = Batch(None);
+        for (k, body) in self.sim.bodies.iter().enumerate() {
+            let (at, turn) = self.sim.pose(k);
+            let slot = palette::slot(self.sim, k, self.tweaks);
+            let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
+            match body.shape {
+                Shape::Ball(r) => {
+                    let center = self.flat(at.truncate());
+                    self.dot(center, r * scale, rgb(palette::color(slot)), window);
+                    if !body.fixed {
+                        spokes.line(center, corner(r * 0.9, 0.0), 1.5);
+                    }
+                }
+                Shape::Cuboid(half) => batches[slot].convex(&[
+                    corner(-half.x, -half.y),
+                    corner(half.x, -half.y),
+                    corner(half.x, half.y),
+                    corner(-half.x, half.y),
+                ]),
+                Shape::Capsule(half, r) => {
+                    let ring: Vec<_> = (0..16)
+                        .map(|k| {
+                            let end = if k < 8 { half } else { -half };
+                            // Eight points on each cap, both ends of it included.
+                            let step = (k % 8) as f32 / 7.0 + (k / 8) as f32;
+                            let out = Vec2::from_angle(step * std::f32::consts::PI) * r;
+                            corner(out.x, out.y + end)
+                        })
+                        .collect();
+                    batches[slot].convex(&ring);
+                }
+                Shape::Polygon(sides, r) => {
+                    let ring: Vec<_> = Shape::corners(sides, r)
+                        .iter()
+                        .map(|at| corner(at.x, at.y))
+                        .collect();
+                    batches[slot].convex(&ring);
+                }
+            }
+        }
+        for outline in self.sim.outlines() {
+            let count = outline.edges.len().max(1) as f32;
+            let middle = outline.edges.iter().map(|[a, _]| *a).sum::<Vec2>() / count;
+            for [a, b] in &outline.edges {
+                batches[outline.color as usize].convex(&[
+                    self.flat(middle),
+                    self.flat(*a),
+                    self.flat(*b),
+                ]);
+                let skin = outline.skin * scale;
+                batches[outline.color as usize].line(self.flat(*a), self.flat(*b), skin * 2.0);
+                batches[outline.color as usize].disk(self.flat(*a), skin);
+            }
+        }
+        for (slot, batch) in batches.into_iter().enumerate() {
+            batch.paint(rgb(palette::color(slot)), window);
+        }
+        spokes.paint(hsla(0.0, 0.0, 0.0, 0.45), window);
+    }
+
+    /// Cables, the finger's pull and what the debug switches ask for.
+    pub fn marks(&self, blasts: &[(Vec3, f32)], window: &mut Window) {
+        let mut cables = Batch(None);
+        for [a, b] in self.sim.cables() {
+            if let (Some(a), Some(b)) = (self.place(a), self.place(b)) {
+                cables.line(a, b, 2.0);
+            }
+        }
+        cables.paint(rgb(0x9a_a7_bd), window);
+
+        if self.tweaks.bounds {
+            let mut boxes = Batch(None);
+            for (k, body) in self.sim.bodies.iter().enumerate() {
+                if !body.fixed {
+                    self.frame(k, body.shape.half_extents(), &mut boxes);
+                }
+            }
+            boxes.paint(rgba(0x7f_e0_a8_b0), window);
+        }
+        if self.tweaks.velocities {
+            let mut arrows = Batch(None);
+            for (k, body) in self.sim.bodies.iter().enumerate() {
+                let velocity = self.sim.velocity(k);
+                if body.fixed || velocity.length_squared() < 0.02 {
+                    continue;
+                }
+                let at = self.sim.pose(k).0;
+                let tip = self.place(at + velocity * 0.12);
+                if let (Some(at), Some(tip)) = (self.place(at), tip) {
+                    arrows.line(at, tip, 1.5);
+                }
+            }
+            arrows.paint(rgb(0xf5_f7_fa), window);
+        }
+        if self.tweaks.contacts {
+            for at in self.sim.contacts() {
+                if let Some(at) = self.place(at) {
+                    self.dot(at, 2.0, rgb(0xff_4d_6d), window);
+                }
+            }
+        }
+        if let Some([body, finger]) = self.sim.grabbed()
+            && let (Some(body), Some(finger)) = (self.place(body), self.place(finger))
+        {
+            let mut pull = Batch(None);
+            pull.line(body, finger, 2.0);
+            pull.paint(rgba(0xff_ff_ff_c0), window);
+            self.dot(finger, 6.0, rgba(0xff_ff_ff_c0), window);
+        }
+        for &(center, age) in blasts {
+            let Some(at) = self.place(center) else {
+                continue;
+            };
+            let radius = 12.0 + age * 90.0;
+            self.dot(at, radius, hsla(0.09, 1.0, 0.65, 0.5 * (1.0 - age)), window);
+        }
+    }
+
+    /// The box around a body before it turned, drawn as it lies now.
+    fn frame(&self, body: usize, half: Vec3, batch: &mut Batch) {
+        let (at, turn) = self.sim.pose(body);
+        let corner = |k: usize| {
+            let side = |bit: usize| if k >> bit & 1 == 1 { 1.0 } else { -1.0 };
+            let depth = if self.sim.engine.space() == Space::Flat {
+                0.0
+            } else {
+                side(2)
+            };
+            self.place(at + turn * (Vec3::new(side(0), side(1), depth) * half))
+        };
+        let (corners, axes) = match self.sim.engine.space() {
+            Space::Flat => (4, 2),
+            Space::Solid => (8, 3),
+        };
+        for k in 0..corners {
+            for axis in 0..axes {
+                // Each edge once, from its lower corner.
+                if k >> axis & 1 == 0
+                    && let (Some(a), Some(b)) = (corner(k), corner(k | 1 << axis))
+                {
+                    batch.line(a, b, 1.0);
+                }
+            }
+        }
+    }
+}

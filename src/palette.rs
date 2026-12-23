@@ -1,0 +1,53 @@
+//! Colors shared by the 2D painter and the 3D materials.
+
+use crate::{
+    scene::COLORS,
+    settings::{Paint, Tweaks},
+    sim::Sim,
+};
+
+/// Behind both kinds of scene.
+pub const BACKDROP: u32 = 0x10_14_1c;
+pub const FIXED: u32 = 0x3a_44_55;
+const ASLEEP: u32 = 0x5b_64_75;
+const AWAKE: u32 = 0xff_b4_54;
+const BODIES: [u32; COLORS as usize] = [
+    0x5b_9d_ff, 0xff_7a_6b, 0xff_c8_57, 0x4f_d1_a5, 0xb9_8c_ff, 0x5f_d4_f0,
+];
+const HEAT: [u32; 8] = [
+    0x2b_4a_9b, 0x2f_74_c0, 0x2f_a4_b8, 0x43_c0_8a, 0x9f_cf_4f, 0xf2_c1_3d, 0xf5_88_3a, 0xef_48_44,
+];
+/// The speed that reads as hottest, in m/s.
+const FASTEST: f32 = 12.0;
+
+/// How many colors a body can take.
+pub const COUNT: usize = BODIES.len() + HEAT.len() + 3;
+
+/// The color numbered `slot`, as 0xRRGGBB.
+pub fn color(slot: usize) -> u32 {
+    let heat = BODIES.len();
+    let rest = heat + HEAT.len();
+    match slot {
+        k if k < heat => BODIES[k],
+        k if k < rest => HEAT[k - heat],
+        k if k == rest => FIXED,
+        k if k == rest + 1 => ASLEEP,
+        _ => AWAKE,
+    }
+}
+
+/// Which color `body` wears now.
+pub fn slot(sim: &Sim, body: usize, tweaks: &Tweaks) -> usize {
+    let rest = BODIES.len() + HEAT.len();
+    if sim.bodies[body].fixed {
+        return rest;
+    }
+    match tweaks.paint {
+        Paint::Palette => sim.bodies[body].color as usize,
+        Paint::Speed => {
+            let share = sim.velocity(body).length() / FASTEST;
+            BODIES.len() + ((share * HEAT.len() as f32) as usize).min(HEAT.len() - 1)
+        }
+        Paint::Sleep => rest + if sim.asleep(body) { 1 } else { 2 },
+    }
+}
