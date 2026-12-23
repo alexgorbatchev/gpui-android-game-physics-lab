@@ -1,16 +1,16 @@
 //! The card that offers a new version of the app and follows it to the end.
 
-use ely_core::{
-    buttons::{Button, ButtonVariant},
-    theme::{ActiveTheme, ControlSize, Radius, TextSize},
-};
+use ely_core::theme::{ActiveTheme, Radius, TextSize};
 use gpui::{
     App, ClickEvent, DispatchPhase, Entity, IntoElement, MouseButton, TouchDragEvent, canvas, div,
     prelude::*, px, relative,
 };
 use gpui_mobile_updater::{Reason, State};
 
-use crate::{lab::Lab, ui::update};
+use crate::{
+    lab::Lab,
+    ui::{self, Look, update},
+};
 
 /// What the card asks of the updater.
 #[derive(Clone, Copy, Debug)]
@@ -132,13 +132,10 @@ impl Updates {
         let theme = cx.theme();
         let colors = theme.colors.clone();
         let small = theme.text_size(TextSize::Sm);
-        let button = |id, name, variant, act: fn(&mut Updates)| {
-            Button::new(id, name)
-                .size(ControlSize::Lg)
-                .variant(variant)
-                .on_click(update(lab, move |lab, _: &ClickEvent| {
-                    act(&mut lab.updates);
-                }))
+        let button = |id, name, look, act: fn(&mut Updates)| {
+            ui::button(id, name, look, cx).on_click(update(lab, move |lab, _: &ClickEvent| {
+                act(&mut lab.updates);
+            }))
         };
         Some(
             div()
@@ -186,7 +183,18 @@ impl Updates {
                         .flex_col()
                         .gap(px(4.0))
                         .text_color(colors.fg_muted)
-                        .children(card.text.lines().map(|line| div().child(line.to_owned()))),
+                        .children(card.text.lines().map(|line| {
+                            // Wrapped lines of a bullet start below its text.
+                            let (bullet, text) = match line.strip_prefix("• ") {
+                                Some(text) => (Some("•"), text),
+                                None => (None, line),
+                            };
+                            div()
+                                .flex()
+                                .gap(px(6.0))
+                                .children(bullet)
+                                .child(div().flex_1().min_w_0().child(text.to_owned()))
+                        })),
                 )
                 .when_some(card.progress, |body, (done, size)| {
                     let megabytes = |bytes: u64| bytes as f64 / 1e6;
@@ -211,12 +219,16 @@ impl Updates {
                             .flex()
                             .justify_end()
                             .gap(px(8.0))
-                            .children(card.dismiss.map(|name| {
-                                button("put-off", name, ButtonVariant::Ghost, Updates::dismiss)
-                            }))
-                            .children(card.act.map(|name| {
-                                button("accept", name, ButtonVariant::Primary, Updates::accept)
-                            })),
+                            .children(
+                                card.dismiss.map(|name| {
+                                    button("put-off", name, Look::Plain, Updates::dismiss)
+                                }),
+                            )
+                            .children(
+                                card.act.map(|name| {
+                                    button("accept", name, Look::Filled, Updates::accept)
+                                }),
+                            ),
                     )
                 }),
         )

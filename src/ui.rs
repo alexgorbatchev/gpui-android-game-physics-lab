@@ -2,10 +2,9 @@
 
 use bevy::math::Vec2;
 use ely_core::{
-    buttons::Button,
     forms::{Slider, Switch},
     primitives::{Icon, IconName, Tooltip},
-    theme::{ActiveTheme, ControlSize, Density, IconSize, Mode, Radius, TextSize, Theme},
+    theme::{ActiveTheme, Density, IconSize, Mode, Radius, TextSize, Theme},
 };
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Entity, IntoElement, MouseButton,
@@ -28,9 +27,10 @@ pub fn init(cx: &mut App) -> anyhow::Result<()> {
     Theme::set_mode_now(Mode::Dark, cx);
     Theme::update(cx, |theme| {
         theme.density = Density::Comfortable;
-        // Slider tracks and knobs, which the theme draws too close to the panel's own color.
+        // Slider tracks, which the theme draws too close to the panel's own color.
         theme.colors.border = rgb(0x74_74_74).into();
-        theme.colors.border_strong = rgb(0xc8_c8_c8).into();
+        // Rings the knobs, and fills a switch that is off, where the knob is light.
+        theme.colors.border_strong = rgb(0x6c_6c_6c).into();
     });
     Ok(())
 }
@@ -371,17 +371,22 @@ impl Lab {
         };
         let flip =
             |id: &'static str, label: &'static str, on, reach, set: fn(&mut Tweaks, bool)| {
-                Switch::new(id, on)
-                    .label(label)
-                    .on_change({
-                        let lab = lab.clone();
-                        move |on, _, cx| {
-                            lab.update(cx, |lab, cx| {
-                                lab.tweak(reach, |tweaks| set(tweaks, on));
-                                cx.notify();
-                            });
-                        }
-                    })
+                let switch = Switch::new(id, on).label(label).on_change({
+                    let lab = lab.clone();
+                    move |on, _, cx| {
+                        lab.update(cx, |lab, cx| {
+                            lab.tweak(reach, |tweaks| set(tweaks, on));
+                            cx.notify();
+                        });
+                    }
+                });
+                // The only cell of a grid stretches the switch, so the whole row takes a tap.
+                div()
+                    .grid()
+                    .grid_cols(1)
+                    .grid_rows(1)
+                    .h(px(TARGET))
+                    .child(switch)
                     .into_any_element()
             };
         let world = vec![
@@ -602,8 +607,7 @@ impl Lab {
                             .items_center()
                             .justify_between()
                             .child(
-                                Button::new("defaults", "Restore defaults")
-                                    .size(ControlSize::Lg)
+                                button("defaults", "Restore defaults", Look::Outlined, cx)
                                     .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
                                         lab.tweak(Reach::Scene, |tweaks| {
                                             *tweaks = Tweaks::default()
@@ -641,6 +645,51 @@ fn row(label: &'static str, control: impl IntoElement) -> gpui::Div {
         .gap(px(10.0))
         .child(div().flex_none().w(px(96.0)).child(label))
         .child(div().flex_1().min_w_0().child(control))
+}
+
+/// How much a button stands out.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Look {
+    Filled,
+    Outlined,
+    Plain,
+}
+
+/// A button tall enough for a finger, which the library's largest is not.
+pub fn button(
+    id: &'static str,
+    label: &'static str,
+    look: Look,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let colors = &theme.colors;
+    let filled = look == Look::Filled;
+    let (rest, pressed) = if filled {
+        (colors.accent, colors.accent_hover)
+    } else {
+        (gpui::transparent_black(), colors.active)
+    };
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(TARGET))
+        .px(px(18.0))
+        .rounded(theme.radius(Radius::Md))
+        .cursor_pointer()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .bg(rest)
+        .active(move |button| button.bg(pressed))
+        .text_color(if filled { colors.on_accent } else { colors.fg })
+        .when(look == Look::Outlined, |button| {
+            button.border_1().border_color(colors.border)
+        })
+        .child(label)
 }
 
 /// One choice of a few, side by side. Labels keep their full width, and the strip scrolls
