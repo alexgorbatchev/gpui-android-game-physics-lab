@@ -1,0 +1,14 @@
+<!-- One color, for launchers that tint icons to the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.92" android:scaleY="0.92">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M42.2,71.4m-5.4,0a5.4,5.4 0,1 1,10.8 0a5.4,5.4 0,1 1,-10.8 0"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M50.6,66.6L58.4,65.3Q59.6,65.1 59.8,66.3L61.1,74.1Q61.3,75.3 60.1,75.5L52.3,76.8Q51.1,77 50.9,75.8L49.6,68Q49.4,66.8 50.6,66.6Z"/>
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6.6" android:strokeLineCap="round" android:pathData="M67,68.8L69.3,72.7"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M51,56.8m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0"/>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M54,41.5m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0"/>
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.4" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M46,29V46L31.8,70.2Q26.5,79.5 36.5,79.5H71.5Q81.5,79.5 76.2,70.2L62,46V29M42.5,28.5H65.5"/>
+    </group>
+</vector>

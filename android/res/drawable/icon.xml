@@ -1,8 +1,16 @@
+<!-- A flask of the lab's own bodies, inside the part of the icon every launcher shows. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#4FD1A5" android:pathData="M30,62h22v16h-22z"/>
-    <path android:fillColor="#5B9DFF" android:pathData="M56,62h22v16h-22z"/>
-    <path android:fillColor="#FF7A6B" android:pathData="M43,43h22v16h-22z"/>
-    <path android:fillColor="#FFC857" android:pathData="M70,38m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0"/>
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.92" android:scaleY="0.92">
+        <path android:fillColor="#26FFFFFF" android:pathData="M46,29V46L31.8,70.2Q26.5,79.5 36.5,79.5H71.5Q81.5,79.5 76.2,70.2L62,46V29Z"/>
+        <path android:fillColor="#5B9DFF" android:pathData="M42.2,71.4m-6.2,0a6.2,6.2 0,1 1,12.4 0a6.2,6.2 0,1 1,-12.4 0"/>
+        <path android:fillColor="#FF7A6B" android:pathData="M49.6,65.8L59.4,64.1Q60.6,63.9 60.8,65.1L62.5,74.9Q62.7,76.1 61.5,76.3L51.7,78Q50.5,78.2 50.3,77L48.6,67.2Q48.4,66 49.6,65.8Z"/>
+        <path android:strokeColor="#FFC857" android:strokeWidth="8" android:strokeLineCap="round" android:pathData="M67,68.8L69.3,72.7"/>
+        <path android:fillColor="#4FD1A5" android:pathData="M49.3,57.6m-5.3,0a5.3,5.3 0,1 1,10.6 0a5.3,5.3 0,1 1,-10.6 0"/>
+        <path android:fillColor="#B98CFF" android:pathData="M61.6,53.4L66,61.2L57,61.3Z"/>
+        <path android:fillColor="#FFC857" android:pathData="M54,41.5m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0"/>
+        <path android:strokeColor="#F3F6FC" android:strokeWidth="3.4" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M46,29V46L31.8,70.2Q26.5,79.5 36.5,79.5H71.5Q81.5,79.5 76.2,70.2L62,46V29M42.5,28.5H65.5"/>
+    </group>
 </vector>

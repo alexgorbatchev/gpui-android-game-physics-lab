@@ -4,7 +4,7 @@
 fn main() -> anyhow::Result<()> {
     use anyhow::Context as _;
     use gpui::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-    use gpui_physics_lab::{
+    use gpui_android_game_physics_lab::{
         lab::{Lab, supports},
         scene::Scene,
         settings::{Engine, Tweaks},
@@ -13,7 +13,7 @@ fn main() -> anyhow::Result<()> {
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu=warn"))
         .init();
-    // `gpui-physics-lab avian bridge` opens that engine and scene.
+    // `gpui-android-game-physics-lab avian bridge` opens that engine and scene.
     let mut words = std::env::args().skip(1);
     let (mut engine, mut scene) = (Engine::Rapier2d, Scene::Pile);
     if let Some(word) = words.next() {

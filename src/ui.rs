@@ -78,7 +78,8 @@ impl Render for Lab {
                                 .text_color(colors.fg_muted)
                                 .child(notice),
                         )
-                    }),
+                    })
+                    .children(self.updates.view(&cx.entity(), cx)),
             )
             .when(self.show_tweaks, |root| root.child(self.tweak_sheet(cx)))
             .child(self.toolbar(cx).pb(px(bottom + 8.0)))
@@ -596,20 +597,31 @@ impl Lab {
                             .children(rows)
                     }))
                     .child(
-                        div().flex().child(
-                            Button::new("defaults", "Restore defaults")
-                                .size(ControlSize::Lg)
-                                .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
-                                    lab.tweak(Reach::Scene, |tweaks| *tweaks = Tweaks::default());
-                                })),
-                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                Button::new("defaults", "Restore defaults")
+                                    .size(ControlSize::Lg)
+                                    .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
+                                        lab.tweak(Reach::Scene, |tweaks| {
+                                            *tweaks = Tweaks::default()
+                                        });
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_color(colors.fg_muted)
+                                    .child(concat!("Version ", env!("CARGO_PKG_VERSION"))),
+                            ),
                     ),
             )
     }
 }
 
 /// A handler that changes the lab and draws it again.
-fn update<T: ?Sized + 'static>(
+pub fn update<T: ?Sized + 'static>(
     lab: &Entity<Lab>,
     act: impl Fn(&mut Lab, &T) + 'static,
 ) -> impl Fn(&T, &mut Window, &mut App) + 'static {

@@ -1,4 +1,4 @@
-// Modified for gpui-physics-lab: request the adapter's full limits and texture formats, and let error callbacks be reinstalled.
+// Modified for gpui-android-game-physics-lab: request the adapter's full limits and texture formats, and let error callbacks be reinstalled.
 // Modified for gpui-pre (snapshot of zed@08cbb88): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;

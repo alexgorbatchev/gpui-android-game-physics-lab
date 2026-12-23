@@ -1,4 +1,4 @@
-# gpui-physics-lab
+# gpui-android-game-physics-lab
 
 POC mode: merge directly to main; skip tests unless requested.
 
@@ -9,6 +9,7 @@ A GPUI app for Android, with a desktop build, that runs the same 2D and 3D scene
 - `just run [ENGINE [SCENE]]`: desktop build, for example `just run avian3d bridge`
 - `just build`: arm64 APK in `dist/`, signed with a key generated on first use
 - `just install SERIAL`: install and start that APK
+- `just release NOTES.md`: publish the version in `Cargo.toml`; see Releases
 - `just check`: formatting and Clippy for the host and Android; run it before publishing changes
 
 Verify a visual or touch change in the running app on Android as well as the desktop build. The two render 3D by different routes, so one working proves nothing about the other.
@@ -22,9 +23,22 @@ Verify a visual or touch change in the running app on Android as well as the des
 - GPUI turns a finger's drag into scrolling unless a listener claims it at touch-down. The scene and the tweak sliders each claim theirs.
 - Stop requesting frames while the Android window is inactive.
 
+## Releases
+
+Installed copies offer whatever GitHub's latest release holds, so a release reaches phones without further approval.
+
+1. Raise `version` in `Cargo.toml` and refresh `Cargo.lock`. `android/package.sh` derives Android's version code from it, which allows two digits each for minor and patch.
+2. Commit and push to `main`.
+3. Write user-facing notes, which the app shows as plain text, and run `RELEASE_KEYSTORE=<key> just release NOTES.md`.
+
+- Sign every release with the key that matches `android/release-cert.pem`; `android/release.sh` refuses any other. Another signer cannot replace an installed copy, and uninstalling to get around that needs the owner's approval.
+- Never commit a private key.
+- Attach the APK and `update.json` to the same release, and never edit a published APK: the manifest records its checksum.
+- Before releasing a change to the update card, the updater version or the manifest, install an older version signed with the release key and update it from a published release.
+
 ## Vendored renderer
 
-`vendor/gpui-pre-wgpu` is the published crate with external texture support added. Files that differ carry a "Modified for gpui-physics-lab" line at the top; keep that line on any file you change there, and keep `LICENSE-APACHE`. The crate version must match the `gpui-pre` version in `Cargo.lock`.
+`vendor/gpui-pre-wgpu` is the published crate with external texture support added. Files that differ carry a "Modified for gpui-android-game-physics-lab" line at the top; keep that line on any file you change there, and keep `LICENSE-APACHE`. The crate version must match the `gpui-pre` version in `Cargo.lock`.
 
 ## Emulator limits
 

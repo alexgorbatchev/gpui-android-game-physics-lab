@@ -1,4 +1,4 @@
-// Modified for gpui-physics-lab: exports the underlay.
+// Modified for gpui-android-game-physics-lab: exports the underlay.
 mod cosmic_text_system;
 mod underlay;
 mod wgpu_atlas;

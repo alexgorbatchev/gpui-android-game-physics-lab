@@ -1,4 +1,4 @@
-// Added for gpui-physics-lab; not part of the upstream crate.
+// Added for gpui-android-game-physics-lab; not part of the upstream crate.
 //! A texture drawn beneath the whole GPUI scene.
 //!
 //! GPUI's wgpu renderer has no element for an external texture. An app that renders on

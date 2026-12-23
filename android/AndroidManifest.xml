@@ -1,15 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.alexgorbatchev.gpuiphysicslab">
+    package="io.github.alexgorbatchev.gpuiandroidgamephysicslab">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+    <!-- Fetch new versions from GitHub and install them over this one. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
     <application android:label="Physics Lab" android:icon="@mipmap/icon" android:allowBackup="false"
         android:theme="@style/Lab">
+        <meta-data android:name="io.github.alexgorbatchev.updater.MANIFEST_URL"
+            android:value="https://github.com/alexgorbatchev/gpui-android-game-physics-lab/releases/latest/download/update.json"/>
         <!-- GPUI binds its dispatcher to the first NativeActivity thread, so the
              activity must survive every configuration change. -->
         <activity android:name="dev.gpui.mobile.LabActivity"
             android:exported="true" android:launchMode="singleTask"
             android:resizeableActivity="true" android:configChanges="allKnown">
-            <meta-data android:name="android.app.lib_name" android:value="gpui_physics_lab"/>
+            <meta-data android:name="android.app.lib_name" android:value="gpui_android_game_physics_lab"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

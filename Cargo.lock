@@ -3439,8 +3439,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui-physics-lab"
-version = "0.1.0"
+name = "gpui-android-game-physics-lab"
+version = "0.2.0"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -3451,6 +3451,7 @@ dependencies = [
  "boxddd",
  "ely-core",
  "env_logger",
+ "gpui-mobile-updater",
  "gpui-pre",
  "gpui-pre-mobile",
  "gpui-pre-platform",
@@ -3460,6 +3461,15 @@ dependencies = [
  "log",
  "rapier2d",
  "rapier3d",
+]
+
+[[package]]
+name = "gpui-mobile-updater"
+version = "0.1.0"
+source = "git+https://github.com/alexgorbatchev/gpui-mobile-updater?rev=edb0ce773d640c69e8aa4fa8b6dcd8c65464253e#edb0ce773d640c69e8aa4fa8b6dcd8c65464253e"
+dependencies = [
+ "jni 0.22.5",
+ "log",
 ]
 
 [[package]]

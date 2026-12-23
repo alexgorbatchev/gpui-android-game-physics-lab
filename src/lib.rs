@@ -11,4 +11,5 @@ pub mod sim;
 pub mod stage;
 pub mod stats;
 pub mod ui;
+pub mod update;
 pub mod worlds;

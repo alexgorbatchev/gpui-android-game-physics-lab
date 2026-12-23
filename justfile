@@ -1,7 +1,7 @@
 set dotenv-load := false
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
-app := "io.github.alexgorbatchev.gpuiphysicslab"
+app := "io.github.alexgorbatchev.gpuiandroidgamephysicslab"
 
 default:
     @just --list
@@ -23,8 +23,12 @@ build:
 
 # Install the packaged APK on a device or emulator and start it.
 install $serial:
-    adb -s "$serial" install -r dist/gpui-physics-lab-arm64-v8a.apk
+    adb -s "$serial" install -r dist/gpui-android-game-physics-lab-arm64-v8a.apk
     adb -s "$serial" shell am start -W -n {{ app }}/dev.gpui.mobile.LabActivity
+
+# Publish the version in Cargo.toml to GitHub, where installed copies find it. Needs RELEASE_KEYSTORE.
+release $notes:
+    bash android/release.sh "$notes"
 
 fmt:
     cargo fmt

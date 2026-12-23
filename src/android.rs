@@ -8,8 +8,9 @@ use std::{
 use android_activity::AndroidApp;
 use gpui::AppContext as _;
 use gpui_mobile::android::{host, jni};
+use gpui_mobile_updater::Updater;
 
-use crate::{lab::Lab, scene::Scene, settings::Engine, settings::Tweaks, ui};
+use crate::{lab::Lab, scene::Scene, settings::Engine, settings::Tweaks, ui, update::Ask};
 
 /// The top and bottom insets, as the bits of an `f32`.
 static INSETS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
@@ -52,6 +53,15 @@ fn android_main(app: AndroidApp) {
         }
     }
     jni::init_platform(&app);
+    let (send, states) = async_channel::unbounded();
+    // SAFETY: android-activity keeps both pointers valid while the app runs.
+    let updater = unsafe {
+        Updater::start(app.vm_as_ptr(), app.activity_as_ptr(), move |state| {
+            let _ = send.try_send(state);
+        })
+    }
+    .inspect_err(|error| log::warn!("updates are off: {error}"))
+    .ok();
     let Some(platform) = jni::shared_platform() else {
         log::error!("no Android platform");
         return;
@@ -68,7 +78,26 @@ fn android_main(app: AndroidApp) {
                     // Drawing stops while the app is away and starts again on return.
                     cx.observe_window_activation(window, |_, _, cx| cx.notify())
                         .detach();
-                    Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default())
+                    cx.spawn(async move |lab: gpui::WeakEntity<Lab>, cx| {
+                        while let Ok(state) = states.recv().await {
+                            let told = lab.update(cx, |lab, cx| {
+                                lab.updates.report(state);
+                                cx.notify();
+                            });
+                            if told.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                    let mut lab = Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default());
+                    lab.updates.drive = updater.map(|updater| {
+                        Box::new(move |ask| match ask {
+                            Ask::Install => updater.install(),
+                            Ask::Cancel => updater.cancel(),
+                        }) as Box<dyn Fn(Ask)>
+                    });
+                    lab
                 })
             }) {
                 log::error!("no window: {error:#}");

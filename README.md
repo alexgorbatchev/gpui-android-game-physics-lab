@@ -1,4 +1,4 @@
-`gpui-physics-lab` is a kitchen-sink demo of physics and 3D inside a [GPUI](https://www.gpui.rs) app on Android. It runs the same scenes on Rapier, Box2D, Box3D and Avian, renders 3D with Bevy, and shows what each one costs, for anyone deciding which of them to build a GPUI game or toy on. It is a proof of concept.
+`gpui-android-game-physics-lab` is a kitchen-sink demo of physics and 3D inside a [GPUI](https://www.gpui.rs) app on Android. It runs the same scenes on Rapier, Box2D, Box3D and Avian, renders 3D with Bevy, and shows what each one costs, for anyone deciding which of them to build a GPUI game or toy on. It is a proof of concept.
 
 ![2D pile, wrecking ball and tweak panel on an Android emulator](docs/screens.png)
 
@@ -9,6 +9,7 @@
 - **Answers to touch**: grab and throw a body, pour in new ones, set off a blast, or circle a 3D scene.
 - **Shows nerd stats**: frame-time graph and percentiles, physics and render time, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
+- **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one.
 - **Draws the engine's view**: contact points, velocities, bounding boxes, and colors by speed or sleep.
 
 # How It Works
@@ -25,29 +26,34 @@
 - On Android, Bevy draws into a texture on the same GPU device as GPUI and nothing is copied. The "Frame route" tweak switches to copying each frame through memory, to show what that costs.
 - On the desktop each 3D frame is always copied, so 3D frame rates there are lower than the engines alone would allow.
 - Avian runs in a Bevy world of its own without a renderer, so its physics time excludes drawing.
-- The app stops drawing and simulating in the background, needs no permissions, and uses no network.
+- The app stops drawing and simulating in the background.
+- The Android app fetches a small file from this repository's latest release when it opens, and again on return at most once an hour. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
+- The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
 - Jelly needs soft bodies, which only Rapier has here.
 
 It has run on an Android emulator and on macOS. It has not been measured on a phone, and there is no iOS build. Linux and Windows are untested.
 
 # Prerequisites
 
-- [Rust](https://rustup.rs) 1.98 or newer
-- For Android: the Android SDK with build tools and a platform, the NDK, JDK 11 or newer, [`just`](https://just.systems), `jq`, and an arm64 device on Android 8 or newer
+- The released APK needs only an arm64 device on Android 8 or newer
+- To build: [Rust](https://rustup.rs) 1.98 or newer
+- To build for Android: also the Android SDK with build tools and a platform, the NDK, JDK 11 or newer, [`just`](https://just.systems) and `jq`
 
 # Installation
 
 Desktop:
 
 ```sh
-cargo install --locked --git https://github.com/alexgorbatchev/gpui-physics-lab
+cargo install --locked --git https://github.com/alexgorbatchev/gpui-android-game-physics-lab
 ```
 
-Android, from a checkout, with the serial that `adb devices` shows:
+Android: open the [latest release](https://github.com/alexgorbatchev/gpui-android-game-physics-lab/releases/latest) on the phone and install the APK. Later versions arrive in the app.
+
+Android, built from a checkout, with the serial that `adb devices` shows. Android will not replace a released copy with your own build, or the other way round, because the signers differ:
 
 ```sh
-git clone https://github.com/alexgorbatchev/gpui-physics-lab
-cd gpui-physics-lab
+git clone https://github.com/alexgorbatchev/gpui-android-game-physics-lab
+cd gpui-android-game-physics-lab
 just setup build
 just install emulator-5554
 ```
@@ -57,7 +63,7 @@ just install emulator-5554
 Open the desktop app on a particular engine and scene:
 
 ```sh
-gpui-physics-lab box3d wrecking
+gpui-android-game-physics-lab box3d wrecking
 ```
 
 # Configuration

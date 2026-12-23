@@ -1,4 +1,4 @@
-// Modified for gpui-physics-lab: draw the underlay before the scene.
+// Modified for gpui-android-game-physics-lab: draw the underlay before the scene.
 // Modified for gpui-pre (snapshot of zed@08cbb88): adapt device queues and sRGB detection to wgpu 30.0.1.
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};

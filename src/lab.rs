@@ -18,6 +18,7 @@ use crate::{
     sim::{Sim, Tick},
     stage::Stage,
     stats::{Costs, Stats},
+    update::Updates,
     worlds::Counts,
 };
 
@@ -65,6 +66,7 @@ pub struct Lab {
     pub rendered: Option<UVec2>,
     /// Why 3D cannot be shown.
     pub trouble: Option<&'static str>,
+    pub updates: Updates,
     /// The scene each space last showed, to return to: flat, then solid.
     last_seen: [(Engine, Scene); 2],
     stage: Option<Stage>,
@@ -99,6 +101,7 @@ impl Lab {
             counts: Counts::default(),
             rendered: None,
             trouble: None,
+            updates: Updates::default(),
             last_seen: [
                 (Engine::Rapier2d, Scene::Pile),
                 (Engine::Rapier3d, Scene::Heap),
