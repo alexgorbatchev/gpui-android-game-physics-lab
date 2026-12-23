@@ -4,8 +4,10 @@ use std::{collections::VecDeque, time::Instant};
 
 use crate::sim::Tick;
 
-/// Frames the graph shows.
-pub const GRAPH: usize = 120;
+/// Bars the graph shows.
+pub const GRAPH: usize = 60;
+/// How long the figures stand still, and how much time one bar covers.
+const REFRESH: f64 = 0.5;
 /// Frames the percentiles cover.
 const WINDOW: usize = 300;
 
@@ -17,6 +19,10 @@ pub struct Process {
     pub threads: u32,
     /// Processor cores kept busy, averaged since the sample before.
     pub cores: f32,
+    /// How busy the thread that draws is, where 1 leaves it no time to spare.
+    pub load: f32,
+    /// Milliseconds that thread works on each frame.
+    pub work: f32,
 }
 
 /// What a frame takes, in milliseconds unless noted.
@@ -57,26 +63,46 @@ pub struct Pace {
     pub p99: f32,
 }
 
+/// The frames of one refresh, in milliseconds.
+#[derive(Clone, Copy, Debug)]
+pub struct Bar {
+    pub median: f32,
+    pub worst: f32,
+}
+
 pub struct Stats {
     intervals: VecDeque<f32>,
+    /// Frames since the last refresh.
+    fresh: Vec<f32>,
+    bars: VecDeque<Bar>,
+    /// Smoothed over the latest frames.
+    smooth: Costs,
+    /// The same as of the last refresh, slow enough to read.
     pub costs: Costs,
     pub dropped: u32,
     pub pace: Pace,
     pub process: Process,
     sampled: Instant,
-    busy: f64,
+    /// Processor seconds of the process and of this thread at the last refresh.
+    busy: [f64; 2],
+    /// Frames since then.
+    frames: u32,
 }
 
 impl Default for Stats {
     fn default() -> Self {
         Self {
             intervals: VecDeque::with_capacity(WINDOW),
+            fresh: Vec::new(),
+            bars: VecDeque::with_capacity(GRAPH),
+            smooth: Costs::default(),
             costs: Costs::default(),
             dropped: 0,
             pace: Pace::default(),
             process: Process::default(),
             sampled: Instant::now(),
             busy: processor_seconds(),
+            frames: 0,
         }
     }
 }
@@ -85,7 +111,8 @@ impl Stats {
     /// Starts over, so a change of scene is not judged by the frames before it.
     pub fn restart(&mut self) {
         self.intervals.clear();
-        self.costs = Costs::default();
+        self.fresh.clear();
+        self.bars.clear();
         self.dropped = 0;
     }
 
@@ -95,13 +122,16 @@ impl Stats {
             self.intervals.pop_front();
         }
         self.intervals.push_back(interval);
+        self.fresh.push(interval);
         if self.intervals.len() == 1 {
+            self.smooth = costs;
             self.costs = costs;
         }
-        self.costs.blend(costs);
+        self.smooth.blend(costs);
         self.dropped += tick.dropped;
+        self.frames += 1;
         let elapsed = self.sampled.elapsed().as_secs_f64();
-        if elapsed < 0.5 {
+        if elapsed < REFRESH {
             return false;
         }
         self.sampled = Instant::now();
@@ -110,10 +140,25 @@ impl Stats {
         self.process = Process {
             memory,
             threads,
-            cores: ((busy - self.busy) / elapsed) as f32,
+            cores: ((busy[0] - self.busy[0]) / elapsed) as f32,
+            load: ((busy[1] - self.busy[1]) / elapsed) as f32,
+            work: ((busy[1] - self.busy[1]) * 1000.0 / f64::from(self.frames)) as f32,
         };
+        self.frames = 0;
         self.busy = busy;
         self.pace = self.measure();
+        self.costs = self.smooth;
+        self.fresh.sort_by(f32::total_cmp);
+        if let Some(&worst) = self.fresh.last() {
+            if self.bars.len() == GRAPH {
+                self.bars.pop_front();
+            }
+            self.bars.push_back(Bar {
+                median: self.fresh[self.fresh.len() / 2],
+                worst,
+            });
+        }
+        self.fresh.clear();
         true
     }
 
@@ -133,25 +178,27 @@ impl Stats {
         }
     }
 
-    /// The latest frame intervals in milliseconds, oldest first.
-    pub fn graph(&self) -> Vec<f32> {
-        let skip = self.intervals.len().saturating_sub(GRAPH);
-        self.intervals.iter().skip(skip).copied().collect()
+    /// The latest bars, oldest first.
+    pub fn graph(&self) -> Vec<Bar> {
+        self.bars.iter().copied().collect()
     }
 }
 
-/// User and system time this process has used.
-fn processor_seconds() -> f64 {
-    // SAFETY: `getrusage` fills the struct it is given and keeps no pointer to it.
-    let usage = unsafe {
-        let mut usage: libc::rusage = std::mem::zeroed();
-        libc::getrusage(libc::RUSAGE_SELF, &mut usage);
-        usage
-    };
-    [usage.ru_utime, usage.ru_stime]
-        .iter()
-        .map(|time| time.tv_sec as f64 + time.tv_usec as f64 / 1e6)
-        .sum()
+/// Processor time this process has used, and this thread.
+fn processor_seconds() -> [f64; 2] {
+    [
+        libc::CLOCK_PROCESS_CPUTIME_ID,
+        libc::CLOCK_THREAD_CPUTIME_ID,
+    ]
+    .map(|clock| {
+        // SAFETY: `clock_gettime` fills the struct it is given and keeps no pointer to it.
+        let time = unsafe {
+            let mut time: libc::timespec = std::mem::zeroed();
+            libc::clock_gettime(clock, &mut time);
+            time
+        };
+        time.tv_sec as f64 + time.tv_nsec as f64 / 1e9
+    })
 }
 
 #[cfg(target_os = "macos")]

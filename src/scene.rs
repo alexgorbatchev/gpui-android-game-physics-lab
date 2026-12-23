@@ -55,8 +55,6 @@ pub struct Body {
     pub color: u8,
     pub density: f32,
     pub velocity: Vec3,
-    /// It returns to where it began after falling out of the scene.
-    pub recycled: bool,
 }
 
 impl Body {
@@ -69,7 +67,6 @@ impl Body {
             color: 0,
             density: 1.0,
             velocity: Vec3::ZERO,
-            recycled: false,
         }
     }
 
@@ -100,8 +97,6 @@ pub struct Joint {
     pub anchor: Vec3,
     /// Least and greatest angle between the two, in flat scenes.
     pub limits: Option<(f32, f32)>,
-    /// Drawn as a cable.
-    pub cable: bool,
 }
 
 /// A deformable disk.
@@ -341,9 +336,9 @@ fn galton(recipe: &mut Recipe, count: usize, height: f32, dice: &mut Dice) {
     }
     for k in 0..count {
         let at = Vec3::new(dice.spread(0.5), height * 0.9 + k as f32 * 0.24, 0.0);
-        let mut body = Body::new(Shape::Ball(0.15), at).color(k);
-        body.recycled = true;
-        recipe.bodies.push(body);
+        recipe
+            .bodies
+            .push(Body::new(Shape::Ball(0.15), at).color(k));
     }
 }
 
@@ -352,16 +347,21 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
     let pitch = half * 2.0 + radius;
     let links = ((height * 0.55 / pitch) as usize).clamp(4, 30);
     let ropes = (count / links).clamp(1, 7);
+    let weight = 0.3;
+    let length = pitch * links as f32 + weight;
+    let gap = 6.0 / ropes as f32;
+    // Strung out sideways, so the ropes swing from the start, but none past the wall.
+    let last_rope = (ropes - 1) as f32 / 2.0 * gap;
+    let room = FLAT_HALF_WIDTH - last_rope - weight - 0.1;
+    let hang = Quat::from_rotation_z((room / length).min(0.78).asin());
+    let along = hang * Vec3::NEG_Y;
     for rope in 0..ropes {
-        let x = (rope as f32 - (ropes - 1) as f32 / 2.0) * (8.0 / ropes as f32);
+        let x = rope as f32 * gap - last_rope;
         let top = Vec3::new(x, height * 0.92, 0.0);
         let mut last = recipe.bodies.len();
         recipe.bodies.push(Body::wall(Shape::Ball(0.12), top));
         for k in 0..links {
             let next = recipe.bodies.len();
-            // Strung out sideways, so the ropes swing from the start.
-            let hang = Quat::from_rotation_z(0.9);
-            let along = hang * Vec3::NEG_Y;
             let shape = Shape::Capsule(half, radius);
             let mut link = Body::new(shape, top + along * pitch * (k as f32 + 0.5)).color(rope);
             link.turn = hang;
@@ -371,22 +371,19 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
                 b: next,
                 anchor: top + along * pitch * k as f32,
                 limits: None,
-                cable: false,
             });
             last = next;
         }
-        let along = Quat::from_rotation_z(0.9) * Vec3::NEG_Y;
         let next = recipe.bodies.len();
-        let at = top + along * (pitch * links as f32 + 0.3);
+        let at = top + along * length;
         recipe
             .bodies
-            .push(Body::new(Shape::Ball(0.3), at).color(rope));
+            .push(Body::new(Shape::Ball(weight), at).color(rope));
         recipe.joints.push(Joint {
             a: last,
             b: next,
             anchor: top + along * pitch * links as f32,
             limits: None,
-            cable: false,
         });
     }
 }
@@ -432,7 +429,6 @@ fn ragdoll(recipe: &mut Recipe, at: Vec2, lean: f32, k: usize) {
             b: first + b,
             anchor: place(x, y),
             limits: Some((-reach, reach)),
-            cable: false,
         });
     }
 }
@@ -453,14 +449,33 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
     recipe.bodies.push(Body::wall(Shape::Ball(0.2), pivot));
     let mut ball = Body::new(Shape::Ball(1.1), Vec3::new(0.0, 8.0, 9.7)).color(2);
     ball.density = 5.0;
+    let load = ball.at;
     recipe.bodies.push(ball);
-    recipe.joints.push(Joint {
-        a: anchor,
-        b: anchor + 1,
-        anchor: pivot,
-        limits: None,
-        cable: true,
-    });
+    // The cable ends just inside the ball.
+    let (along, length) = (load - pivot).normalize_and_length();
+    let (radius, length) = (0.08, length - 1.0);
+    let mut cable = Body::new(
+        Shape::Capsule(length / 2.0 - radius, radius),
+        pivot + along * length / 2.0,
+    )
+    .color(2);
+    cable.turn = Quat::from_rotation_arc(Vec3::Y, along);
+    cable.density = 5.0;
+    recipe.bodies.push(cable);
+    // The ball hangs from the pivot itself: a heavy load on a light cable's joints would
+    // stretch them.
+    for (a, b, at) in [
+        (anchor, anchor + 1, pivot),
+        (anchor, anchor + 2, pivot),
+        (anchor + 2, anchor + 1, load),
+    ] {
+        recipe.joints.push(Joint {
+            a,
+            b,
+            anchor: at,
+            limits: None,
+        });
+    }
 }
 
 fn dominoes(recipe: &mut Recipe, count: usize) {
@@ -522,7 +537,6 @@ fn bridge(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
                 b: next,
                 anchor: Vec3::new(x, y, z),
                 limits: None,
-                cable: false,
             });
         }
         last = next;

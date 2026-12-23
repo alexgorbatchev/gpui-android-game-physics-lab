@@ -12,7 +12,7 @@ use gpui_wgpu::{Underlay, set_underlay};
 use crate::{
     camera::{Camera, Orbit},
     gpu::{self, Gpu},
-    painter::Painter,
+    painter::{Painter, Shock},
     scene::Scene,
     settings::{Engine, Route, Space, Tweaks},
     sim::{Sim, Tick},
@@ -24,6 +24,10 @@ use crate::{
 
 /// Frames after Bevy starts that say nothing about its pace: it is compiling pipelines.
 const WARM_UP: u32 = 20;
+/// Seconds of holding until a blast stops growing.
+const CHARGE: f32 = 1.5;
+/// Seconds a blast stays visible.
+const FLASH: f32 = 0.35;
 
 /// What a touch on the scene does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +44,8 @@ enum Hold {
     Body,
     Orbit(Vec2),
     Pour(Vec2),
+    /// A blast that grows until the finger lifts.
+    Charge(Vec2, Instant),
 }
 
 /// How a change to the tweaks reaches the scene.
@@ -77,7 +83,8 @@ pub struct Lab {
     orbit: Orbit,
     camera: Camera,
     hold: Hold,
-    blasts: Vec<(Vec3, Instant)>,
+    /// Where blasts went off, how far they reached, and when.
+    blasts: Vec<(Vec3, f32, Instant)>,
     single: bool,
     drawn: Instant,
     image: Option<Arc<RenderImage>>,
@@ -199,12 +206,7 @@ impl Lab {
                 self.sim.spawn(ray);
                 Hold::Pour(at)
             }
-            Tool::Blast => {
-                if let Some(center) = self.sim.blast(ray) {
-                    self.blasts.push((center, Instant::now()));
-                }
-                Hold::Nothing
-            }
+            Tool::Blast => Hold::Charge(at, Instant::now()),
         };
     }
 
@@ -222,12 +224,33 @@ impl Lab {
                     self.hold = Hold::Pour(at);
                 }
             }
+            Hold::Charge(_, since) => self.hold = Hold::Charge(at, since),
         }
     }
 
+    /// The finger lifted.
     pub fn release(&mut self) {
+        if let Some((center, charge)) = self.charge() {
+            self.sim.blast(center, charge);
+            self.blasts
+                .push((center, self.sim.reach(charge), Instant::now()));
+        }
+        self.cancel();
+    }
+
+    /// The system took the finger away, which sets nothing off.
+    pub fn cancel(&mut self) {
         self.sim.release();
         self.hold = Hold::Nothing;
+    }
+
+    /// The blast being held: where it is, and how far it has grown, from 0 to 1.
+    fn charge(&self) -> Option<(Vec3, f32)> {
+        let Hold::Charge(at, since) = self.hold else {
+            return None;
+        };
+        let center = self.sim.landing(self.camera.ray(at))?;
+        Some((center, (since.elapsed().as_secs_f32() / CHARGE).min(1.0)))
     }
 
     /// Advances the scene and draws it into `bounds`.
@@ -260,15 +283,19 @@ impl Lab {
             ..Costs::default()
         };
 
-        let blasts: Vec<(Vec3, f32)> = self
-            .blasts
-            .iter()
-            .map(|(at, since)| (*at, since.elapsed().as_secs_f32() / 0.35))
-            .filter(|(_, age)| *age < 1.0)
-            .collect();
-        if blasts.is_empty() {
-            self.blasts.clear();
-        }
+        let age = |since: &Instant| since.elapsed().as_secs_f32() / FLASH;
+        self.blasts.retain(|(.., since)| age(since) < 1.0);
+        let flashes = self.blasts.iter().map(|(center, reach, since)| Shock {
+            center: *center,
+            radius: reach * (0.3 + 0.7 * age(since).min(1.0)),
+            light: 1.0 - age(since).min(1.0),
+        });
+        let growing = self.charge().map(|(center, charge)| Shock {
+            center,
+            radius: self.sim.reach(charge),
+            light: 0.8,
+        });
+        let shocks: Vec<Shock> = flashes.chain(growing).collect();
         match self.space() {
             Space::Flat => {
                 set_underlay(None);
@@ -289,7 +316,7 @@ impl Lab {
             painter.scene(window);
         }
         if self.space() == Space::Flat || self.rendered.is_some() {
-            painter.marks(&blasts, window);
+            painter.marks(&shocks, window);
         }
         costs.paint = milliseconds(start);
         if self

@@ -6,8 +6,8 @@
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
 - **Ten scenes**: pile, pyramid, Galton board, chains, ragdolls and soft-body jelly in 2D; pile, wrecking ball, dominoes and rope bridge in 3D.
-- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast, or circle a 3D scene.
-- **Shows nerd stats**: frame-time graph and percentiles, physics and render time, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
+- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene.
+- **Shows nerd stats**: frame-time graph and percentiles, physics and render time, how busy the main thread is, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
 - **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one.
 - **Draws the engine's view**: contact points, velocities, bounding boxes, and colors by speed or sleep.
@@ -15,7 +15,7 @@
 # How It Works
 
 - Pick 2D or 3D, an engine and a scene from the top of the screen.
-- Choose Grab, Spawn or Blast at the bottom left, then touch the scene. In 3D, Grab circles the scene when it starts on empty space.
+- Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
 # How it Really Works
@@ -27,7 +27,7 @@
 - On the desktop each 3D frame is always copied, so 3D frame rates there are lower than the engines alone would allow.
 - Avian runs in a Bevy world of its own without a renderer, so its physics time excludes drawing.
 - The app stops drawing and simulating in the background.
-- The Android app fetches a small file from this repository's latest release when it opens, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
+- The Android app fetches a small file from this repository's latest release when it opens, when you tap Check for updates at the end of the tweak panel, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
 - The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
 - Jelly needs soft bodies, which only Rapier has here.
 

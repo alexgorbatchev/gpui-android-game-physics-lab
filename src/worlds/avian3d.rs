@@ -19,6 +19,10 @@ use crate::{
     settings::Tweaks,
 };
 
+/// Without these, a hard blast makes Avian's joints feed on their own corrections until what
+/// they hold flies off.
+const LIMITS: (MaxLinearSpeed, MaxAngularSpeed) = (MaxLinearSpeed(40.0), MaxAngularSpeed(15.0));
+
 /// Avian lives in a Bevy world of its own, with no renderer, so its step can be timed
 /// alone and compared with the other engines.
 pub struct Avian {
@@ -69,6 +73,7 @@ impl World for Avian {
             Position(body.at),
             Rotation(body.turn),
             LinearVelocity(body.velocity),
+            LIMITS,
         ));
         if !self.tweaks.sleeping {
             entity.insert(SleepingDisabled);

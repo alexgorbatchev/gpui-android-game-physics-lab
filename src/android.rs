@@ -100,6 +100,7 @@ fn android_main(app: AndroidApp) {
                         updater.check_every(RECHECK);
                         updater.check();
                         Box::new(move |ask| match ask {
+                            Ask::Check => updater.check(),
                             Ask::Install => updater.install(),
                             Ask::Cancel => updater.cancel(),
                         }) as Box<dyn Fn(Ask)>

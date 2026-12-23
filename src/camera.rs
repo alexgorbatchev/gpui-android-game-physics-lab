@@ -93,6 +93,17 @@ impl Camera {
         }
     }
 
+    /// How long `meters` look at `at`, in points.
+    pub fn span(&self, at: Vec3, meters: f32) -> Option<f32> {
+        match self.kind {
+            Kind::Flat { scale, .. } => Some(meters * scale),
+            Kind::Solid { turn, .. } => {
+                let edge = self.project(at + turn * Vec3::X * meters)?;
+                Some(edge.distance(self.project(at)?))
+            }
+        }
+    }
+
     pub fn project(&self, at: Vec3) -> Option<Vec2> {
         match self.kind {
             Kind::Flat { scale, .. } => Some(Vec2::new(

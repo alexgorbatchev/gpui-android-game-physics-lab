@@ -1,9 +1,9 @@
 use bevy::math::{Quat, Vec2, Vec3};
 use rapier2d::prelude::*;
 
-use super::{Counts, Outline, World, angle};
+use super::{Clutch, Counts, Outline, World, angle};
 use crate::{
-    scene::{Blob, Body, Joint, Shape},
+    scene::{Blob, Body, FLAT_HALF_WIDTH, Joint, Shape},
     settings::Tweaks,
 };
 
@@ -163,10 +163,94 @@ impl World for Rapier {
             .collect()
     }
 
-    fn blast(&mut self, center: Vec2, strength: f32) {
+    fn blast(&mut self, center: Vec2, reach: f32, strength: f32) {
         for (handle, _) in &self.soft {
-            if let Some(body) = self.world.soft_bodies.get_mut(*handle) {
-                body.apply_radial_impulse(center, 3.0, strength * 0.1, true);
+            let Some(body) = self.world.soft_bodies.get_mut(*handle) else {
+                continue;
+            };
+            for k in 0..body.num_particles() {
+                let away = body.particle_position(k) - center;
+                let distance = away.length();
+                if distance < reach {
+                    let out = (away / distance.max(0.05) + Vec2::Y * 0.4) * strength;
+                    let velocity = body.particle_velocity(k) + out * (1.0 - distance / reach);
+                    body.set_particle_velocity(k, velocity);
+                }
+            }
+            body.wake_up();
+        }
+    }
+
+    fn clutch(&self, at: Vec2, slack: f32) -> Option<Clutch> {
+        self.soft.iter().enumerate().find_map(|(k, (handle, _))| {
+            let body = self.world.soft_bodies.get(*handle)?;
+            let spots: Vec<Vec2> = body.particle_positions().collect();
+            // A line from the point crosses the outline an odd number of times from inside.
+            let inside = body
+                .boundary()
+                .iter()
+                .filter(|[a, b]| {
+                    let (a, b) = (spots[*a as usize], spots[*b as usize]);
+                    (a.y > at.y) != (b.y > at.y)
+                        && at.x < a.x + (at.y - a.y) / (b.y - a.y) * (b.x - a.x)
+                })
+                .count()
+                % 2
+                == 1;
+            let nearest = spots
+                .iter()
+                .map(|spot| spot.distance(at))
+                .min_by(f32::total_cmp)?;
+            if !inside && nearest > body.particle_radius() + slack {
+                return None;
+            }
+            // Near its edge a finger holds a handful, and in the middle all of it.
+            let particles = (0..spots.len())
+                .filter(|&k| spots[k].distance(at) < nearest + 0.35)
+                .collect();
+            Some(Clutch { body: k, particles })
+        })
+    }
+
+    fn held(&self, clutch: &Clutch) -> Vec2 {
+        let (handle, _) = self.soft[clutch.body];
+        let Some(body) = self.world.soft_bodies.get(handle) else {
+            return Vec2::ZERO;
+        };
+        let sum: Vec2 = clutch
+            .particles
+            .iter()
+            .map(|&k| body.particle_position(k))
+            .sum();
+        sum / clutch.particles.len() as f32
+    }
+
+    fn tow(&mut self, clutch: &Clutch, velocity: Vec2) {
+        let (handle, _) = self.soft[clutch.body];
+        if let Some(body) = self.world.soft_bodies.get_mut(handle) {
+            for &k in &clutch.particles {
+                body.set_particle_velocity(k, velocity);
+            }
+            body.wake_up();
+        }
+    }
+
+    fn corral(&mut self) {
+        let (least, most) = (
+            Vec2::new(-FLAT_HALF_WIDTH, 0.1),
+            Vec2::new(FLAT_HALF_WIDTH, f32::INFINITY),
+        );
+        for (handle, _) in &self.soft {
+            let Some(body) = self.world.soft_bodies.get_mut(*handle) else {
+                continue;
+            };
+            for k in 0..body.num_particles() {
+                let at = body.particle_position(k);
+                let back = at.clamp(least, most);
+                if back != at {
+                    body.set_particle_position(k, back);
+                    body.set_particle_velocity(k, Vec2::ZERO);
+                }
             }
         }
     }

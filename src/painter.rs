@@ -2,7 +2,8 @@
 
 use bevy::math::{Vec2, Vec3};
 use gpui::{
-    Background, Bounds, Path, Pixels, Point, Window, fill, hsla, point, px, rgb, rgba, size,
+    Background, BorderStyle, Bounds, Path, Pixels, Point, Window, fill, hsla, point, px, quad, rgb,
+    rgba, size,
 };
 
 use crate::{
@@ -47,6 +48,15 @@ impl Batch {
             window.paint_path(path, color);
         }
     }
+}
+
+/// The circle a blast covers, while it builds up and as it goes off.
+pub struct Shock {
+    pub center: Vec3,
+    /// In meters.
+    pub radius: f32,
+    /// How bright it is, up to 1.
+    pub light: f32,
 }
 
 pub struct Painter<'a> {
@@ -143,16 +153,8 @@ impl Painter<'_> {
         spokes.paint(hsla(0.0, 0.0, 0.0, 0.45), window);
     }
 
-    /// Cables, the finger's pull and what the debug switches ask for.
-    pub fn marks(&self, blasts: &[(Vec3, f32)], window: &mut Window) {
-        let mut cables = Batch(None);
-        for [a, b] in self.sim.cables() {
-            if let (Some(a), Some(b)) = (self.place(a), self.place(b)) {
-                cables.line(a, b, 2.0);
-            }
-        }
-        cables.paint(rgb(0x9a_a7_bd), window);
-
+    /// The finger's pull and what the debug switches ask for.
+    pub fn marks(&self, shocks: &[Shock], window: &mut Window) {
         if self.tweaks.bounds {
             let mut boxes = Batch(None);
             for (k, body) in self.sim.bodies.iter().enumerate() {
@@ -192,12 +194,23 @@ impl Painter<'_> {
             pull.paint(rgba(0xff_ff_ff_c0), window);
             self.dot(finger, 6.0, rgba(0xff_ff_ff_c0), window);
         }
-        for &(center, age) in blasts {
-            let Some(at) = self.place(center) else {
+        for shock in shocks {
+            let (Some(at), Some(radius)) = (
+                self.place(shock.center),
+                self.camera.span(shock.center, shock.radius),
+            ) else {
                 continue;
             };
-            let radius = 12.0 + age * 90.0;
-            self.dot(at, radius, hsla(0.09, 1.0, 0.65, 0.5 * (1.0 - age)), window);
+            let color = |share: f32| hsla(0.09, 1.0, 0.65, share * shock.light);
+            let corner = at - point(px(radius), px(radius));
+            window.paint_quad(quad(
+                Bounds::new(corner, size(px(radius * 2.0), px(radius * 2.0))),
+                px(radius),
+                color(0.18),
+                px(2.0),
+                color(1.0),
+                BorderStyle::Solid,
+            ));
         }
     }
 

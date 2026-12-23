@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -19,13 +19,13 @@ log = "0.4"
 gpui = { package = "gpui-pre", version = "0.3", default-features = false }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "0.3" }
 # Its `State` draws the update card, which also builds on the desktop.
-gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "00ad206c8f4782f133b624acfa68d3057dee8b8c" }
+gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "e48c2d72959e05a4099e926bcf993619c80d6acf" }
 ely-core = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components", rev = "dd727f4dc3ff26c5aa0b233ac23cac7b5f41d6f6", default-features = false, features = ["fonts"] }
 rapier2d = "0.36.1"
 rapier3d = "0.36.1"
 boxdd = "0.8"
 boxddd = "0.5"
-avian3d = { version = "0.8", default-features = false, features = ["3d", "parry-f32", "parallel"] }
+avian3d = { version = "0.8", default-features = false, features = ["3d", "parry-f32", "parallel", "xpbd_joints"] }
 bevy = { version = "0.20", default-features = false, features = ["bevy_pbr", "bevy_core_pipeline", "bevy_asset", "bevy_render", "multi_threaded"] }
 image = { version = "0.25", default-features = false }
 

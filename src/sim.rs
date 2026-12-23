@@ -5,9 +5,9 @@ use std::time::Instant;
 use bevy::math::{Quat, Vec3};
 
 use crate::{
-    scene::{self, Body, Dice, Recipe, Scene},
+    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Scene},
     settings::{Engine, Space, Tweaks},
-    worlds::{self, Counts, Outline, World},
+    worlds::{self, Clutch, Counts, Outline, World},
 };
 
 /// A slow device drops simulated time past this many steps a frame, rather than fall
@@ -30,8 +30,14 @@ pub struct Tick {
     pub cost: f32,
 }
 
+/// What a finger holds.
+enum Held {
+    Body(usize),
+    Soft(Clutch),
+}
+
 struct Grab {
-    body: usize,
+    held: Held,
     /// How far along the ray the body was picked up.
     distance: f32,
     target: Vec3,
@@ -43,8 +49,6 @@ pub struct Sim {
     pub bodies: Vec<Body>,
     /// Soft bodies, which only the engine knows more about.
     soft: usize,
-    /// The bodies either side of each cable, and where it meets them, in their own space.
-    cables: Vec<[(usize, Vec3); 2]>,
     world: Box<dyn World>,
     grab: Option<Grab>,
     owed: f32,
@@ -70,16 +74,6 @@ impl Sim {
         for blob in &blobs {
             world.soften(blob);
         }
-        let cables = joints
-            .iter()
-            .filter(|joint| joint.cable)
-            .map(|joint| {
-                [joint.a, joint.b].map(|k| {
-                    let body = &bodies[k];
-                    (k, body.turn.inverse() * (joint.anchor - body.at))
-                })
-            })
-            .collect();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
             scene.name(),
@@ -93,7 +87,6 @@ impl Sim {
             scene,
             bodies,
             soft: blobs.len(),
-            cables,
             world,
             grab: None,
             owed: 0.0,
@@ -130,32 +123,43 @@ impl Sim {
 
     pub fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         if let Some(grab) = &self.grab {
-            let (at, _) = self.world.pose(grab.body);
-            let pull = (grab.target - at) * 14.0;
-            self.world.push(grab.body, pull.clamp_length_max(40.0));
+            let pull = |at: Vec3| ((grab.target - at) * 14.0).clamp_length_max(40.0);
+            match &grab.held {
+                Held::Body(k) => {
+                    let (at, _) = self.world.pose(*k);
+                    self.world.push(*k, pull(at));
+                }
+                Held::Soft(clutch) => {
+                    let at = self.world.held(clutch).extend(0.0);
+                    self.world.tow(clutch, pull(at).truncate());
+                }
+            }
         }
         self.world.step(dt, tweaks);
         self.recycle();
     }
 
-    /// Returns what fell out of the scene to where it began.
+    /// Drops what fell out of the scene in again from the top, and returns what a hard
+    /// enough push got into the walls of a flat one.
     fn recycle(&mut self) {
-        let (lowest, solid) = match self.engine.space() {
-            Space::Flat => (-1.5, false),
-            Space::Solid => (-15.0, true),
-        };
+        let flat = self.engine.space() == Space::Flat;
         for k in 0..self.bodies.len() {
-            let body = &self.bodies[k];
-            if body.fixed || !(solid || body.recycled) || self.world.pose(k).0.y > lowest {
+            if self.bodies[k].fixed {
                 continue;
             }
-            let at = if solid {
+            let at = self.world.pose(k).0;
+            let back = if flat && at.y < -1.5 {
+                Vec3::new(self.dice.spread(0.5), self.height * 0.95, 0.0)
+            } else if flat && at.x.abs() > FLAT_HALF_WIDTH {
+                at.with_x(at.x.signum() * (FLAT_HALF_WIDTH - 0.3))
+            } else if at.y < -15.0 {
                 Vec3::new(self.dice.spread(3.0), 9.0, self.dice.spread(3.0))
             } else {
-                Vec3::new(self.dice.spread(0.5), self.height * 0.95, 0.0)
+                continue;
             };
-            self.world.place(k, at);
+            self.world.place(k, back);
         }
+        self.world.corral();
     }
 
     pub fn pose(&self, body: usize) -> (Vec3, Quat) {
@@ -188,20 +192,6 @@ impl Sim {
         self.world.outlines()
     }
 
-    /// Both ends of every cable.
-    pub fn cables(&self) -> impl Iterator<Item = [Vec3; 2]> {
-        self.cables.iter().map(|ends| {
-            // The fixed end, then the near side of what hangs from it.
-            let (a, anchor) = ends[0];
-            let (at, turn) = self.pose(a);
-            let top = at + turn * anchor;
-            let load = ends[1].0;
-            let center = self.pose(load).0;
-            let reach = self.bodies[load].shape.half_extents().min_element();
-            [top, center + (top - center).normalize_or_zero() * reach]
-        })
-    }
-
     pub fn retune(&mut self, tweaks: &Tweaks) {
         self.world.retune(tweaks);
     }
@@ -229,15 +219,30 @@ impl Sim {
             Space::Flat => 0.15,
             Space::Solid => 0.1,
         };
-        self.grab = self.hit(ray, slack).map(|(body, _)| {
-            let distance = (self.world.pose(body).0 - ray.from).dot(ray.along);
+        let held = match self.hit(ray, slack) {
+            Some((body, _)) => Some(Held::Body(body)),
+            None if self.engine.space() == Space::Flat => self
+                .world
+                .clutch(ray.from.truncate(), slack)
+                .map(Held::Soft),
+            None => None,
+        };
+        self.grab = held.map(|held| {
+            let distance = (self.held(&held) - ray.from).dot(ray.along);
             Grab {
-                body,
+                held,
                 distance,
                 target: ray.from + ray.along * distance,
             }
         });
         self.grab.is_some()
+    }
+
+    fn held(&self, held: &Held) -> Vec3 {
+        match held {
+            Held::Body(k) => self.world.pose(*k).0,
+            Held::Soft(clutch) => self.world.held(clutch).extend(0.0),
+        }
     }
 
     pub fn drag(&mut self, ray: Ray) {
@@ -253,14 +258,14 @@ impl Sim {
         self.grab = None;
     }
 
-    /// The held body and where the finger pulls it.
+    /// The held spot and where the finger pulls it.
     pub fn grabbed(&self) -> Option<[Vec3; 2]> {
         let grab = self.grab.as_ref()?;
-        Some([self.world.pose(grab.body).0, grab.target])
+        Some([self.held(&grab.held), grab.target])
     }
 
     /// Where `ray` lands: on a body, on the floor, or in the plane of a flat scene.
-    fn landing(&self, ray: Ray) -> Option<Vec3> {
+    pub fn landing(&self, ray: Ray) -> Option<Vec3> {
         if self.engine.space() == Space::Flat {
             return Some(ray.from.with_z(0.0));
         }
@@ -295,13 +300,23 @@ impl Sim {
         self.bodies.push(body);
     }
 
-    /// Throws everything near where `ray` lands outward.
-    pub fn blast(&mut self, ray: Ray) -> Option<Vec3> {
-        let center = self.landing(ray)?;
-        let (reach, strength) = match self.engine.space() {
-            Space::Flat => (2.6, 13.0),
-            Space::Solid => (4.5, 16.0),
+    /// How far a blast reaches, in meters. `charge` runs from 0, a tap, to 1.
+    pub fn reach(&self, charge: f32) -> f32 {
+        let tap = match self.engine.space() {
+            Space::Flat => 2.6,
+            Space::Solid => 4.5,
         };
+        tap * (1.0 + 2.0 * charge)
+    }
+
+    /// Throws everything within reach of `center` outward.
+    pub fn blast(&mut self, center: Vec3, charge: f32) {
+        let reach = self.reach(charge);
+        let tap = match self.engine.space() {
+            Space::Flat => 13.0,
+            Space::Solid => 16.0,
+        };
+        let strength = tap * (1.0 + 0.8 * charge);
         for k in 0..self.bodies.len() {
             if self.bodies[k].fixed {
                 continue;
@@ -315,8 +330,7 @@ impl Sim {
             let velocity = self.world.velocity(k) + out * (1.0 - distance / reach);
             self.world.push(k, velocity);
         }
-        self.world.blast(center.truncate(), strength);
-        Some(center)
+        self.world.blast(center.truncate(), reach, strength);
     }
 }
 

@@ -15,6 +15,7 @@ use crate::{
 /// What the card asks of the updater.
 #[derive(Clone, Copy, Debug)]
 pub enum Ask {
+    Check,
     Install,
     Cancel,
 }
@@ -48,6 +49,12 @@ impl Updates {
         }
     }
 
+    /// Looks for a new version now, and shows even one that was put off.
+    fn check(&mut self) {
+        self.declined = None;
+        self.ask(Ask::Check);
+    }
+
     fn dismiss(&mut self) {
         self.declined = self.state.update().map(|update| update.version.clone());
         // Nothing to stop unless it has started.
@@ -74,7 +81,7 @@ impl Updates {
             dismiss,
         };
         Some(match &self.state {
-            State::Idle => return None,
+            State::Idle | State::Checking | State::Current | State::Unreachable => return None,
             State::Available(_) => card(
                 &format!("Version {} is ready", update.version),
                 &update.notes,
@@ -124,6 +131,39 @@ impl Updates {
                 Some("Not now"),
             ),
         })
+    }
+
+    /// The version in use, what the last check found, and a button to check again.
+    pub fn about(&self, lab: &Entity<Lab>, cx: &App) -> impl IntoElement + use<> {
+        let found = match &self.state {
+            State::Idle => None,
+            State::Checking => Some("Checking…".to_owned()),
+            State::Current => Some("Up to date".to_owned()),
+            State::Unreachable => Some("Could not check. Are you online?".to_owned()),
+            state => state
+                .update()
+                .map(|update| format!("Version {} is ready", update.version)),
+        };
+        let muted = cx.theme().colors.fg_muted;
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(concat!("Version ", env!("CARGO_PKG_VERSION")))
+                    .children(found.map(|found| div().text_color(muted).child(found))),
+            )
+            // A desktop build cannot update itself.
+            .when(self.drive.is_some(), |row| {
+                row.child(
+                    ui::button("check", "Check for updates", Look::Outlined, cx)
+                        .on_click(update(lab, |lab, _: &ClickEvent| lab.updates.check())),
+                )
+            })
     }
 
     /// The card, over the lower edge of the scene.

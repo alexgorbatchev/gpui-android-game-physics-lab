@@ -15,7 +15,7 @@ use gpui::{
 use crate::{
     lab::{Lab, Reach, Tool},
     settings::{Engine, Paint, Route, Space, Tweaks},
-    stats::GRAPH,
+    stats::{Bar, GRAPH},
 };
 
 /// How tall a control is, in points: about a fingertip.
@@ -282,6 +282,14 @@ impl Lab {
                 ),
             ),
             (
+                "load",
+                format!(
+                    "{:.0}% busy  {:.1} ms a frame",
+                    process.load * 100.0,
+                    process.work
+                ),
+            ),
+            (
                 "physics",
                 format!(
                     "{:.2} ms  ({:.1} steps of {:.1} ms)",
@@ -295,10 +303,15 @@ impl Lab {
         rows.push((
             "draw ms",
             match (solid, shared) {
-                (false, _) => format!("gpui {:.2}", costs.paint),
-                (true, true) => format!("bevy {:.1}  gpui {:.2}", costs.stage, costs.paint),
+                // Layout, text and handing the frame to the GPU, which nothing times directly.
+                (false, _) => format!(
+                    "scene {:.2}  gpui {:.1}",
+                    costs.paint,
+                    (process.work - costs.physics - costs.paint).max(0.0)
+                ),
+                (true, true) => format!("bevy {:.1}  marks {:.2}", costs.stage, costs.paint),
                 (true, false) => format!(
-                    "bevy {:.1}  copy {:.1}  gpui {:.2}",
+                    "bevy {:.1}  copy {:.1}  marks {:.2}",
                     costs.stage, costs.copy, costs.paint
                 ),
             },
@@ -601,25 +614,14 @@ impl Lab {
                             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                             .children(rows)
                     }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                button("defaults", "Restore defaults", Look::Outlined, cx)
-                                    .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
-                                        lab.tweak(Reach::Scene, |tweaks| {
-                                            *tweaks = Tweaks::default()
-                                        });
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_color(colors.fg_muted)
-                                    .child(concat!("Version ", env!("CARGO_PKG_VERSION"))),
-                            ),
-                    ),
+                    .child(div().flex().child(
+                        button("defaults", "Restore defaults", Look::Outlined, cx).on_click(
+                            update(&lab, |lab, _: &gpui::ClickEvent| {
+                                lab.tweak(Reach::Scene, |tweaks| *tweaks = Tweaks::default());
+                            }),
+                        ),
+                    ))
+                    .child(self.updates.about(&lab, cx)),
             )
     }
 }
@@ -845,9 +847,8 @@ fn scene(lab: Entity<Lab>) -> impl IntoElement {
                         act(&touched, cx, &|lab| lab.press(at));
                     }
                     TouchPhase::Moved => act(&touched, cx, &|lab| lab.drag(at)),
-                    TouchPhase::Ended | TouchPhase::Cancelled => {
-                        act(&touched, cx, &Lab::release);
-                    }
+                    TouchPhase::Ended => act(&touched, cx, &Lab::release),
+                    TouchPhase::Cancelled => act(&touched, cx, &Lab::cancel),
                 }
             });
             let pressed = lab.clone();
@@ -886,26 +887,29 @@ fn scene(lab: Entity<Lab>) -> impl IntoElement {
     .size_full()
 }
 
-/// Recent frame times as bars, against the time one frame has at 60 a second.
-fn graph(frames: Vec<f32>) -> impl IntoElement {
+/// Recent frame times as bars, against the time one frame has at 60 a second. Each bar is
+/// the typical frame of its half second, with the slowest in a fainter shade above it.
+fn graph(bars: Vec<Bar>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, (), window, _| {
             let width = bounds.size.width / GRAPH as f32;
             // The top of the graph is two frames at 60 Hz.
             let most = 1000.0 / 30.0;
-            for (k, interval) in frames.iter().enumerate() {
-                let height = bounds.size.height * (interval / most).clamp(0.03, 1.0);
-                let color = match interval {
-                    ms if *ms < 18.0 => 0x4f_d1_a5,
-                    ms if *ms < 34.0 => 0xff_c8_57,
-                    _ => 0xff_5c_5c,
-                };
-                let corner = point(bounds.left() + width * k as f32, bounds.bottom() - height);
-                window.paint_quad(fill(
-                    Bounds::new(corner, size(width * 0.8, height)),
-                    rgb(color),
-                ));
+            for (k, bar) in bars.iter().enumerate() {
+                for (interval, strength) in [(bar.worst, 0.6), (bar.median, 1.0)] {
+                    let height = bounds.size.height * (interval / most).clamp(0.03, 1.0);
+                    let color = match interval {
+                        ms if ms < 18.0 => 0x4f_d1_a5,
+                        ms if ms < 34.0 => 0xff_c8_57,
+                        _ => 0xff_5c_5c,
+                    };
+                    let corner = point(bounds.left() + width * k as f32, bounds.bottom() - height);
+                    window.paint_quad(fill(
+                        Bounds::new(corner, size(width * 0.8, height)),
+                        gpui::Hsla::from(rgb(color)).opacity(strength),
+                    ));
+                }
             }
             let middle = point(bounds.left(), bounds.top() + bounds.size.height / 2.0);
             window.paint_quad(fill(

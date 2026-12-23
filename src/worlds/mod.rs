@@ -31,6 +31,12 @@ pub struct Outline {
     pub skin: f32,
 }
 
+/// The part of a soft body that a finger holds.
+pub struct Clutch {
+    pub body: usize,
+    pub particles: Vec<usize>,
+}
+
 /// Bodies are numbered in the order they were added.
 pub trait World {
     fn add(&mut self, body: &Body);
@@ -51,8 +57,20 @@ pub trait World {
     fn outlines(&self) -> Vec<Outline> {
         Vec::new()
     }
-    /// Pushes soft bodies away from `center`.
-    fn blast(&mut self, _center: Vec2, _strength: f32) {}
+    /// The part of a soft body at `at`, or within `slack` of it.
+    fn clutch(&self, _at: Vec2, _slack: f32) -> Option<Clutch> {
+        None
+    }
+    /// The middle of what is held.
+    fn held(&self, _clutch: &Clutch) -> Vec2 {
+        Vec2::ZERO
+    }
+    /// Sets the velocity of what is held.
+    fn tow(&mut self, _clutch: &Clutch, _velocity: Vec2) {}
+    /// Returns soft bodies that got into the walls or the floor of a flat arena.
+    fn corral(&mut self) {}
+    /// Pushes soft bodies within `reach` away from `center`.
+    fn blast(&mut self, _center: Vec2, _reach: f32, _strength: f32) {}
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }
