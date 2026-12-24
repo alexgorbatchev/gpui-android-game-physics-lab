@@ -3,6 +3,9 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
 app := "io.github.alexgorbatchev.gpuiandroidgamephysicslab"
 
+# Where a Linux machine without the development packages finds libxkbcommon.
+export LIBRARY_PATH := justfile_directory() / ".cache/linkdeps" + ":" + env("LIBRARY_PATH", "")
+
 default:
     @just --list
 
@@ -12,9 +15,20 @@ setup:
     rustup component add clippy rustfmt
     cargo fetch --locked
 
+# Give the linker the names it looks for when Linux has only the runtime libraries.
+_linkdeps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ $(uname) == Linux ]] || exit 0
+    mkdir -p .cache/linkdeps
+    for name in libxkbcommon libxkbcommon-x11; do
+        found=$(PATH="$PATH:/sbin" ldconfig -p | awk -v name="$name.so.0" '$1 == name && !seen++ { print $NF }')
+        [[ -z $found ]] || ln -sfn "$found" ".cache/linkdeps/$name.so"
+    done
+
 # Run on the desktop, for example `just run avian3d bridge`.
 [positional-arguments]
-run *args:
+run *args: _linkdeps
     cargo run --release --locked -- "$@"
 
 # Package the arm64 APK into dist/.
@@ -30,6 +44,20 @@ install $serial:
 release $notes:
     bash android/release.sh "$notes"
 
+# Render interface states to PNG files without a display: `just screenshots list` or `capture DIR [SCENE]...`.
+[positional-arguments]
+screenshots *args: _linkdeps
+    cargo run --quiet --locked --example screenshots -- "$@"
+
+# Photograph the glossary's entries again, all of them or the given codes. Needs Node 22 and ffmpeg.
+[positional-arguments]
+glossary *codes:
+    node glossary/refresh.mjs "$@"
+
+# Check that the glossary's entries, captures and media agree.
+glossary-check:
+    node glossary/refresh.mjs --offline
+
 fmt:
     cargo fmt
     just --fmt
@@ -44,7 +72,7 @@ lint:
 lint-android:
     source android/env.sh; cargo clippy --release --target aarch64-linux-android --locked -- -D warnings
 
-check: fmt-check lint lint-android
+check: fmt-check lint lint-android glossary-check
 
 clean:
     cargo clean

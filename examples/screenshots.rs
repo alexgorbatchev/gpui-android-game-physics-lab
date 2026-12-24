@@ -1,0 +1,467 @@
+//! Renders named states of the interface to PNG files without a display. The glossary in
+//! `glossary/` is photographed from them.
+//!
+//! Every scene runs on GPUI's simulated clock, so the same frame comes out each time. Figures
+//! that depend on the machine are replaced with made-up ones.
+
+use std::time::Duration;
+
+use bevy::math::Vec2;
+use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
+use gpui_android_game_physics_lab::{
+    lab::{Lab, Reach, Tool},
+    scene::Scene as Setup,
+    settings::{Engine, Paint, Tweaks},
+    stats::{Costs, Pace, Process},
+    ui,
+    update::Updates,
+};
+use gpui_mobile_updater::{Reason, State, Update};
+use gpui_screenshots::{Driver, Runner, Scene};
+
+type Shot = Scene<(), Lab>;
+type Hand<'a, 'b> = &'a mut Driver<'b, Lab>;
+
+/// The size of a phone's screen in points, which the desktop window opens at as well.
+const PHONE: Vec2 = Vec2::new(412.0, 892.0);
+/// Low enough to show a whole flat scene in a landscape picture.
+const SHORT: Vec2 = Vec2::new(412.0, 560.0);
+/// Lower still, for scenes the camera fits to the window.
+const LOW: Vec2 = Vec2::new(412.0, 422.0);
+/// What the bars above and below the scene take from the window's height.
+const BARS: f32 = 174.0;
+/// One frame at 60 a second.
+const FRAME: Duration = Duration::from_nanos(16_666_667);
+
+fn main() -> anyhow::Result<()> {
+    Runner::new("screenshots")
+        .about("Render states of the physics lab to PNG files")
+        .assets(ely_core::Assets)
+        .init(ui::init)
+        .scenes(setups())
+        .scenes(stats())
+        .scenes(tweaks())
+        .scenes(marks())
+        .scenes(updates())
+        .scenes(clips())
+        .exit_after_capture(true)
+        .run()
+}
+
+fn shot(
+    name: &str,
+    size: Vec2,
+    engine: Engine,
+    setup: Setup,
+    step: impl Fn(Hand) -> anyhow::Result<()> + 'static,
+) -> Shot {
+    Scene::new(name)
+        .size(size.x, size.y)
+        .dark()
+        .view(move |(), _, cx| {
+            let now = cx.background_executor().now();
+            cx.new(|_| Lab::new(engine, setup, Tweaks::default(), now))
+        })
+        .step(move |driver, ()| step(driver))
+}
+
+/// Lets the scene run for `frames` frames.
+fn play(driver: Hand, frames: u32) -> anyhow::Result<()> {
+    for _ in 0..frames {
+        driver.advance(FRAME);
+        driver.refresh()?;
+    }
+    Ok(())
+}
+
+fn with(driver: Hand, change: impl FnOnce(&mut Lab)) -> anyhow::Result<()> {
+    driver.update_view(|lab, _, cx| {
+        change(lab);
+        cx.notify();
+    })
+}
+
+/// Hides the stats and moves the scene on by `steps` physics steps. Only the last frames are
+/// drawn, because drawing 3D takes far longer than simulating it.
+fn plain(steps: u32) -> impl Fn(Hand) -> anyhow::Result<()> {
+    move |driver| {
+        with(driver, |lab| {
+            lab.show_stats = false;
+            for _ in 0..steps {
+                lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+            }
+        })?;
+        play(driver, 4)?;
+        whole(driver)
+    }
+}
+
+/// Draws the same moment again until nothing of a 3D scene is missing.
+fn whole(driver: Hand) -> anyhow::Result<()> {
+    for _ in 0..1000 {
+        if driver.read_view(|lab, _| lab.complete())? {
+            driver.refresh()?;
+            // An empty 3D frame is black, which the backdrop is not.
+            let handle = driver.handle();
+            let picture = driver.cx().capture_screenshot(handle)?;
+            if picture.get_pixel(8, 240).0 != [0, 0, 0, 255] {
+                return Ok(());
+            }
+        }
+        driver.sleep(Duration::from_millis(10));
+        driver.refresh()?;
+    }
+    anyhow::bail!("the 3D scene stayed empty")
+}
+
+/// Runs with the uneven frames of a real device, then shows made-up figures.
+fn measured(driver: Hand, frames: u32) -> anyhow::Result<()> {
+    for k in 0..frames {
+        let late = match k {
+            k if k % 397 == 211 => 2.4,
+            k if k % 131 == 97 => 1.5,
+            _ => 1.0,
+        };
+        driver.advance(FRAME.mul_f32(late));
+        driver.refresh()?;
+    }
+    whole(driver)?;
+    with(driver, |lab| {
+        lab.stats.pace = Pace {
+            fps: 59.5,
+            median: 16.7,
+            p95: 19.0,
+            p99: 24.8,
+        };
+        lab.stats.costs = Costs {
+            physics: 0.42,
+            steps: 1.0,
+            stage: 4.8,
+            copy: 1.9,
+            paint: 0.31,
+        };
+        lab.stats.process = Process {
+            memory: 208 << 20,
+            threads: 26,
+            cores: 0.44,
+            load: 0.31,
+            work: 5.2,
+        };
+    })
+}
+
+/// Turns the wheel over the tweak panel.
+fn scroll(driver: Hand, by: f32) -> anyhow::Result<()> {
+    let handle = driver.handle();
+    driver.cx().update(|cx| {
+        handle.update(cx, |_, window, cx| {
+            let event = ScrollEvent {
+                position: point(px(60.0), px(650.0)),
+                delta: ScrollDelta::Pixels(point(px(0.0), px(-by))),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
+        })
+    })?;
+    driver.refresh()
+}
+
+/// Each engine's scenes, settled.
+fn setups() -> Vec<Shot> {
+    use Engine::{Box3d, Rapier2d, Rapier3d};
+    vec![
+        shot("pile", PHONE, Rapier2d, Setup::Pile, plain(420)),
+        shot("pyramid", SHORT, Rapier2d, Setup::Pyramid, plain(60)),
+        shot("galton", PHONE, Rapier2d, Setup::Galton, plain(560)),
+        shot("chains", SHORT, Rapier2d, Setup::Chains, plain(45)),
+        shot("ragdolls", SHORT, Rapier2d, Setup::Ragdolls, plain(80)),
+        shot("jelly", SHORT, Rapier2d, Setup::Jelly, plain(240)),
+        shot("heap", LOW, Rapier3d, Setup::Heap, plain(240)),
+        shot("wrecking", LOW, Rapier3d, Setup::Wrecking, plain(100)),
+        shot("dominoes", LOW, Rapier3d, Setup::Dominoes, plain(300)),
+        shot("bridge", LOW, Rapier3d, Setup::Bridge, plain(400)),
+        shot("solid", PHONE, Box3d, Setup::Wrecking, plain(80)),
+        // The notice lasts for two frames, so this one takes no step.
+        Scene::new("starting")
+            .size(PHONE.x, PHONE.y)
+            .dark()
+            .view(|(), _, cx| {
+                let now = cx.background_executor().now();
+                cx.new(|_| {
+                    let mut lab = Lab::new(Rapier3d, Setup::Heap, Tweaks::default(), now);
+                    lab.show_stats = false;
+                    lab
+                })
+            }),
+        shot("paused", PHONE, Rapier2d, Setup::Pile, |driver| {
+            plain(420)(driver)?;
+            with(driver, |lab| lab.paused = true)
+        }),
+        shot("tooltip", PHONE, Rapier2d, Setup::Pile, |driver| {
+            plain(420)(driver)?;
+            driver.hover(284.0, 862.0)?;
+            driver.advance(Duration::from_secs(1));
+            driver.settle()?;
+            // It fades in by the real clock.
+            driver.sleep(Duration::from_millis(600));
+            driver.settle()
+        }),
+    ]
+}
+
+fn stats() -> Vec<Shot> {
+    vec![
+        shot("stats", PHONE, Engine::Rapier2d, Setup::Pile, |driver| {
+            measured(driver, 1900)
+        }),
+        shot(
+            "stats-solid",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Heap,
+            |driver| measured(driver, 130),
+        ),
+        shot(
+            "stats-short",
+            PHONE,
+            Engine::Rapier2d,
+            Setup::Pile,
+            |driver| {
+                measured(driver, 1900)?;
+                with(driver, |lab| lab.show_tweaks = true)
+            },
+        ),
+    ]
+}
+
+/// The tweak panel at several places down its length.
+fn tweaks() -> Vec<Shot> {
+    let open = |name, engine, setup, down| {
+        shot(name, PHONE, engine, setup, move |driver| {
+            plain(240)(driver)?;
+            with(driver, |lab| lab.show_tweaks = true)?;
+            driver.settle()?;
+            scroll(driver, down)
+        })
+    };
+    vec![
+        open("tweaks", Engine::Rapier2d, Setup::Pile, 0.0),
+        open("tweaks-solver", Engine::Rapier2d, Setup::Pile, 330.0),
+        open("tweaks-end", Engine::Rapier2d, Setup::Pile, 5000.0),
+        open("tweaks-solid", Engine::Rapier3d, Setup::Heap, 5000.0),
+    ]
+}
+
+/// What the scene shows on top of itself.
+fn marks() -> Vec<Shot> {
+    let drawn = |name, setup, frames, change: fn(&mut Tweaks)| {
+        shot(name, SHORT, Engine::Rapier2d, setup, move |driver| {
+            with(driver, |lab| change(&mut lab.tweaks))?;
+            plain(frames)(driver)
+        })
+    };
+    vec![
+        drawn("speed", Setup::Pile, 86, |tweaks| {
+            tweaks.paint = Paint::Speed;
+        }),
+        shot("sleep", SHORT, Engine::Rapier2d, Setup::Pile, |driver| {
+            with(driver, |lab| lab.tweaks.paint = Paint::Sleep)?;
+            plain(1200)(driver)?;
+            // New bodies are awake until they come to rest.
+            with(driver, |lab| {
+                lab.tool = Tool::Spawn;
+                for k in 0..7 {
+                    lab.press(Vec2::new(
+                        60.0 + 48.0 * k as f32,
+                        60.0 + 30.0 * (k % 3) as f32,
+                    ));
+                }
+                lab.release();
+            })?;
+            play(driver, 4)
+        }),
+        drawn("contacts", Setup::Pile, 420, |tweaks| {
+            tweaks.contacts = true;
+        }),
+        drawn("velocities", Setup::Pile, 86, |tweaks| {
+            tweaks.velocities = true;
+        }),
+        drawn("bounds", Setup::Pile, 420, |tweaks| tweaks.bounds = true),
+        shot("pull", SHORT, Engine::Rapier2d, Setup::Pile, |driver| {
+            plain(420)(driver)?;
+            let at = topmost(driver, SHORT)?;
+            with(driver, |lab| {
+                lab.press(at);
+                lab.drag(at - Vec2::new(-60.0, 110.0));
+            })?;
+            play(driver, 6)
+        }),
+        shot("ring", SHORT, Engine::Rapier2d, Setup::Pile, |driver| {
+            plain(420)(driver)?;
+            with(driver, |lab| {
+                lab.tool = Tool::Blast;
+                lab.press(Vec2::new(206.0, 270.0));
+            })?;
+            play(driver, 14)
+        }),
+        shot("flash", SHORT, Engine::Rapier2d, Setup::Pile, |driver| {
+            plain(420)(driver)?;
+            with(driver, |lab| {
+                lab.tool = Tool::Blast;
+                lab.press(Vec2::new(206.0, 270.0));
+            })?;
+            play(driver, 14)?;
+            with(driver, Lab::release)?;
+            play(driver, 7)
+        }),
+    ]
+}
+
+fn updates() -> Vec<Shot> {
+    let state = |name, state: State, open: bool| {
+        shot(name, PHONE, Engine::Rapier2d, Setup::Pile, move |driver| {
+            plain(420)(driver)?;
+            with(driver, |lab| {
+                lab.show_tweaks = open;
+                lab.updates = Updates::default();
+                // Offers the check as the Android app does, and does nothing when asked.
+                lab.updates.drive = Some(Box::new(|_| {}));
+                lab.updates.report(state.clone());
+            })?;
+            driver.settle()?;
+            scroll(driver, if open { 5000.0 } else { 0.0 })
+        })
+    };
+    let update = || Update {
+        version: "0.9.0".into(),
+        notes: "• Blasts grow while you hold.\n\
+                • Jelly can be grabbed and thrown.\n\
+                • Buttons and switches are as tall as a fingertip, so they are easier to hit."
+            .into(),
+        size: 48_200_000,
+    };
+    vec![
+        state("update", State::Available(update()), false),
+        state("permission", State::Permission(update()), false),
+        state(
+            "downloading",
+            State::Downloading {
+                update: update(),
+                done: 29_700_000,
+            },
+            false,
+        ),
+        state("installing", State::Installing(update()), false),
+        state("confirming", State::Confirming(update()), false),
+        state("failed", State::Failed(update(), Reason::Network), false),
+        state("current", State::Current, true),
+    ]
+}
+
+/// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
+fn clips() -> Vec<Shot> {
+    vec![
+        shot("grab", LOW, Engine::Rapier2d, Setup::Pile, |driver| {
+            few(driver)?;
+            let at = topmost(driver, LOW)?;
+            film(driver, "grab", 3.0, |lab, t| {
+                let up = Vec2::new(-(t - 0.4) * 60.0, -(t - 0.4) * 110.0);
+                match t {
+                    t if t < 0.4 => {}
+                    t if t < 1.4 => hold(lab, at, at + up),
+                    _ => lab.release(),
+                }
+            })
+        }),
+        shot("pour", LOW, Engine::Rapier2d, Setup::Pile, |driver| {
+            few(driver)?;
+            with(driver, |lab| lab.tool = Tool::Spawn)?;
+            film(driver, "pour", 3.0, |lab, t| {
+                let from = Vec2::new(70.0, 30.0);
+                match t {
+                    t if t < 0.4 => {}
+                    t if t < 1.7 => hold(lab, from, from + Vec2::new((t - 0.4) * 210.0, 0.0)),
+                    _ => lab.release(),
+                }
+            })
+        }),
+        shot("blast", LOW, Engine::Rapier2d, Setup::Pile, |driver| {
+            few(driver)?;
+            with(driver, |lab| lab.tool = Tool::Blast)?;
+            film(driver, "blast", 4.0, |lab, t| {
+                let at = Vec2::new(206.0, 200.0);
+                match t {
+                    t if t < 0.4 => {}
+                    t if t < 1.2 => hold(lab, at, at),
+                    _ => lab.release(),
+                }
+            })
+        }),
+        shot("orbit", LOW, Engine::Rapier3d, Setup::Bridge, |driver| {
+            plain(500)(driver)?;
+            film(driver, "orbit", 4.0, |lab, t| {
+                // Out and back, so the clip loops.
+                let from = Vec2::new(8.0, 8.0);
+                let turn = 1.0 - (t / 4.0 * std::f32::consts::TAU).cos();
+                hold(lab, from, from + Vec2::new(turn * 70.0, turn * 15.0));
+            })
+        }),
+        shot("swing", LOW, Engine::Rapier3d, Setup::Wrecking, |driver| {
+            plain(30)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "swing", 4.0, |_, _| {})
+        }),
+    ]
+}
+
+/// A settled pile that leaves room above it in a low window.
+fn few(driver: Hand) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        lab.tweak(Reach::Scene, |tweaks| tweaks.bodies = 70);
+    })?;
+    plain(420)(driver)
+}
+
+/// Touches the scene at `from` unless a finger is down already, and moves it to `at`.
+fn hold(lab: &mut Lab, from: Vec2, at: Vec2) {
+    if !lab.holding() {
+        lab.press(from);
+    }
+    lab.drag(at);
+}
+
+/// Where the highest body near the middle of a flat scene is on the screen.
+fn topmost(driver: Hand, window: Vec2) -> anyhow::Result<Vec2> {
+    driver.read_view(|lab, _| {
+        let scale = (window.y - BARS) / lab.sim.height();
+        let highest = (0..lab.sim.bodies.len())
+            .filter(|&k| !lab.sim.bodies[k].fixed)
+            .map(|k| lab.sim.pose(k).0)
+            .filter(|at| at.x.abs() < 2.0)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap_or_default();
+        Vec2::new(
+            window.x / 2.0 + highest.x * scale,
+            window.y - BARS - highest.y * scale,
+        )
+    })
+}
+
+/// Calls `act` before each frame with the seconds since the start, and saves the frames.
+fn film(driver: Hand, name: &str, seconds: f32, act: impl Fn(&mut Lab, f32)) -> anyhow::Result<()> {
+    let Ok(directory) = std::env::var("GLOSSARY_FRAMES") else {
+        return Ok(());
+    };
+    let fps: u32 = std::env::var("GLOSSARY_FPS")?.parse()?;
+    let directory = std::path::Path::new(&directory).join(name);
+    std::fs::create_dir_all(&directory)?;
+    for frame in 0..(seconds * fps as f32) as u32 {
+        with(driver, |lab| act(lab, frame as f32 / fps as f32))?;
+        driver.advance(Duration::from_secs(1) / fps);
+        driver.refresh()?;
+        let handle = driver.handle();
+        let picture = driver.cx().capture_screenshot(handle)?;
+        picture.save(directory.join(format!("{frame:04}.png")))?;
+    }
+    Ok(())
+}

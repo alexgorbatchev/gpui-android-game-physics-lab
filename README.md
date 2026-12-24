@@ -33,6 +33,8 @@
 
 It has run on an Android emulator and on macOS. It has not been measured on a phone, and there is no iOS build. Linux and Windows are untested.
 
+The [interface glossary](glossary/site/entries.js) names every part of the screen, with a picture or clip of each. From a checkout, serve `glossary/site` over HTTP to browse it.
+
 # Prerequisites
 
 - The released APK needs only an arm64 device on Android 8 or newer

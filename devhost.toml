@@ -1,0 +1,6 @@
+name = "physics-lab"
+
+# The interface glossary, a static page.
+[services.glossary]
+serve = "glossary/site"
+host = "physics-lab-glossary"

@@ -10,7 +10,9 @@ A GPUI app for Android, with a desktop build, that runs the same 2D and 3D scene
 - `just build`: arm64 APK in `dist/`, signed with a key generated on first use
 - `just install SERIAL`: install and start that APK
 - `just release NOTES.md`: publish the version in `Cargo.toml`; see Releases
-- `just check`: formatting and Clippy for the host and Android; run it before publishing changes
+- `just screenshots list` and `just screenshots capture DIR [SCENE]...`: render interface states without a display
+- `just glossary [CODE...]`: photograph the interface glossary again
+- `just check`: formatting, Clippy for the host and Android, and the glossary's consistency; run it before publishing changes
 
 Verify a visual or touch change in the running app on Android as well as the desktop build. The two render 3D by different routes, so one working proves nothing about the other.
 
@@ -22,6 +24,20 @@ Verify a visual or touch change in the running app on Android as well as the des
 - Both devices must request the adapter-specific texture format feature. Without it Bevy's pipelines fail validation and 3D shows only a clear color.
 - GPUI turns a finger's drag into scrolling unless a listener claims it at touch-down. The scene and the tweak sliders each claim theirs.
 - Stop requesting frames while the Android window is inactive.
+
+## Interface glossary
+
+`glossary/` names the parts of the interface, and a code such as `N01` in a request refers to its entry in `glossary/site/entries.js`. A change to the interface updates the glossary in the same commit:
+
+- Changed part: refresh its media with `just glossary CODE...` and correct its text.
+- New part worth naming: add an entry and its capture under the next unused code.
+- Removed part: delete its entry, capture and media, and add its code to `retired`. Codes are permanent; never renumber or reuse one.
+
+How the pictures are made:
+
+- The pictures come from the scenes in `examples/screenshots.rs`, which run on GPUI's simulated clock. Anything that moves reads that clock, never `Instant::now`, or the pictures differ on every run.
+- The scenes render the desktop build. Its interface matches Android's except for the "Frame route" tweak.
+- `devhost start --detach` serves the page.
 
 ## Releases
 
