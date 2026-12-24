@@ -19,8 +19,13 @@ const ALIVE: &str = "Box3D owns the body";
 
 /// Marks the shapes that stand still, which are all a walker minds.
 const GROUND: u64 = 2;
-/// The most a wheel's motor turns with, in newton meters.
-const TORQUE: f32 = 18.0;
+/// The most a wheel's motor turns with, in newton meters, and the most its brake does.
+const TORQUE: f32 = 26.0;
+const BRAKE: f32 = 42.0;
+/// How far ahead of the car its motors aim, for they never quite reach their speed.
+const CHASE: f32 = 1.2;
+/// What more it takes for each m/s. The wheels have flat sides, so they roll worse when fast.
+const DRAG: f32 = 2.5;
 /// Where bodies are kept that a recording has not come to yet.
 const NOWHERE: Vec3 = Vec3::new(0.0, -1000.0, 0.0);
 
@@ -41,6 +46,8 @@ pub struct Box3d {
     world: boxddd::World,
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
+    /// How many times the usual friction each shape has.
+    grips: Vec<f32>,
     joints: Vec<JointId>,
     machine: Option<Machine>,
     /// Seconds since the scene began.
@@ -75,6 +82,7 @@ impl Box3d {
             world,
             bodies: Vec::new(),
             shapes: Vec::new(),
+            grips: Vec::new(),
             joints: Vec::new(),
             machine: None,
             time: 0.0,
@@ -109,14 +117,25 @@ impl Box3d {
                 let id = self.bodies[*chassis];
                 let turn = self.world.body_rotation(id)?;
                 let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
-                let (lock, pedal) = rig::drive(turn, *to);
+                let speed = self.world.body_linear_velocity(id)?;
+                let speed = Vec3::new(speed.x, speed.y, speed.z).dot(turn * Vec3::Z);
+                let (lock, pedal) = rig::drive(turn, speed, *to);
+                let brakes = pedal == 0.0 || rig::slows(pedal * rig::DRIVE - speed, speed);
                 if pedal != 0.0 {
                     self.world.set_body_awake(id, true)?;
                 }
                 for (k, &wheel) in wheels.iter().enumerate() {
                     let radius = 0.45;
-                    self.world
-                        .set_wheel_joint_spin_motor_speed(wheel, pedal * rig::DRIVE / radius)?;
+                    self.world.set_wheel_joint_spin_motor_speed(
+                        wheel,
+                        pedal * rig::DRIVE * CHASE / radius,
+                    )?;
+                    let torque = if brakes {
+                        BRAKE
+                    } else {
+                        TORQUE + DRAG * speed.abs()
+                    };
+                    self.world.set_wheel_joint_max_spin_torque(wheel, torque)?;
                     if k < 2 {
                         self.world
                             .set_wheel_joint_target_steering_angle(wheel, lock)?;
@@ -206,7 +225,7 @@ impl World for Box3d {
             .foundation
             .shape_def_builder()
             .density(body.density)
-            .friction(self.tweaks.friction)
+            .friction(self.tweaks.friction * body.grip)
             .restitution(self.tweaks.bounce)
             .filter(Filter {
                 category_bits: if body.fixed { 1 | GROUND } else { 1 },
@@ -243,7 +262,17 @@ impl World for Box3d {
             }
         }
         .expect("the shape is valid");
+        if body.ballast > 0.0 {
+            self.world
+                .body_mass_data(id)
+                .and_then(|mut weight| {
+                    weight.center = vector(Vec3::NEG_Y * body.ballast);
+                    self.world.set_body_mass_data(id, weight)
+                })
+                .expect(ALIVE);
+        }
         self.shapes.push(shape);
+        self.grips.push(body.grip);
         self.bodies.push(id);
     }
 
@@ -287,9 +316,9 @@ impl World for Box3d {
                                 WheelJointDef::new(self.bodies[*chassis], self.bodies[wheel])
                                     .local_frame_a(Transform::new(at, turn))
                                     .local_frame_b(Transform::new(vector(Vec3::ZERO), turn))
-                                    .suspension(true, 4.0, 0.7)
+                                    .suspension(true, 4.0, 1.5)
                                     .suspension_limit(true, -0.2, 0.2)
-                                    .spin_motor(true, 0.0, TORQUE)
+                                    .spin_motor(true, 0.0, BRAKE)
                                     .steering(front, 8.0, 1.0)
                                     .steering_limit(front, -0.7, 0.7)
                                     .target_steering(0.0, 200.0);
@@ -474,9 +503,9 @@ impl World for Box3d {
             .set_gravity(vector(gravity))
             .and_then(|()| self.world.enable_sleeping(tweaks.sleeping))
             .expect("the world is idle");
-        for &id in &self.shapes {
+        for (&id, grip) in self.shapes.iter().zip(&self.grips) {
             self.world
-                .set_shape_friction(id, tweaks.friction)
+                .set_shape_friction(id, tweaks.friction * grip)
                 .and_then(|()| self.world.set_shape_restitution(id, tweaks.bounce))
                 .expect("Box3D owns the shape");
         }

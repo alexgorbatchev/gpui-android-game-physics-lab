@@ -46,7 +46,7 @@
   "G01": {
     "src/lab.rs#pub fn press(": "9a10ed8333f1",
     "src/sim.rs#pub fn grab(": "48f94a590256",
-    "src/sim.rs#fn tug(": "ec54ee2ded45"
+    "src/sim.rs#fn tug(": "f171bff53141"
   },
   "G02": {
     "src/lab.rs#pub fn press(": "9a10ed8333f1",
@@ -57,7 +57,7 @@
     "src/lab.rs#const CHARGE": "c225639cc6ca",
     "src/lab.rs#fn charge(": "61a5d089c961",
     "src/sim.rs#pub fn reach(": "b1c8d10232a3",
-    "src/sim.rs#pub fn blast(": "d6691f553cf5"
+    "src/sim.rs#pub fn blast(": "13d12533eddf"
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
@@ -202,9 +202,9 @@
     "src/worlds/rig.rs#pub fn breeze(": "72a912206843"
   },
   "S17": {
-    "src/scene.rs#fn car(": "332bb0ba8227",
+    "src/scene.rs#fn car(": "b694ee24dd51",
     "src/sim.rs#fn right(": "02cc33b0a102",
-    "src/worlds/rig.rs#pub fn drive(": "926b4efbd689"
+    "src/worlds/rig.rs#pub fn drive(": "e1b0d26b8ddc"
   },
   "S18": {
     "src/scene.rs#fn walker(": "c78856d4d5c9",
@@ -212,12 +212,12 @@
   },
   "S19": {
     "src/scene.rs#fn arm(": "0e7c92fcd87d",
-    "src/sim.rs#fn tug(": "ec54ee2ded45"
+    "src/sim.rs#fn tug(": "f171bff53141"
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
     "src/stage.rs#fn furnish(": "a862ce6b8dd3",
-    "src/worlds/box3d.rs#fn work(": "edd0de1805fe"
+    "src/worlds/box3d.rs#fn work(": "1ea31d8bd722"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",

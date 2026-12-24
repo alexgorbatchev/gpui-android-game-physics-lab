@@ -64,6 +64,10 @@ pub struct Body {
     pub fixed: bool,
     pub color: u8,
     pub density: f32,
+    /// How many times the usual friction its surface has.
+    pub grip: f32,
+    /// How far below its middle it balances, in meters. For boxes only.
+    pub ballast: f32,
     pub velocity: Vec3,
 }
 
@@ -76,6 +80,8 @@ impl Body {
             fixed: false,
             color: 0,
             density: 1.0,
+            grip: 1.0,
+            ballast: 0.0,
             velocity: Vec3::ZERO,
         }
     }
@@ -890,13 +896,17 @@ fn car(recipe: &mut Recipe, count: usize) {
     }
     let start = Vec3::new(0.0, 0.0, -13.0);
     let chassis = recipe.bodies.len();
-    let hull = Shape::Cuboid(Vec3::new(0.75, 0.22, 1.5));
-    recipe
-        .bodies
-        .push(Body::new(hull, start + Vec3::Y * 0.8).color(1).density(4.0));
+    // Low enough to push crates away instead of climbing them.
+    let hull = Shape::Cuboid(Vec3::new(0.75, 0.3, 1.55));
+    recipe.bodies.push(Body {
+        ballast: 0.15,
+        ..Body::new(hull, start + Vec3::Y * 0.68)
+            .color(1)
+            .density(9.0)
+    });
     recipe.trims.push(Trim {
         body: chassis,
-        at: Vec3::new(0.0, 0.45, -0.3),
+        at: Vec3::new(0.0, 0.53, -0.3),
         half: Vec3::new(0.6, 0.25, 0.75),
         color: PALE,
     });
@@ -905,7 +915,8 @@ fn car(recipe: &mut Recipe, count: usize) {
         let at = start + Vec3::new(x * 0.95, 0.45, z * 1.0);
         recipe.bodies.push(Body {
             color: RUBBER,
-            ..Body::new(Shape::Wheel(0.15, 0.45), at).density(2.0)
+            grip: 6.0,
+            ..Body::new(Shape::Wheel(0.15, 0.45), at).density(8.0)
         });
         // A spoke, to see it turn.
         recipe.trims.push(Trim {

@@ -4,29 +4,44 @@ use bevy::math::{Quat, Vec3};
 
 /// The furthest front wheels turn, in radians.
 const LOCK: f32 = 0.6;
+/// From the front axle to the rear one, in meters.
+const WHEELBASE: f32 = 2.0;
+/// How hard a car corners, in m/s². Its tires hold a little more.
+const CORNERING: f32 = 10.0;
 /// A car asked to go further round than this backs up instead.
-const REVERSE: f32 = 2.0;
+const REVERSE: f32 = 1.9;
 /// The top speeds, in m/s.
 pub const DRIVE: f32 = 10.0;
 pub const WALK: f32 = 4.5;
 /// How tall a step a walker climbs, in an engine whose walkers climb.
 pub const STEP: f32 = 0.45;
 
-/// How far to turn a car's front wheels, and its speed as a share of the top one, below 0 in
-/// reverse, to go where a stick points.
-pub fn drive(turn: Quat, stick: Vec3) -> (f32, f32) {
+/// How far to turn the front wheels of a car that goes at `speed`, and its speed as a share of
+/// the top one, below 0 in reverse, to go where a stick points.
+pub fn drive(turn: Quat, speed: f32, stick: Vec3) -> (f32, f32) {
     let toward = turn.inverse() * stick;
     let push = stick.length().min(1.0);
     if push < 0.05 {
         return (0.0, 0.0);
     }
     let off = toward.x.atan2(toward.z);
+    // The faster it goes the less it steers, so it neither slides nor tips.
+    let lock = (WHEELBASE * CORNERING / (speed * speed).max(1.0))
+        .atan()
+        .min(LOCK);
     if off.abs() < REVERSE {
-        return (off.clamp(-LOCK, LOCK), push);
+        // It slows down for a sharp turn.
+        let ease = 1.0 - 0.55 * (off.abs() / 1.2).min(1.0);
+        return (off.clamp(-lock, lock), push * ease);
     }
     // The tail leads, and turns the other way.
     let off = off - std::f32::consts::PI.copysign(off);
-    ((-off).clamp(-LOCK, LOCK), -push * 0.6)
+    ((-off).clamp(-lock, lock), -push * 0.5)
+}
+
+/// Whether a car that goes at `speed` must brake to change it by `short`.
+pub fn slows(short: f32, speed: f32) -> bool {
+    short * speed < 0.0 && short.abs() > 0.5 && speed.abs() > 0.3
 }
 
 /// How a walker moves, but for what stands in its way.

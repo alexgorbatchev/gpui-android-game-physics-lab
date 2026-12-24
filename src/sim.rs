@@ -59,6 +59,9 @@ pub enum Tape {
 
 /// How long a car lies on its side or roof before it is set back on its wheels, in seconds.
 const ROLLED: f32 = 1.2;
+/// How fast a finger moves a car, in m/s, and how hard it pulls, in m/s².
+const HAUL: f32 = 6.0;
+const HEAVE: f32 = 25.0;
 /// How long a recording may get, in seconds.
 const TAPE: f32 = 60.0;
 
@@ -191,7 +194,7 @@ impl Sim {
             return;
         }
         self.clock += dt;
-        self.tug();
+        self.tug(dt);
         self.world.step(dt, tweaks);
         if tweaks.tearing {
             self.snap(dt);
@@ -207,7 +210,7 @@ impl Sim {
     }
 
     /// Pulls what the finger holds toward it.
-    fn tug(&mut self) {
+    fn tug(&mut self, dt: f32) {
         if let Some(Rig::Arm { .. }) = self.rig
             && self.grab.is_none()
         {
@@ -216,6 +219,7 @@ impl Sim {
             let y = 1.7 + 0.9 * (self.clock * 1.9).sin();
             self.world.steer(Vec3::new(x * 3.4, y, z * 3.4));
         }
+        let lead = self.rig.as_ref().and_then(Rig::lead);
         let Some(grab) = &mut self.grab else { return };
         let at = match &mut grab.held {
             Held::Body(k) | Held::Hand(k) => Some(self.world.pose(*k).0),
@@ -232,6 +236,12 @@ impl Sim {
         grab.at = at;
         let pull = ((grab.target - at) * 14.0).clamp_length_max(40.0);
         match &grab.held {
+            // A finger can lift a car, but only slowly.
+            Held::Body(k) if matches!(self.rig, Some(Rig::Car { .. })) && lead == Some(*k) => {
+                let now = self.world.velocity(*k);
+                let gain = (pull.clamp_length_max(HAUL) - now).clamp_length_max(HEAVE * dt);
+                self.world.push(*k, now + gain);
+            }
             Held::Body(k) => self.world.push(*k, pull),
             Held::Soft(clutch) => self.world.tow(clutch, pull),
             Held::Hand(_) => self.world.steer(grab.target),
@@ -613,7 +623,9 @@ impl Sim {
                 continue;
             }
             let out = (away / distance.max(0.05) + Vec3::Y * 0.4) * strength;
-            let velocity = self.world.velocity(k) + out * (1.0 - distance / reach);
+            // A car hardly minds.
+            let weight = rig.map_or(1.0, |_| self.bodies[k].density);
+            let velocity = self.world.velocity(k) + out * (1.0 - distance / reach) / weight;
             self.world.push(k, velocity);
         }
     }

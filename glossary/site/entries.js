@@ -328,7 +328,7 @@ export const entries = [
     code: "S17",
     name: "Car",
     description:
-      "A car to drive over ramps and a washboard and through walls of crates. The camera follows it, and a car on its roof is set back on its wheels. Rapier and Box3D have it.",
+      "A heavy car with grippy tires, to drive over ramps and a washboard and through walls of crates. The camera follows it, and a car on its roof is set back on its wheels. Rapier and Box3D have it.",
     adjustments: [
       ["Camera", "Follows at a fixed angle; it could turn with the car."],
       ["Course", "Three ramps and two walls; it could be a closed track."],

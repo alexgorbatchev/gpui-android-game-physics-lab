@@ -32,9 +32,11 @@ const HANDFUL: f32 = 0.35;
 /// Where a piece of cloth that fell off the floor is forgotten.
 const ABYSS: f32 = -15.0;
 
-/// How hard the car's tires push it, in m/s², and how hard it brakes.
-const ENGINE: f32 = 11.0;
-const BRAKE: f32 = 0.05;
+/// How hard the car speeds up and how hard it brakes, in m/s².
+const ENGINE: f32 = 6.5;
+const BRAKE: f32 = 11.0;
+/// How well its tires hold for each unit of friction.
+const TIRES: f32 = 2.5;
 /// How firmly an arm's motors hold it.
 const STIFFNESS: f32 = 220.0;
 const DAMPING: f32 = 26.0;
@@ -143,19 +145,22 @@ impl Rapier {
                 if *to != Vec3::ZERO {
                     chassis.wake_up(true);
                 }
-                let (lock, pedal) = rig::drive(chassis.position().rotation, *to);
-                let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
+                let turn = chassis.position().rotation;
+                let speed = chassis.linvel().dot(turn * Vec3::Z);
+                let (lock, pedal) = rig::drive(turn, speed, *to);
                 let mass = chassis.mass();
-                let short = (pedal * rig::DRIVE - speed).clamp(-1.0, 1.0);
+                let short = pedal * rig::DRIVE - speed;
+                let brakes = pedal == 0.0 || rig::slows(short, speed);
                 for (k, wheel) in car.wheels_mut().iter_mut().enumerate() {
-                    wheel.engine_force = if pedal == 0.0 {
-                        0.0
+                    // An impulse a step, which the wheels share, and a force for each.
+                    (wheel.brake, wheel.engine_force) = if brakes {
+                        (BRAKE * mass * dt, 0.0)
                     } else {
-                        short * ENGINE * mass / 4.0
+                        (0.0, short.clamp(-1.0, 1.0) * ENGINE * mass / 4.0)
                     };
-                    wheel.brake = if pedal == 0.0 { BRAKE * mass } else { 0.0 };
+                    wheel.friction_slip = self.tweaks.friction * TIRES;
                     if k < 2 {
-                        wheel.steering += (lock - wheel.steering) * (dt * 10.0).min(1.0);
+                        wheel.steering += (lock - wheel.steering) * (dt * 8.0).min(1.0);
                     }
                 }
                 let filter = QueryFilter::exclude_kinematic().exclude_rigid_body(car.chassis);
@@ -263,12 +268,19 @@ impl World for Rapier {
                 ColliderBuilder::cylinder(half, r).rotation(Vec3::Z * std::f32::consts::FRAC_PI_2)
             }
         };
+        let collider = match body.shape {
+            Shape::Cuboid(half) if body.ballast > 0.0 => {
+                let mut weight = MassProperties::from_cuboid(body.density, half);
+                weight.local_com = Vec3::NEG_Y * body.ballast;
+                collider.mass_properties(weight)
+            }
+            _ => collider.density(body.density),
+        };
         let (handle, _) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
                 .linvel(body.velocity)
                 .can_sleep(self.tweaks.sleeping),
             collider
-                .density(body.density)
                 .friction(self.tweaks.friction)
                 .restitution(self.tweaks.bounce),
         );
@@ -343,11 +355,10 @@ impl World for Rapier {
                 let mut car = DynamicRayCastVehicleController::new(self.bodies[*chassis]);
                 (car.index_up_axis, car.index_forward_axis) = (1, 2);
                 let tuning = WheelTuning {
-                    suspension_stiffness: 60.0,
-                    suspension_compression: 6.0,
-                    suspension_damping: 8.0,
+                    suspension_stiffness: 40.0,
+                    suspension_compression: 4.5,
+                    suspension_damping: 5.5,
                     max_suspension_travel: 0.3,
-                    friction_slip: 2.2,
                     ..Default::default()
                 };
                 for &wheel in wheels {
