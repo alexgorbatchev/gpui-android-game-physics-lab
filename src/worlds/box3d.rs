@@ -1,6 +1,7 @@
 use bevy::math::{Quat, Vec3};
 use boxddd::{
-    BodyId, BodyType, BoxHull, Capsule, Foundation, ShapeId, Sphere, SphericalJointDef, Transform,
+    BodyId, BodyType, BoxHull, Capsule, Foundation, JointId, ShapeId, Sphere, SphericalJointDef,
+    Transform,
 };
 
 use super::{Counts, World};
@@ -16,6 +17,7 @@ pub struct Box3d {
     world: boxddd::World,
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
+    joints: Vec<JointId>,
     tweaks: Tweaks,
 }
 
@@ -44,6 +46,7 @@ impl Box3d {
             world,
             bodies: Vec::new(),
             shapes: Vec::new(),
+            joints: Vec::new(),
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -108,7 +111,20 @@ impl World for Box3d {
         let socket = SphericalJointDef::new(self.bodies[joint.a], self.bodies[joint.b])
             .local_frame_a(frame(joint.a))
             .local_frame_b(frame(joint.b));
-        self.world.create_joint(socket).expect("the joint is valid");
+        let socket = self.world.create_joint(socket).expect("the joint is valid");
+        self.joints.push(socket);
+    }
+
+    fn pull(&self, joint: usize) -> f32 {
+        self.world
+            .joint_constraint_force(self.joints[joint])
+            .map_or(0.0, |force| Vec3::new(force.x, force.y, force.z).length())
+    }
+
+    fn cut(&mut self, joint: usize) {
+        if let Err(error) = self.world.destroy_joint(self.joints[joint], true) {
+            log::error!("Box3D kept a joint: {error}");
+        }
     }
 
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {

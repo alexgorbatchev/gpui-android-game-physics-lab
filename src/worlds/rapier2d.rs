@@ -5,11 +5,13 @@ use super::{Clutch, Counts, Outline, World, angle};
 use crate::{
     scene::{Blob, Body, FLAT_HALF_WIDTH, Joint, Shape},
     settings::Tweaks,
+    sim::Ray,
 };
 
 pub struct Rapier {
     world: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
+    joints: Vec<ImpulseJointHandle>,
     soft: Vec<(SoftBodyHandle, u8)>,
     tweaks: Tweaks,
 }
@@ -19,6 +21,7 @@ impl Rapier {
         let mut this = Self {
             world: PhysicsWorld::new(),
             bodies: Vec::new(),
+            joints: Vec::new(),
             soft: Vec::new(),
             tweaks: tweaks.clone(),
         };
@@ -68,8 +71,26 @@ impl World for Rapier {
         if let Some((low, high)) = joint.limits {
             hinge = hinge.limits([low, high]);
         }
+        self.joints.push(self.world.insert_impulse_joint(
+            self.bodies[joint.a],
+            self.bodies[joint.b],
+            hinge,
+        ));
+    }
+
+    fn pull(&self, joint: usize) -> f32 {
+        let settings = &self.world.integration_parameters;
+        let substep = settings.dt / settings.num_solver_iterations as f32;
         self.world
-            .insert_impulse_joint(self.bodies[joint.a], self.bodies[joint.b], hinge);
+            .impulse_joints
+            .get(self.joints[joint])
+            .map_or(0.0, |joint| {
+                Vec2::new(joint.impulses[0], joint.impulses[1]).length() / substep
+            })
+    }
+
+    fn cut(&mut self, joint: usize) {
+        self.world.remove_impulse_joint(self.joints[joint]);
     }
 
     fn soften(&mut self, blob: &Blob) {
@@ -163,7 +184,8 @@ impl World for Rapier {
             .collect()
     }
 
-    fn blast(&mut self, center: Vec2, reach: f32, strength: f32) {
+    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) {
+        let center = center.truncate();
         for (handle, _) in &self.soft {
             let Some(body) = self.world.soft_bodies.get_mut(*handle) else {
                 continue;
@@ -181,7 +203,8 @@ impl World for Rapier {
         }
     }
 
-    fn clutch(&self, at: Vec2, slack: f32) -> Option<Clutch> {
+    fn clutch(&self, ray: Ray, slack: f32) -> Option<(Clutch, f32)> {
+        let at = ray.from.truncate();
         self.soft.iter().enumerate().find_map(|(k, (handle, _))| {
             let body = self.world.soft_bodies.get(*handle)?;
             let spots: Vec<Vec2> = body.particle_positions().collect();
@@ -208,28 +231,31 @@ impl World for Rapier {
             let particles = (0..spots.len())
                 .filter(|&k| spots[k].distance(at) < nearest + 0.35)
                 .collect();
-            Some(Clutch { body: k, particles })
+            let clutch = Clutch {
+                body: k,
+                particles,
+                version: body.topology_version(),
+            };
+            Some((clutch, ray.from.z))
         })
     }
 
-    fn held(&self, clutch: &Clutch) -> Vec2 {
+    fn held(&self, clutch: &Clutch) -> Option<Vec3> {
         let (handle, _) = self.soft[clutch.body];
-        let Some(body) = self.world.soft_bodies.get(handle) else {
-            return Vec2::ZERO;
-        };
+        let body = self.world.soft_bodies.get(handle)?;
         let sum: Vec2 = clutch
             .particles
             .iter()
             .map(|&k| body.particle_position(k))
             .sum();
-        sum / clutch.particles.len() as f32
+        Some((sum / clutch.particles.len() as f32).extend(0.0))
     }
 
-    fn tow(&mut self, clutch: &Clutch, velocity: Vec2) {
+    fn tow(&mut self, clutch: &Clutch, velocity: Vec3) {
         let (handle, _) = self.soft[clutch.body];
         if let Some(body) = self.world.soft_bodies.get_mut(handle) {
             for &k in &clutch.particles {
-                body.set_particle_velocity(k, velocity);
+                body.set_particle_velocity(k, velocity.truncate());
             }
             body.wake_up();
         }

@@ -3,18 +3,18 @@
 use bevy::{
     DefaultPlugins,
     app::{App, PluginGroup},
-    asset::{Assets, Handle},
+    asset::{Assets, Handle, RenderAssetUsages},
     camera::{
         Camera3d, ClearColorConfig, ManualTextureViewHandle, PerspectiveProjection, Projection,
         RenderTarget,
     },
-    color::Color,
+    color::{Color, ColorToComponents, LinearRgba},
     ecs::{component::Component, entity::Entity, query::With},
     light::{
         CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap, GlobalAmbientLight,
     },
     math::{Quat, UVec2, Vec3},
-    mesh::{Mesh, Mesh3d, Meshable},
+    mesh::{Indices, Mesh, Mesh3d, Meshable, PrimitiveTopology},
     pbr::{MeshMaterial3d, StandardMaterial},
     prelude::{Camera, Transform},
     prelude::{Capsule3d, Cuboid, Sphere},
@@ -35,8 +35,9 @@ use crate::{
     gpu::Gpu,
     palette,
     scene::Shape,
-    settings::Tweaks,
+    settings::{Paint, Tweaks},
     sim::Sim,
+    worlds::Cloth,
 };
 
 const TARGET: ManualTextureViewHandle = ManualTextureViewHandle(1);
@@ -56,6 +57,10 @@ pub struct Stage {
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
+    /// White, so that a cloth's own colors show.
+    fabric: Handle<StandardMaterial>,
+    /// One for each piece of cloth.
+    cloths: Vec<(Entity, Handle<Mesh>)>,
 }
 
 impl Stage {
@@ -111,6 +116,12 @@ impl Stage {
                 })
             })
             .collect();
+        let fabric = paints.add(StandardMaterial {
+            perceptual_roughness: 0.8,
+            double_sided: true,
+            cull_mode: None,
+            ..Default::default()
+        });
         world.spawn((
             DirectionalLight {
                 illuminance: 9_000.0,
@@ -151,6 +162,8 @@ impl Stage {
             capsules: Vec::new(),
             materials,
             props: Vec::new(),
+            fabric,
+            cloths: Vec::new(),
         }
     }
 
@@ -172,6 +185,39 @@ impl Stage {
         for (prop, _) in self.props.drain(..) {
             self.app.world_mut().despawn(prop);
         }
+        self.strip(0);
+    }
+
+    /// Takes down all but the first `keep` cloths.
+    fn strip(&mut self, keep: usize) {
+        for (cloth, _) in self.cloths.drain(keep.min(self.cloths.len())..) {
+            self.app.world_mut().despawn(cloth);
+        }
+    }
+
+    /// Shows the cloths as they hang now.
+    fn drape(&mut self, cloths: &[Cloth], paint: Paint) {
+        self.strip(cloths.len());
+        let world = self.app.world_mut();
+        for (k, cloth) in cloths.iter().enumerate() {
+            let mesh = fabric(cloth, paint);
+            let mut meshes = world.resource_mut::<Assets<Mesh>>();
+            if let Some((_, handle)) = self.cloths.get(k) {
+                if let Some(mut worn) = meshes.get_mut(handle) {
+                    *worn = mesh;
+                }
+                continue;
+            }
+            let handle = meshes.add(mesh);
+            let entity = world
+                .spawn((
+                    Mesh3d(handle.clone()),
+                    MeshMaterial3d(self.fabric.clone()),
+                    Transform::IDENTITY,
+                ))
+                .id();
+            self.cloths.push((entity, handle));
+        }
     }
 
     /// Draws `sim` at `size` pixels and gives the texture that holds it.
@@ -186,6 +232,7 @@ impl Stage {
         for body in self.props.len()..sim.bodies.len() {
             self.dress(sim, body);
         }
+        self.drape(&sim.cloths(), tweaks.paint);
         let world = self.app.world_mut();
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, turn) = sim.pose(body);
@@ -296,6 +343,37 @@ impl Stage {
         self.capsules.push(((half, radius), mesh.clone()));
         mesh
     }
+}
+
+/// A cloth's mesh, smooth and with a color for each point.
+fn fabric(cloth: &Cloth, paint: Paint) -> Mesh {
+    let mut normals = vec![Vec3::ZERO; cloth.points.len()];
+    for corners in &cloth.triangles {
+        let [a, b, c] = corners.map(|k| cloth.points[k as usize]);
+        // Its length is the triangle's area, so large ones count for more.
+        let normal = (b - a).cross(c - a);
+        for k in corners {
+            normals[*k as usize] += normal;
+        }
+    }
+    let colors: Vec<[f32; 4]> = cloth
+        .speeds
+        .iter()
+        .map(|&speed| {
+            let slot = palette::moving(paint, cloth.color, || speed, || cloth.asleep);
+            LinearRgba::from(rgb(palette::color(slot))).to_f32_array()
+        })
+        .collect();
+    let list = |all: &[Vec3]| all.iter().map(Vec3::to_array).collect::<Vec<_>>();
+    let normals: Vec<Vec3> = normals.iter().map(|n| n.normalize_or(Vec3::Z)).collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, list(&cloth.points))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, list(&normals))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(cloth.triangles.concat()))
 }
 
 fn rgb(color: u32) -> Color {

@@ -38,16 +38,30 @@ pub fn color(slot: usize) -> u32 {
 
 /// Which color `body` wears now.
 pub fn slot(sim: &Sim, body: usize, tweaks: &Tweaks) -> usize {
-    let rest = BODIES.len() + HEAT.len();
     if sim.bodies[body].fixed {
-        return rest;
+        return BODIES.len() + HEAT.len();
     }
-    match tweaks.paint {
-        Paint::Palette => sim.bodies[body].color as usize,
+    moving(
+        tweaks.paint,
+        sim.bodies[body].color,
+        || sim.velocity(body).length(),
+        || sim.asleep(body),
+    )
+}
+
+/// The same for anything that moves.
+pub fn moving(
+    paint: Paint,
+    color: u8,
+    speed: impl FnOnce() -> f32,
+    asleep: impl FnOnce() -> bool,
+) -> usize {
+    match paint {
+        Paint::Palette => color as usize,
         Paint::Speed => {
-            let share = sim.velocity(body).length() / FASTEST;
+            let share = speed() / FASTEST;
             BODIES.len() + ((share * HEAT.len() as f32) as usize).min(HEAT.len() - 1)
         }
-        Paint::Sleep => rest + if sim.asleep(body) { 1 } else { 2 },
+        Paint::Sleep => BODIES.len() + HEAT.len() + if asleep() { 1 } else { 2 },
     }
 }

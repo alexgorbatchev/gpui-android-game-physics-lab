@@ -9,8 +9,9 @@ mod rapier3d;
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    scene::{Blob, Body, Joint},
+    scene::{Blob, Body, Joint, Sheet},
     settings::{Engine, Tweaks},
+    sim::Ray,
 };
 
 /// What an engine reports about its own work. `None` where it keeps no such figure.
@@ -31,18 +32,36 @@ pub struct Outline {
     pub skin: f32,
 }
 
+/// A cloth, or a piece torn off one, as it hangs now.
+pub struct Cloth {
+    pub color: u8,
+    pub points: Vec<Vec3>,
+    /// How fast each point moves.
+    pub speeds: Vec<f32>,
+    pub asleep: bool,
+    pub triangles: Vec<[u32; 3]>,
+}
+
 /// The part of a soft body that a finger holds.
 pub struct Clutch {
     pub body: usize,
     pub particles: Vec<usize>,
+    /// The body's shape when it was picked up. A tear renumbers the particles.
+    pub version: u32,
 }
 
-/// Bodies are numbered in the order they were added.
+/// Bodies and joints are numbered in the order they were added.
 pub trait World {
     fn add(&mut self, body: &Body);
     fn join(&mut self, joint: &Joint, bodies: &[Body]);
+    /// How hard a joint is pulled, in newtons.
+    fn pull(&self, joint: usize) -> f32;
+    /// Removes a joint. Once only.
+    fn cut(&mut self, joint: usize);
     /// Adds a soft body, in an engine that has them.
     fn soften(&mut self, _blob: &Blob) {}
+    /// Adds a cloth, in an engine that has them.
+    fn hang(&mut self, _sheet: &Sheet) {}
     fn step(&mut self, dt: f32, tweaks: &Tweaks);
     fn pose(&self, body: usize) -> (Vec3, Quat);
     fn velocity(&self, body: usize) -> Vec3;
@@ -57,20 +76,29 @@ pub trait World {
     fn outlines(&self) -> Vec<Outline> {
         Vec::new()
     }
-    /// The part of a soft body at `at`, or within `slack` of it.
-    fn clutch(&self, _at: Vec2, _slack: f32) -> Option<Clutch> {
+    fn cloths(&self) -> Vec<Cloth> {
+        Vec::new()
+    }
+    /// The part of a soft body that `ray` meets, or passes within `slack` of, and how far
+    /// along.
+    fn clutch(&self, _ray: Ray, _slack: f32) -> Option<(Clutch, f32)> {
         None
     }
-    /// The middle of what is held.
-    fn held(&self, _clutch: &Clutch) -> Vec2 {
-        Vec2::ZERO
+    /// The part of a soft body nearest to `at`, after a tear.
+    fn regrip(&self, _at: Vec3) -> Option<Clutch> {
+        None
+    }
+    /// The middle of what is held, unless a tear changed the body since.
+    fn held(&self, _clutch: &Clutch) -> Option<Vec3> {
+        None
     }
     /// Sets the velocity of what is held.
-    fn tow(&mut self, _clutch: &Clutch, _velocity: Vec2) {}
-    /// Returns soft bodies that got into the walls or the floor of a flat arena.
+    fn tow(&mut self, _clutch: &Clutch, _velocity: Vec3) {}
+    /// Returns soft bodies that got into the walls or the floor of a flat arena, and forgets
+    /// those that fell off a 3D floor.
     fn corral(&mut self) {}
     /// Pushes soft bodies within `reach` away from `center`.
-    fn blast(&mut self, _center: Vec2, _reach: f32, _strength: f32) {}
+    fn blast(&mut self, _center: Vec3, _reach: f32, _strength: f32) {}
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }

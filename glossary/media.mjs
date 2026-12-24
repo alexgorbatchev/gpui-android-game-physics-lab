@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 const clipFormat = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p"];
@@ -41,6 +41,10 @@ export async function run(command, args, { input, ...options } = {}) {
 
 const ffmpeg = (args, input) => run("ffmpeg", ["-v", "error", "-y", ...args], { input });
 
+let webp;
+/** Whether ffmpeg writes WebP itself. Homebrew's does not. */
+const hasWebp = () => (webp ??= run("ffmpeg", ["-v", "error", "-encoders"]).then((list) => list.includes("libwebp")));
+
 /** Crop a picture, dim everything but the spotlit part, and fit the rest into the frame. */
 function filters({ pixels: { width, height }, crop, spotlight, background = "black@0" }) {
   const steps = [];
@@ -63,8 +67,16 @@ function filters({ pixels: { width, height }, crop, spotlight, background = "bla
 
 /** Write a picture as WebP. Without `quality` it is lossless, which keeps interface text sharp. */
 export async function writeStill(source, target, { quality, ...picture }) {
-  const format = quality === undefined ? ["-lossless", "1"] : ["-quality", String(quality)];
-  await ffmpeg(["-i", source, "-frames:v", "1", "-vf", filters(picture), "-c:v", "libwebp", ...format, target]);
+  const input = ["-i", source, "-frames:v", "1", "-vf", filters(picture)];
+  if (await hasWebp()) {
+    const format = quality === undefined ? ["-lossless", "1"] : ["-quality", String(quality)];
+    await ffmpeg([...input, "-c:v", "libwebp", ...format, target]);
+    return;
+  }
+  const picked = `${target}.crop.png`;
+  await ffmpeg([...input, picked]);
+  await run("cwebp", ["-quiet", ...(quality === undefined ? ["-lossless"] : ["-q", String(quality)]), picked, "-o", target]);
+  await rm(picked);
 }
 
 /** Encode PNG frames, or a finished movie at `source`, as a silent VP9 clip. */

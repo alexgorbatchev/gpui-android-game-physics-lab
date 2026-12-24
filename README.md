@@ -5,8 +5,8 @@
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Ten scenes**: pile, pyramid, Galton board, chains, ragdolls and soft-body jelly in 2D; pile, wrecking ball, dominoes and rope bridge in 3D.
-- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene.
+- **Eleven scenes**: pile, pyramid, Galton board, chains, ragdolls and soft-body jelly in 2D; pile, wrecking ball, dominoes, rope bridge and cloth in 3D.
+- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
 - **Shows nerd stats**: frame-time graph and percentiles, physics and render time, how busy the main thread is, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
 - **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one. Most updates download only what changed.
@@ -30,7 +30,8 @@
 - The Android app fetches a small file from this repository's latest release when it opens, when you tap Check for updates at the end of the tweak panel, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
 - An update from one of the last three versions downloads a patch of up to a few megabytes. If that fails, or for an older version, it downloads the whole app, about 26 MB. Patching needs about 240 MB of free space for a moment.
 - The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
-- Jelly needs soft bodies, which only Rapier has here.
+- Jelly and cloth need soft bodies, which only Rapier has here.
+- A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 
 It has run on an Android emulator and on macOS. It has not been measured on a phone, and there is no iOS build. Linux and Windows are untested.
 
@@ -75,7 +76,7 @@ gpui-android-game-physics-lab box3d wrecking
 | :--- | :--- | :--- |
 | Engine | `rapier2d`, `box2d`, `rapier3d`, `box3d`, `avian3d` | `rapier2d` |
 | Scene, 2D | `pile`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier only) | `pile` |
-| Scene, 3D | `heap`, `wrecking`, `dominoes`, `bridge` | `heap` |
+| Scene, 3D | `heap`, `wrecking`, `dominoes`, `bridge`, `cloth` (Rapier only) | `heap` |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
 

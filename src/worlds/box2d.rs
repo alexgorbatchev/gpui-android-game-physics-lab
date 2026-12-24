@@ -1,7 +1,7 @@
 use bevy::math::{Quat, Vec3};
 use boxdd::{
-    BodyDef, BodyId, Capsule, Circle, Polygon, Position, RevoluteJointDef, Rot, ShapeDef, ShapeId,
-    Vec2, WorldDef,
+    BodyDef, BodyId, Capsule, Circle, JointId, Polygon, Position, RevoluteJointDef, Rot, ShapeDef,
+    ShapeId, Vec2, WorldDef,
 };
 
 use super::{Counts, World, angle};
@@ -14,6 +14,7 @@ pub struct Box2d {
     world: boxdd::World,
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
+    joints: Vec<JointId>,
     tweaks: Tweaks,
 }
 
@@ -29,6 +30,7 @@ impl Box2d {
             world,
             bodies: Vec::new(),
             shapes: Vec::new(),
+            joints: Vec::new(),
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -104,9 +106,22 @@ impl World for Box2d {
         if let Some((low, high)) = joint.limits {
             hinge = hinge.enable_limit(true).limits(low, high);
         }
-        self.world
+        let hinge = self
+            .world
             .create_revolute_joint(hinge)
             .expect("the joint is valid");
+        self.joints.push(hinge);
+    }
+
+    fn pull(&self, joint: usize) -> f32 {
+        self.world.joint(self.joints[joint]).map_or(0.0, |joint| {
+            let force = joint.constraint_force();
+            force.x.hypot(force.y)
+        })
+    }
+
+    fn cut(&mut self, joint: usize) {
+        self.world.destroy_joint(self.joints[joint]);
     }
 
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {

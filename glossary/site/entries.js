@@ -292,6 +292,19 @@ export const entries = [
     keywords: "loading bevy splash wait error no gpu",
   },
   {
+    code: "S14",
+    name: "Cloth",
+    description:
+      "A red sheet that hangs from a frame, with bodies on both sides to throw at it. Only Rapier has it.",
+    adjustments: [
+      ["Fabric", "How stiff it is and how far it stretches before it rips."],
+      ["Size", "How wide and long the sheet is."],
+      ["Color", "The color of the sheet, or a pattern on it."],
+    ],
+    keywords: "sheet curtain fabric flag soft body 3d",
+    note: short,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -339,6 +352,32 @@ export const entries = [
       ["Tilt limits", "How low and how high the camera can go."],
     ],
     keywords: "camera rotate turn view 3d circle",
+    clip: true,
+    note: short,
+  },
+  {
+    code: "G05",
+    name: "Rip",
+    description:
+      "Cloth pulled hard with Grab tears where it stretches most, and the finger keeps the piece it holds. Blasts and thrown bodies tear it as well.",
+    adjustments: [
+      ["Strength", "How hard a pull it takes."],
+      ["Scraps", "The smallest piece that comes off."],
+    ],
+    keywords: "tear cloth sheet shred hole",
+    clip: true,
+    note: short,
+  },
+  {
+    code: "G06",
+    name: "Snap",
+    description:
+      "A chain pulled or blasted hard enough breaks at one link and the rest falls. The wrecking ball comes off its cable the same way.",
+    adjustments: [
+      ["Strength", "How hard a pull it takes."],
+      ["Break", "Where along the chain it gives."],
+    ],
+    keywords: "tear break rope chain cable link",
     clip: true,
     note: short,
   },
@@ -510,7 +549,7 @@ export const entries = [
       ["Switch color", "How on and off differ."],
       ["Side", "Whether the switch stands before or after its name."],
     ],
-    keywords: "toggle checkbox contact points velocities bounding boxes shadows sleep",
+    keywords: "toggle checkbox contact points velocities bounding boxes shadows sleep ropes cloth tear",
   },
   {
     code: "T04",

@@ -484,6 +484,13 @@ impl Lab {
                 Reach::World,
                 |t, on| t.sleeping = on,
             ),
+            flip(
+                "tearing",
+                "Ropes and cloth tear",
+                tweaks.tearing,
+                Reach::World,
+                |t, on| t.tearing = on,
+            ),
         ];
         let picture = vec![
             row(

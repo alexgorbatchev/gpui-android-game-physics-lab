@@ -3,6 +3,8 @@
 //! Flat scenes lie in the plane z = 0 and turn about z alone, so both dimensions share
 //! every type here.
 
+use std::f32::consts::FRAC_PI_2;
+
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::settings::Space;
@@ -99,6 +101,16 @@ pub struct Joint {
     pub limits: Option<(f32, f32)>,
 }
 
+/// Joints that give way together once the first of them is pulled hard enough.
+#[derive(Clone, Debug)]
+pub struct Tie {
+    pub joints: Vec<usize>,
+    /// Which rope it is part of.
+    pub rope: usize,
+    /// In newtons.
+    pub strength: f32,
+}
+
 /// A deformable disk.
 #[derive(Clone, Copy, Debug)]
 pub struct Blob {
@@ -107,11 +119,25 @@ pub struct Blob {
     pub color: u8,
 }
 
+/// A cloth pinned along its top edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Sheet {
+    /// The top left corner.
+    pub corner: Vec3,
+    pub width: f32,
+    pub height: f32,
+    /// The distance between threads.
+    pub cell: f32,
+    pub color: u8,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Recipe {
     pub bodies: Vec<Body>,
     pub joints: Vec<Joint>,
+    pub ties: Vec<Tie>,
     pub blobs: Vec<Blob>,
+    pub sheets: Vec<Sheet>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,10 +152,11 @@ pub enum Scene {
     Wrecking,
     Dominoes,
     Bridge,
+    Cloth,
 }
 
 impl Scene {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Pile,
         Self::Pyramid,
         Self::Galton,
@@ -140,6 +167,7 @@ impl Scene {
         Self::Wrecking,
         Self::Dominoes,
         Self::Bridge,
+        Self::Cloth,
     ];
 
     pub fn space(self) -> Space {
@@ -150,7 +178,9 @@ impl Scene {
             | Self::Chains
             | Self::Ragdolls
             | Self::Jelly => Space::Flat,
-            Self::Heap | Self::Wrecking | Self::Dominoes | Self::Bridge => Space::Solid,
+            Self::Heap | Self::Wrecking | Self::Dominoes | Self::Bridge | Self::Cloth => {
+                Space::Solid
+            }
         }
     }
 
@@ -165,6 +195,7 @@ impl Scene {
             Self::Wrecking => "Wrecking ball",
             Self::Dominoes => "Dominoes",
             Self::Bridge => "Bridge",
+            Self::Cloth => "Cloth",
         }
     }
 
@@ -222,6 +253,7 @@ impl Scene {
             Self::Wrecking => wrecking(&mut recipe, count),
             Self::Dominoes => dominoes(&mut recipe, count),
             Self::Bridge => bridge(&mut recipe, count, &mut dice),
+            Self::Cloth => cloth(&mut recipe, count, &mut dice),
         }
         recipe
     }
@@ -342,6 +374,28 @@ fn galton(recipe: &mut Recipe, count: usize, height: f32, dice: &mut Dice) {
     }
 }
 
+/// What a chain's links and the wrecking ball's cable bear, in newtons.
+const CHAIN: f32 = 90.0;
+const CABLE: f32 = 1000.0;
+
+/// Joins pairs of bodies, each at a point, with joints that break together.
+fn tie(recipe: &mut Recipe, rope: usize, strength: f32, joints: &[(usize, usize, Vec3)]) {
+    let first = recipe.joints.len();
+    for &(a, b, anchor) in joints {
+        recipe.joints.push(Joint {
+            a,
+            b,
+            anchor,
+            limits: None,
+        });
+    }
+    recipe.ties.push(Tie {
+        joints: (first..recipe.joints.len()).collect(),
+        rope,
+        strength,
+    });
+}
+
 fn chains(recipe: &mut Recipe, count: usize, height: f32) {
     let (half, radius) = (0.16, 0.07);
     let pitch = half * 2.0 + radius;
@@ -366,12 +420,12 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
             let mut link = Body::new(shape, top + along * pitch * (k as f32 + 0.5)).color(rope);
             link.turn = hang;
             recipe.bodies.push(link);
-            recipe.joints.push(Joint {
-                a: last,
-                b: next,
-                anchor: top + along * pitch * k as f32,
-                limits: None,
-            });
+            tie(
+                recipe,
+                rope,
+                CHAIN,
+                &[(last, next, top + along * pitch * k as f32)],
+            );
             last = next;
         }
         let next = recipe.bodies.len();
@@ -379,12 +433,8 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
         recipe
             .bodies
             .push(Body::new(Shape::Ball(weight), at).color(rope));
-        recipe.joints.push(Joint {
-            a: last,
-            b: next,
-            anchor: top + along * pitch * links as f32,
-            limits: None,
-        });
+        let end = top + along * pitch * links as f32;
+        tie(recipe, rope, CHAIN, &[(last, next, end)]);
     }
 }
 
@@ -463,19 +513,19 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
     cable.density = 5.0;
     recipe.bodies.push(cable);
     // The ball hangs from the pivot itself: a heavy load on a light cable's joints would
-    // stretch them.
-    for (a, b, at) in [
-        (anchor, anchor + 1, pivot),
-        (anchor, anchor + 2, pivot),
-        (anchor + 2, anchor + 1, load),
-    ] {
-        recipe.joints.push(Joint {
-            a,
-            b,
-            anchor: at,
-            limits: None,
-        });
-    }
+    // stretch them. When it breaks loose, it leaves the cable behind.
+    tie(
+        recipe,
+        0,
+        CABLE,
+        &[(anchor, anchor + 1, pivot), (anchor + 2, anchor + 1, load)],
+    );
+    recipe.joints.push(Joint {
+        a: anchor,
+        b: anchor + 2,
+        anchor: pivot,
+        limits: None,
+    });
 }
 
 fn dominoes(recipe: &mut Recipe, count: usize) {
@@ -544,6 +594,39 @@ fn bridge(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
     for k in 0..count.saturating_sub(planks) {
         let mut body = solid_body(dice, k);
         body.at = Vec3::new(dice.spread(5.0), 5.5 + k as f32 * 0.22, dice.spread(0.8));
+        recipe.bodies.push(body);
+    }
+}
+
+fn cloth(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    let (width, height, cell) = (6.0, 5.0, 0.25);
+    let rail = 6.2;
+    let post = Shape::Capsule(rail / 2.0, 0.12);
+    for x in [-1.0, 1.0] {
+        let at = Vec3::new(x * (width / 2.0 + 0.4), rail / 2.0, 0.0);
+        recipe.bodies.push(Body::wall(post, at));
+    }
+    let bar = Shape::Capsule(width / 2.0 + 0.4, 0.12);
+    recipe
+        .bodies
+        .push(Body::wall(bar, Vec3::Y * rail).angle(FRAC_PI_2));
+    recipe.sheets.push(Sheet {
+        corner: Vec3::new(-width / 2.0, rail - 0.19, 0.0),
+        width,
+        height,
+        cell,
+        color: 1,
+    });
+    // Things to throw at it, clear of its foot on both sides.
+    for k in 0..count / 8 {
+        let mut body = solid_body(dice, k);
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let (row, column) = (k / 2 / 6, k / 2 % 6);
+        body.at = Vec3::new(
+            column as f32 - 2.5,
+            0.8 + (row / 3) as f32,
+            side * (2.5 + (row % 3) as f32),
+        );
         recipe.bodies.push(body);
     }
 }

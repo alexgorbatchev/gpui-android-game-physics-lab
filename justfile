@@ -49,7 +49,7 @@ release $notes:
 screenshots *args: _linkdeps
     cargo run --quiet --locked --example screenshots -- "$@"
 
-# Photograph the glossary's entries again, all of them or the given codes. Needs Node 22 and ffmpeg.
+# Photograph the glossary's entries again, all of them or the given codes. Needs Node 22, ffmpeg, and cwebp where ffmpeg cannot write WebP.
 [positional-arguments]
 glossary *codes:
     node glossary/refresh.mjs "$@"

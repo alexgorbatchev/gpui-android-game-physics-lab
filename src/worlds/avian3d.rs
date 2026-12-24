@@ -28,7 +28,7 @@ const LIMITS: (MaxLinearSpeed, MaxAngularSpeed) = (MaxLinearSpeed(40.0), MaxAngu
 pub struct Avian {
     app: App,
     bodies: Vec<Entity>,
-    joints: usize,
+    joints: Vec<Entity>,
     tweaks: Tweaks,
 }
 
@@ -41,7 +41,7 @@ impl Avian {
         let mut this = Self {
             app,
             bodies: Vec::new(),
-            joints: 0,
+            joints: Vec::new(),
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -83,13 +83,32 @@ impl World for Avian {
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
         let local = |k: usize| bodies[k].turn.inverse() * (joint.anchor - bodies[k].at);
-        self.app.world_mut().spawn((
+        let socket = self.app.world_mut().spawn((
             SphericalJoint::new(self.bodies[joint.a], self.bodies[joint.b])
                 .with_local_anchor1(local(joint.a))
                 .with_local_anchor2(local(joint.b)),
             JointCollisionDisabled,
+            JointForces::new(),
         ));
-        self.joints += 1;
+        self.joints.push(socket.id());
+    }
+
+    fn pull(&self, joint: usize) -> f32 {
+        self.app
+            .world()
+            .get::<JointForces>(self.joints[joint])
+            .map_or(0.0, |forces| forces.force().length())
+    }
+
+    fn cut(&mut self, joint: usize) {
+        let world = self.app.world_mut();
+        let ends = world
+            .get::<SphericalJoint>(self.joints[joint])
+            .map(|socket| [socket.body1, socket.body2]);
+        world.despawn(self.joints[joint]);
+        for body in ends.into_iter().flatten() {
+            wake(world, body);
+        }
     }
 
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
@@ -153,7 +172,11 @@ impl World for Avian {
                 .resource::<ContactGraph>()
                 .iter_active_touching()
                 .count(),
-            joints: self.joints,
+            joints: self
+                .joints
+                .iter()
+                .filter(|&&joint| world.get_entity(joint).is_ok())
+                .count(),
             islands: world
                 .get_resource::<PhysicsIslands>()
                 .map(|islands| islands.iter().count()),

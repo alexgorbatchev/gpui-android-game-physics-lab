@@ -6,11 +6,11 @@
 
 use std::time::Duration;
 
-use bevy::math::Vec2;
+use bevy::math::{Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
     lab::{Lab, Reach, Tool},
-    scene::Scene as Setup,
+    scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
     stats::{Costs, Pace, Process},
     ui,
@@ -180,6 +180,12 @@ fn setups() -> Vec<Shot> {
         shot("wrecking", LOW, Rapier3d, Setup::Wrecking, plain(100)),
         shot("dominoes", LOW, Rapier3d, Setup::Dominoes, plain(300)),
         shot("bridge", LOW, Rapier3d, Setup::Bridge, plain(400)),
+        shot("cloth", LOW, Rapier3d, Setup::Cloth, |driver| {
+            with(driver, |lab| {
+                lab.tweak(Reach::World, |tweaks| tweaks.wind = 5.0);
+            })?;
+            plain(50)(driver)
+        }),
         shot("solid", PHONE, Box3d, Setup::Wrecking, plain(80)),
         // The notice lasts for two frames, so this one takes no step.
         Scene::new("starting")
@@ -406,6 +412,34 @@ fn clips() -> Vec<Shot> {
                 hold(lab, from, from + Vec2::new(turn * 70.0, turn * 15.0));
             })
         }),
+        shot("rip", LOW, Engine::Rapier3d, Setup::Cloth, |driver| {
+            plain(120)(driver)?;
+            film(driver, "rip", 4.0, |lab, t| {
+                let from = Vec2::new(200.0, 120.0);
+                match t {
+                    t if t < 0.4 => {}
+                    t if t < 2.6 => hold(lab, from, from + Vec2::new(90.0, 70.0) * (t - 0.4)),
+                    _ => lab.release(),
+                }
+            })
+        }),
+        shot("snap", LOW, Engine::Rapier2d, Setup::Chains, |driver| {
+            plain(500)(driver)?;
+            // The weight of a chain near the middle.
+            let from = driver.read_view(|lab, _| {
+                let weights = (0..lab.sim.bodies.len()).filter(|&k| {
+                    let body = &lab.sim.bodies[k];
+                    !body.fixed && matches!(body.shape, Shape::Ball(_))
+                });
+                let at = weights.map(|k| lab.sim.pose(k).0);
+                screen(lab, LOW, at.min_by(|a, b| a.x.abs().total_cmp(&b.x.abs())))
+            })?;
+            film(driver, "snap", 4.0, move |lab, t| match t {
+                t if t < 0.4 => {}
+                t if t < 1.8 => hold(lab, from, from + Vec2::new(70.0, 75.0) * (t - 0.4)),
+                _ => lab.release(),
+            })
+        }),
         shot("swing", LOW, Engine::Rapier3d, Setup::Wrecking, |driver| {
             plain(30)(driver)?;
             with(driver, Lab::reset)?;
@@ -433,18 +467,23 @@ fn hold(lab: &mut Lab, from: Vec2, at: Vec2) {
 /// Where the highest body near the middle of a flat scene is on the screen.
 fn topmost(driver: Hand, window: Vec2) -> anyhow::Result<Vec2> {
     driver.read_view(|lab, _| {
-        let scale = (window.y - BARS) / lab.sim.height();
         let highest = (0..lab.sim.bodies.len())
             .filter(|&k| !lab.sim.bodies[k].fixed)
             .map(|k| lab.sim.pose(k).0)
             .filter(|at| at.x.abs() < 2.0)
-            .max_by(|a, b| a.y.total_cmp(&b.y))
-            .unwrap_or_default();
-        Vec2::new(
-            window.x / 2.0 + highest.x * scale,
-            window.y - BARS - highest.y * scale,
-        )
+            .max_by(|a, b| a.y.total_cmp(&b.y));
+        screen(lab, window, highest)
     })
+}
+
+/// Where a place in a flat scene is in the area between the bars.
+fn screen(lab: &Lab, window: Vec2, at: Option<Vec3>) -> Vec2 {
+    let scale = (window.y - BARS) / lab.sim.height();
+    let at = at.unwrap_or_default();
+    Vec2::new(
+        window.x / 2.0 + at.x * scale,
+        window.y - BARS - at.y * scale,
+    )
 }
 
 /// Calls `act` before each frame with the seconds since the start, and saves the frames.

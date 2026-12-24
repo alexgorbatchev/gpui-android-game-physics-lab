@@ -157,7 +157,10 @@ impl Lab {
         let scene = if supports(engine, scene) {
             scene
         } else {
-            Scene::Pile
+            match engine.space() {
+                Space::Flat => Scene::Pile,
+                Space::Solid => Scene::Heap,
+            }
         };
         let slot = |space| usize::from(space == Space::Solid);
         self.last_seen[slot(self.space())] = (self.sim.engine, self.sim.scene);
@@ -446,7 +449,11 @@ impl Lab {
 
 /// Soft bodies are Rapier's alone; every other scene runs on each engine of its kind.
 pub fn supports(engine: Engine, scene: Scene) -> bool {
-    scene.space() == engine.space() && (scene != Scene::Jelly || engine == Engine::Rapier2d)
+    match scene {
+        Scene::Jelly => engine == Engine::Rapier2d,
+        Scene::Cloth => engine == Engine::Rapier3d,
+        _ => scene.space() == engine.space(),
+    }
 }
 
 fn milliseconds(since: Instant) -> f32 {

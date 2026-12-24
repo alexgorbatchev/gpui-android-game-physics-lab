@@ -85,6 +85,8 @@ pub struct Tweaks {
     pub hertz: u32,
     pub speed: f32,
     pub sleeping: bool,
+    /// Whether chains, cables and cloth give way.
+    pub tearing: bool,
     pub paint: Paint,
     pub contacts: bool,
     pub velocities: bool,
@@ -110,6 +112,7 @@ impl Default for Tweaks {
             hertz: 60,
             speed: 1.0,
             sleeping: true,
+            tearing: true,
             paint: Paint::Palette,
             contacts: false,
             velocities: false,

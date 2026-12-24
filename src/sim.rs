@@ -5,9 +5,9 @@ use std::time::Instant;
 use bevy::math::{Quat, Vec3};
 
 use crate::{
-    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Scene},
+    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Scene, Tie},
     settings::{Engine, Space, Tweaks},
-    worlds::{self, Clutch, Counts, Outline, World},
+    worlds::{self, Cloth, Clutch, Counts, Outline, World},
 };
 
 /// A slow device drops simulated time past this many steps a frame, rather than fall
@@ -30,6 +30,10 @@ pub struct Tick {
     pub cost: f32,
 }
 
+/// How long a rope must be pulled too hard to break, in seconds. Solvers answer a bump with
+/// a spike that lasts for one step.
+const STRAIN: f32 = 0.03;
+
 /// What a finger holds.
 enum Held {
     Body(usize),
@@ -38,6 +42,8 @@ enum Held {
 
 struct Grab {
     held: Held,
+    /// Where that is.
+    at: Vec3,
     /// How far along the ray the body was picked up.
     distance: f32,
     target: Vec3,
@@ -49,6 +55,8 @@ pub struct Sim {
     pub bodies: Vec<Body>,
     /// Soft bodies, which only the engine knows more about.
     soft: usize,
+    /// Joints that can still break, and how hard each lot was pulled of late.
+    ties: Vec<(Tie, f32)>,
     world: Box<dyn World>,
     grab: Option<Grab>,
     owed: f32,
@@ -62,7 +70,9 @@ impl Sim {
         let Recipe {
             bodies,
             joints,
+            ties,
             blobs,
+            sheets,
         } = scene.build(tweaks.bodies, height);
         let mut world = worlds::create(engine, tweaks);
         for body in &bodies {
@@ -74,19 +84,24 @@ impl Sim {
         for blob in &blobs {
             world.soften(blob);
         }
+        for sheet in &sheets {
+            world.hang(sheet);
+        }
+        let soft = blobs.len() + sheets.len();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
             scene.name(),
             engine.package(),
             bodies.len(),
             joints.len(),
-            blobs.len()
+            soft
         );
         Self {
             engine,
             scene,
             bodies,
-            soft: blobs.len(),
+            soft,
+            ties: ties.into_iter().map(|tie| (tie, 0.0)).collect(),
             world,
             grab: None,
             owed: 0.0,
@@ -122,21 +137,60 @@ impl Sim {
     }
 
     pub fn step(&mut self, dt: f32, tweaks: &Tweaks) {
-        if let Some(grab) = &self.grab {
-            let pull = |at: Vec3| ((grab.target - at) * 14.0).clamp_length_max(40.0);
-            match &grab.held {
-                Held::Body(k) => {
-                    let (at, _) = self.world.pose(*k);
-                    self.world.push(*k, pull(at));
-                }
-                Held::Soft(clutch) => {
-                    let at = self.world.held(clutch).extend(0.0);
-                    self.world.tow(clutch, pull(at).truncate());
+        self.tug();
+        self.world.step(dt, tweaks);
+        if tweaks.tearing {
+            self.snap(dt);
+        }
+        self.recycle();
+    }
+
+    /// Pulls what the finger holds toward it.
+    fn tug(&mut self) {
+        let Some(grab) = &mut self.grab else { return };
+        let at = match &mut grab.held {
+            Held::Body(k) => Some(self.world.pose(*k).0),
+            Held::Soft(clutch) => self.world.held(clutch).or_else(|| {
+                // It tore. The finger keeps what is left where it was.
+                *clutch = self.world.regrip(grab.at)?;
+                self.world.held(clutch)
+            }),
+        };
+        let Some(at) = at else {
+            self.grab = None;
+            return;
+        };
+        grab.at = at;
+        let pull = ((grab.target - at) * 14.0).clamp_length_max(40.0);
+        match &grab.held {
+            Held::Body(k) => self.world.push(*k, pull),
+            Held::Soft(clutch) => self.world.tow(clutch, pull),
+        }
+    }
+
+    /// Breaks each rope that was pulled too hard, at the one place that bore the most.
+    fn snap(&mut self, dt: f32) {
+        let share = 1.0 - (-dt / STRAIN).exp();
+        for (tie, load) in &mut self.ties {
+            // Joints side by side share the load.
+            let pull: f32 = tie.joints.iter().map(|&k| self.world.pull(k)).sum();
+            *load += (pull - *load) * share;
+        }
+        while let Some(worst) = (0..self.ties.len())
+            .filter(|&k| self.ties[k].1 > self.ties[k].0.strength)
+            .max_by(|&a, &b| self.ties[a].1.total_cmp(&self.ties[b].1))
+        {
+            let (tie, _) = self.ties.swap_remove(worst);
+            for joint in tie.joints {
+                self.world.cut(joint);
+            }
+            // The break relieves the rest of the rope.
+            for (other, load) in &mut self.ties {
+                if other.rope == tie.rope {
+                    *load = 0.0;
                 }
             }
         }
-        self.world.step(dt, tweaks);
-        self.recycle();
     }
 
     /// Drops what fell out of the scene in again from the top, and returns what a hard
@@ -192,6 +246,10 @@ impl Sim {
         self.world.outlines()
     }
 
+    pub fn cloths(&self) -> Vec<Cloth> {
+        self.world.cloths()
+    }
+
     pub fn retune(&mut self, tweaks: &Tweaks) {
         self.world.retune(tweaks);
     }
@@ -219,30 +277,26 @@ impl Sim {
             Space::Flat => 0.15,
             Space::Solid => 0.1,
         };
-        let held = match self.hit(ray, slack) {
-            Some((body, _)) => Some(Held::Body(body)),
-            None if self.engine.space() == Space::Flat => self
-                .world
-                .clutch(ray.from.truncate(), slack)
-                .map(Held::Soft),
-            None => None,
-        };
-        self.grab = held.map(|held| {
-            let distance = (self.held(&held) - ray.from).dot(ray.along);
+        let body = self.hit(ray, slack);
+        let soft = self
+            .world
+            .clutch(ray, slack)
+            .filter(|(_, distance)| body.is_none_or(|(_, body)| *distance < body));
+        self.grab = match (body, soft) {
+            (_, Some((clutch, _))) => self.world.held(&clutch).map(|at| (Held::Soft(clutch), at)),
+            (Some((k, _)), None) => Some((Held::Body(k), self.world.pose(k).0)),
+            (None, None) => None,
+        }
+        .map(|(held, at)| {
+            let distance = (at - ray.from).dot(ray.along);
             Grab {
                 held,
+                at,
                 distance,
                 target: ray.from + ray.along * distance,
             }
         });
         self.grab.is_some()
-    }
-
-    fn held(&self, held: &Held) -> Vec3 {
-        match held {
-            Held::Body(k) => self.world.pose(*k).0,
-            Held::Soft(clutch) => self.world.held(clutch).extend(0.0),
-        }
     }
 
     pub fn drag(&mut self, ray: Ray) {
@@ -261,10 +315,14 @@ impl Sim {
     /// The held spot and where the finger pulls it.
     pub fn grabbed(&self) -> Option<[Vec3; 2]> {
         let grab = self.grab.as_ref()?;
-        Some([self.held(&grab.held), grab.target])
+        let at = match &grab.held {
+            Held::Body(k) => self.world.pose(*k).0,
+            Held::Soft(clutch) => self.world.held(clutch).unwrap_or(grab.at),
+        };
+        Some([at, grab.target])
     }
 
-    /// Where `ray` lands: on a body, on the floor, or in the plane of a flat scene.
+    /// Where `ray` lands: on a body, a cloth or the floor, or in the plane of a flat scene.
     pub fn landing(&self, ray: Ray) -> Option<Vec3> {
         if self.engine.space() == Space::Flat {
             return Some(ray.from.with_z(0.0));
@@ -272,10 +330,11 @@ impl Sim {
         let floor = (-ray.from.y / ray.along.y).max(0.0);
         let floor = (ray.along.y < 0.0).then_some(floor);
         let body = self.hit(ray, 0.0).map(|(_, distance)| distance);
-        let distance = match (floor, body) {
-            (Some(a), Some(b)) => a.min(b),
-            (a, b) => a.or(b)?,
-        };
+        let soft = self.world.clutch(ray, 0.0).map(|(_, distance)| distance);
+        let distance = [floor, body, soft]
+            .into_iter()
+            .flatten()
+            .min_by(f32::total_cmp)?;
         Some(ray.from + ray.along * distance)
     }
 
@@ -330,7 +389,7 @@ impl Sim {
             let velocity = self.world.velocity(k) + out * (1.0 - distance / reach);
             self.world.push(k, velocity);
         }
-        self.world.blast(center.truncate(), reach, strength);
+        self.world.blast(center, reach, strength);
     }
 }
 

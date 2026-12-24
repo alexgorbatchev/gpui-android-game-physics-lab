@@ -49,11 +49,14 @@ export default {
     S11: { source: setups, scene: scene("dominoes"), ...low },
     S12: { source: setups, scene: scene("bridge"), ...low },
     S13: { source: [ui, "src/lab.rs"], scene: scene("starting"), target: box(100, 440, 212, 64) },
+    S14: { source: [setups, "src/worlds/rapier3d.rs"], scene: scene("cloth"), ...low },
 
     G01: { source: ["src/lab.rs", "src/sim.rs"], scene: scene("grab"), ...low, seconds: 3, poster: 0.35 },
     G02: { source: ["src/lab.rs", "src/sim.rs"], scene: scene("pour"), ...low, seconds: 3, poster: 0.45 },
     G03: { source: ["src/lab.rs", "src/sim.rs"], scene: scene("blast"), ...low, seconds: 4, poster: 0.27 },
     G04: { source: ["src/lab.rs", "src/camera.rs"], scene: scene("orbit"), ...low, seconds: 4, poster: 0.5 },
+    G05: { source: ["src/sim.rs", "src/worlds/rapier3d.rs"], scene: scene("rip"), ...low, seconds: 4, poster: 0.3 },
+    G06: { source: "src/sim.rs", scene: scene("snap"), ...low, seconds: 4, poster: 0.3 },
 
     M01: { source: painter, scene: scene("pull"), target: box(230, 150, 180, 108) },
     M02: { source: painter, scene: scene("ring"), ...short },
