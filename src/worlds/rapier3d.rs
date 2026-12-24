@@ -152,9 +152,9 @@ impl Rapier {
                 let short = pedal * rig::DRIVE - speed;
                 let brakes = pedal == 0.0 || rig::slows(short, speed);
                 for (k, wheel) in car.wheels_mut().iter_mut().enumerate() {
-                    // An impulse a step, which the wheels share, and a force for each.
+                    // The most impulse a step or the force, for each wheel.
                     (wheel.brake, wheel.engine_force) = if brakes {
-                        (BRAKE * mass * dt, 0.0)
+                        (BRAKE * mass * dt / 4.0, 0.0)
                     } else {
                         (0.0, short.clamp(-1.0, 1.0) * ENGINE * mass / 4.0)
                     };
