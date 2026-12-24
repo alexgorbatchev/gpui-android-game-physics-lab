@@ -94,7 +94,8 @@ fn android_main(app: AndroidApp) {
                         }
                     })
                     .detach();
-                    let mut lab = Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default());
+                    let now = cx.background_executor().now();
+                    let mut lab = Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default(), now);
                     lab.updates.drive = updater.map(|updater| {
                         // On every launch, and on return after a while away.
                         updater.check_every(RECHECK);

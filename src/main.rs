@@ -48,7 +48,10 @@ fn main() -> anyhow::Result<()> {
                 ..Default::default()
             };
             if let Err(error) = cx.open_window(options, |_, cx| {
-                cx.new(|_| Lab::new(engine, scene, Tweaks::default()))
+                cx.new(|cx| {
+                    let now = cx.background_executor().now();
+                    Lab::new(engine, scene, Tweaks::default(), now)
+                })
             }) {
                 log::error!("no window: {error:#}");
                 cx.quit();

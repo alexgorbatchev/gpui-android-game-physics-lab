@@ -86,6 +86,8 @@ pub struct Lab {
     /// Where blasts went off, how far they reached, and when.
     blasts: Vec<(Vec3, f32, Instant)>,
     single: bool,
+    /// When the last frame was drawn, by the app's clock. Holds and blasts run on it, so a
+    /// screenshot can put them at any moment.
     drawn: Instant,
     image: Option<Arc<RenderImage>>,
 }
@@ -95,7 +97,8 @@ fn vec(at: Point<Pixels>) -> Vec2 {
 }
 
 impl Lab {
-    pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks) -> Self {
+    /// `now` is the time on the app's clock.
+    pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks, now: Instant) -> Self {
         let orbit = Orbit::default();
         let height = 16.0;
         Self {
@@ -104,7 +107,7 @@ impl Lab {
             paused: false,
             show_stats: true,
             show_tweaks: false,
-            stats: Stats::default(),
+            stats: Stats::new(now),
             counts: Counts::default(),
             rendered: None,
             trouble: None,
@@ -121,7 +124,7 @@ impl Lab {
             hold: Hold::Nothing,
             blasts: Vec::new(),
             single: false,
-            drawn: Instant::now(),
+            drawn: now,
             image: None,
             tweaks,
         }
@@ -134,6 +137,12 @@ impl Lab {
     /// Which GPU renders 3D, once something has.
     pub fn gpu(&self) -> Option<&Gpu> {
         self.stage.as_ref().map(Stage::gpu)
+    }
+
+    /// Whether the last frame shows all of the scene, which the first ones in 3D may not.
+    pub fn complete(&self) -> bool {
+        self.space() == Space::Flat
+            || self.rendered.is_some() && self.stage.as_ref().is_some_and(Stage::complete)
     }
 
     /// Scenes the current engine can run.
@@ -206,7 +215,7 @@ impl Lab {
                 self.sim.spawn(ray);
                 Hold::Pour(at)
             }
-            Tool::Blast => Hold::Charge(at, Instant::now()),
+            Tool::Blast => Hold::Charge(at, self.drawn),
         };
     }
 
@@ -228,12 +237,17 @@ impl Lab {
         }
     }
 
+    /// Whether a finger is on the scene.
+    pub fn holding(&self) -> bool {
+        !matches!(self.hold, Hold::Nothing)
+    }
+
     /// The finger lifted.
     pub fn release(&mut self) {
         if let Some((center, charge)) = self.charge() {
             self.sim.blast(center, charge);
             self.blasts
-                .push((center, self.sim.reach(charge), Instant::now()));
+                .push((center, self.sim.reach(charge), self.drawn));
         }
         self.cancel();
     }
@@ -250,13 +264,15 @@ impl Lab {
             return None;
         };
         let center = self.sim.landing(self.camera.ray(at))?;
-        Some((center, (since.elapsed().as_secs_f32() / CHARGE).min(1.0)))
+        let held = self.drawn.duration_since(since);
+        Some((center, (held.as_secs_f32() / CHARGE).min(1.0)))
     }
 
     /// Advances the scene and draws it into `bounds`.
     pub fn frame(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let interval = self.drawn.elapsed();
-        self.drawn = Instant::now();
+        let now = cx.background_executor().now();
+        let interval = now.duration_since(self.drawn);
+        self.drawn = now;
         let area = vec(point(bounds.size.width, bounds.size.height)).max(Vec2::ONE);
         self.fit(area);
         self.camera = Camera::new(
@@ -283,7 +299,7 @@ impl Lab {
             ..Costs::default()
         };
 
-        let age = |since: &Instant| since.elapsed().as_secs_f32() / FLASH;
+        let age = |since: &Instant| now.duration_since(*since).as_secs_f32() / FLASH;
         self.blasts.retain(|(.., since)| age(since) < 1.0);
         let flashes = self.blasts.iter().map(|(center, reach, since)| Shock {
             center: *center,
@@ -321,7 +337,7 @@ impl Lab {
         costs.paint = milliseconds(start);
         if self
             .stats
-            .record(interval.as_secs_f32() * 1000.0, tick, costs)
+            .record(now, interval.as_secs_f32() * 1000.0, tick, costs)
         {
             self.counts = self.sim.counts();
         }

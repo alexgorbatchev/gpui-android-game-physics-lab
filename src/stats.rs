@@ -89,8 +89,9 @@ pub struct Stats {
     frames: u32,
 }
 
-impl Default for Stats {
-    fn default() -> Self {
+impl Stats {
+    /// `now` is the time on the app's clock.
+    pub fn new(now: Instant) -> Self {
         Self {
             intervals: VecDeque::with_capacity(WINDOW),
             fresh: Vec::new(),
@@ -100,14 +101,12 @@ impl Default for Stats {
             dropped: 0,
             pace: Pace::default(),
             process: Process::default(),
-            sampled: Instant::now(),
+            sampled: now,
             busy: processor_seconds(),
             frames: 0,
         }
     }
-}
 
-impl Stats {
     /// Starts over, so a change of scene is not judged by the frames before it.
     pub fn restart(&mut self) {
         self.intervals.clear();
@@ -117,7 +116,7 @@ impl Stats {
     }
 
     /// Takes in one frame. True when the figures that read as text are due a refresh.
-    pub fn record(&mut self, interval: f32, tick: Tick, costs: Costs) -> bool {
+    pub fn record(&mut self, now: Instant, interval: f32, tick: Tick, costs: Costs) -> bool {
         if self.intervals.len() == WINDOW {
             self.intervals.pop_front();
         }
@@ -130,11 +129,11 @@ impl Stats {
         self.smooth.blend(costs);
         self.dropped += tick.dropped;
         self.frames += 1;
-        let elapsed = self.sampled.elapsed().as_secs_f64();
+        let elapsed = now.duration_since(self.sampled).as_secs_f64();
         if elapsed < REFRESH {
             return false;
         }
-        self.sampled = Instant::now();
+        self.sampled = now;
         let busy = processor_seconds();
         let (memory, threads) = memory_and_threads();
         self.process = Process {

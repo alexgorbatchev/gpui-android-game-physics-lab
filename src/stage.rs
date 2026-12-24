@@ -19,8 +19,8 @@ use bevy::{
     prelude::{Camera, Transform},
     prelude::{Capsule3d, Cuboid, Sphere},
     render::{
-        RenderPlugin,
-        render_resource::TextureView,
+        RenderApp, RenderPlugin,
+        render_resource::{PipelineCache, TextureView},
         renderer::{RenderAdapter, RenderAdapterInfo, RenderDevice, RenderInstance, RenderQueue},
         settings::RenderCreation,
         texture::{ManualTextureView, ManualTextureViews},
@@ -156,6 +156,15 @@ impl Stage {
 
     pub fn gpu(&self) -> &Gpu {
         &self.gpu
+    }
+
+    /// Whether the last frame is whole. Bevy leaves out what still waits for a shader, which
+    /// its own threads load.
+    pub fn complete(&self) -> bool {
+        self.app
+            .get_sub_app(RenderApp)
+            .and_then(|render| render.world().get_resource::<PipelineCache>())
+            .is_some_and(|cache| cache.waiting_pipelines().next().is_none())
     }
 
     /// Forgets the bodies of the scene before.
