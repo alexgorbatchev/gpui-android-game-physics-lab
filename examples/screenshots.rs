@@ -16,7 +16,7 @@ use gpui_android_game_physics_lab::{
     ui,
     update::Updates,
 };
-use gpui_mobile_updater::{Reason, State, Update};
+use gpui_mobile_updater::{Notes, Reason, State, Update};
 use gpui_screenshots::{Driver, Runner, Scene};
 
 type Shot = Scene<(), Lab>;
@@ -392,10 +392,11 @@ fn updates() -> Vec<Shot> {
     };
     let update = || Update {
         version: "0.9.0".into(),
-        notes: "• Blasts grow while you hold.\n\
-                • Jelly can be grabbed and thrown.\n\
-                • Buttons and switches are as tall as a fingertip, so they are easier to hit."
-            .into(),
+        notes: Notes::parse(
+            "• Blasts grow while you hold.\n\
+             • Jelly can be grabbed and thrown.\n\
+             • Buttons and switches are as tall as a fingertip, so they are easier to hit.",
+        ),
         size: 48_200_000,
     };
     vec![

@@ -2,7 +2,7 @@
 
 use ely_core::theme::{ActiveTheme, Radius, TextSize};
 use gpui::{App, ClickEvent, Entity, IntoElement, MouseButton, div, prelude::*, px, relative};
-use gpui_mobile_updater::{Reason, State};
+use gpui_mobile_updater::{Note, Reason, State};
 
 use crate::{
     lab::Lab,
@@ -28,7 +28,8 @@ pub struct Updates {
 
 struct Card {
     title: String,
-    text: String,
+    /// Empty for a release without notes.
+    text: Vec<Note>,
     /// Bytes received, and how many there are.
     progress: Option<(u64, u64)>,
     act: Option<&'static str>,
@@ -72,19 +73,22 @@ impl Updates {
         }
         let card = |title: &str, text: &str, act, dismiss| Card {
             title: title.into(),
-            text: text.into(),
+            text: vec![Note::Paragraph(text.into())],
             progress: None,
             act,
             dismiss,
         };
         Some(match &self.state {
             State::Idle | State::Checking | State::Current | State::Unreachable => return None,
-            State::Available(_) => card(
-                &format!("Version {} is ready", update.version),
-                &update.notes,
-                Some("Update"),
-                Some("Not now"),
-            ),
+            State::Available(_) => Card {
+                text: update.notes.iter().flatten().cloned().collect(),
+                ..card(
+                    &format!("Version {} is ready", update.version),
+                    "",
+                    Some("Update"),
+                    Some("Not now"),
+                )
+            },
             State::Permission(_) => card(
                 "Allow updates",
                 "Android needs your permission before this app can update itself. Turn on \
@@ -195,28 +199,30 @@ impl Updates {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(card.title),
                 )
-                .child(
-                    div()
-                        .id("update-text")
-                        .max_h(px(180.0))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .text_color(colors.fg_muted)
-                        .children(card.text.lines().map(|line| {
-                            // Wrapped lines of a bullet start below its text.
-                            let (bullet, text) = match line.strip_prefix("• ") {
-                                Some(text) => (Some("•"), text),
-                                None => (None, line),
-                            };
-                            div()
-                                .flex()
-                                .gap(px(6.0))
-                                .children(bullet)
-                                .child(div().flex_1().min_w_0().child(text.to_owned()))
-                        })),
-                )
+                .when(!card.text.is_empty(), |body| {
+                    body.child(
+                        div()
+                            .id("update-text")
+                            .max_h(px(180.0))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .text_color(colors.fg_muted)
+                            .children(card.text.into_iter().map(|note| {
+                                // Wrapped lines of a bullet start below its text.
+                                let (bullet, text) = match note {
+                                    Note::Item(text) => (Some("•"), text),
+                                    Note::Paragraph(text) => (None, text),
+                                };
+                                div()
+                                    .flex()
+                                    .gap(px(6.0))
+                                    .children(bullet)
+                                    .child(div().flex_1().min_w_0().child(text))
+                            })),
+                    )
+                })
                 .when_some(card.progress, |body, (done, size)| {
                     let megabytes = |bytes: u64| bytes as f64 / 1e6;
                     let share = (done as f32 / size.max(1) as f32).min(1.0);

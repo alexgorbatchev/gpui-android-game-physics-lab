@@ -265,27 +265,27 @@
     "src/update.rs#pub fn about(": "3215083ed285"
   },
   "U01": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
-    "src/update.rs#State::Available(_) => card(": "4db28a78abc2"
+    "src/update.rs#pub fn view(": "402e3822f6bf",
+    "src/update.rs#State::Available(_) => Card {": "46b11ef34d0c"
   },
   "U02": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
+    "src/update.rs#pub fn view(": "402e3822f6bf",
     "src/update.rs#State::Permission(_) => card(": "00b3f306d809"
   },
   "U03": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
+    "src/update.rs#pub fn view(": "402e3822f6bf",
     "src/update.rs#State::Downloading { done, .. } => Card {": "8b7bc9a63ea8"
   },
   "U04": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
+    "src/update.rs#pub fn view(": "402e3822f6bf",
     "src/update.rs#State::Installing(_) => card(": "a350e8b6bc3b"
   },
   "U05": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
+    "src/update.rs#pub fn view(": "402e3822f6bf",
     "src/update.rs#State::Confirming(_) => card(": "059ec63b18a9"
   },
   "U06": {
-    "src/update.rs#pub fn view(": "4b694e79c627",
+    "src/update.rs#pub fn view(": "402e3822f6bf",
     "src/update.rs#State::Failed(_, reason) => card(": "c12fecb9b72e"
   },
   "shared": {

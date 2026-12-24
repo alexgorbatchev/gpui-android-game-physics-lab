@@ -3682,8 +3682,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-mobile-updater"
-version = "0.3.0"
-source = "git+https://github.com/alexgorbatchev/gpui-mobile-updater?rev=67cb9be7910c2967a8c5bcacbb8fb8daabcd90ae#67cb9be7910c2967a8c5bcacbb8fb8daabcd90ae"
+version = "0.5.0"
+source = "git+https://github.com/alexgorbatchev/gpui-mobile-updater?rev=741e123a3b4b42f5488afd339ad7e96d530549e8#741e123a3b4b42f5488afd339ad7e96d530549e8"
 dependencies = [
  "jni 0.22.5",
  "log",

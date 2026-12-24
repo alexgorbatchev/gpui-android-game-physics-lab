@@ -312,7 +312,7 @@ export default {
       spotlight: true,
     },
 
-    U01: { source: updates("State::Available(_) => card("), scene: scene("update"), target: card },
+    U01: { source: updates("State::Available(_) => Card {"), scene: scene("update"), target: card },
     U02: { source: updates("State::Permission(_) => card("), scene: scene("permission"), target: card },
     U03: { source: updates("State::Downloading { done, .. } => Card {"), scene: scene("downloading"), target: card },
     U04: { source: updates("State::Installing(_) => card("), scene: scene("installing"), target: card },
