@@ -451,6 +451,28 @@ export const screens = [
     ]
   },
   {
+    "name": "Flying in space",
+    "file": "flying-in-space.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "G07",
+        "x": 240,
+        "y": 613,
+        "width": 120,
+        "height": 120
+      },
+      {
+        "code": "P01",
+        "x": 6,
+        "y": 119,
+        "width": 400,
+        "height": 28
+      }
+    ]
+  },
+  {
     "name": "A level won",
     "file": "a-level-won.webp",
     "width": 412,

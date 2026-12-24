@@ -465,6 +465,20 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S28",
+    name: "Space",
+    description:
+      "A game without an end. A ship built of bricks takes off from a pad and flies past two planets, whose pull bends every path. It shoots rocks to pieces by itself while the finger steers. Some rocks hold gold, which pays off at the planet whose sign shines. What leaves the screen comes back on the other side. A red ship flies itself, a saucer takes loose gold, and a comet breaks all in its way. A hard knock breaks a ship, and the third one lost ends the game. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Knock", "A bump under 6.5 meters a second does no harm; the limit could be higher for younger players."],
+      ["Pull", "Bends paths a little; the Gravity tweak makes the planets pull harder."],
+      ["Red ship", "Goes after rocks away from the player; it could be left out."],
+    ],
+    keywords:
+      "game asteroids rocks spaceship bricks planet gravity comet saucer ufo gold launch pad tower shoot stars galaxy 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -545,9 +559,9 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops.",
+      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops. In Space it appears wherever the finger lands, and letting go drifts.",
     adjustments: [
-      ["Side", "At the lower right; it could sit at the left or appear under the finger."],
+      ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space."],
       ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],
     ],
     keywords: "joystick thumb drive steer walk pad control knob",

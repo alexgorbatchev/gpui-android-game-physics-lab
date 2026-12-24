@@ -12,6 +12,7 @@ use gpui_android_game_physics_lab::{
     lab::{Lab, Reach, Tool},
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
+    sim::Sim,
     stats::{Costs, Pace, Process},
     ui,
     update::Updates,
@@ -108,6 +109,44 @@ fn aim(driver: Hand, by: Vec2) -> anyhow::Result<()> {
     })?;
     play(driver, 2)?;
     whole(driver)
+}
+
+/// Flies in space for `seconds`, toward one rock after another, and keeps the finger down.
+fn voyage(driver: Hand, seconds: f32) -> anyhow::Result<()> {
+    play(driver, 3)?;
+    with(driver, |lab| {
+        lab.show_stats = false;
+        let from = Vec2::new(300.0, 560.0);
+        lab.press(from);
+        for _ in 0..(seconds * lab.tweaks.hertz as f32) as u32 {
+            lab.drag(from + chase(&lab.sim) * 46.0);
+            lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+        }
+        lab.sim.bangs.clear();
+    })
+}
+
+/// Where to push the stick in space: at the nearest rock, or away if that is too near.
+fn chase(sim: &Sim) -> Vec2 {
+    let ship = sim.bodies.iter().position(|body| body.level);
+    let Some(ship) = ship else { return Vec2::ZERO };
+    let (at, speed) = (sim.pose(ship).0, sim.velocity(ship));
+    let rocks = (0..sim.bodies.len()).filter(|&k| matches!(sim.bodies[k].shape, Shape::Rock(..)));
+    let near = rocks
+        .map(|k| (sim.pose(k).0, sim.velocity(k)))
+        .filter(|(rock, _)| rock.x.abs() < 10.0 && rock.y.abs() < 17.0)
+        .min_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+    let Some((rock, drift)) = near else {
+        return Vec2::ZERO;
+    };
+    let far = rock.distance(at);
+    let to = rock + (drift - speed * 0.4) * far / 21.0 - at;
+    let push = match far {
+        far if far < 3.6 => -0.9,
+        far if far < 7.0 => 0.2,
+        _ => 0.6,
+    };
+    Vec2::new(to.x, -to.y).normalize_or_zero() * push
 }
 
 /// Stacks `count` blocks, each let go close to the middle.
@@ -263,6 +302,31 @@ fn setups() -> Vec<Shot> {
         shot("tower", PHONE, Rapier3d, Setup::Tower, |driver| {
             stack(driver, 9)?;
             plain(110)(driver)
+        }),
+        shot("space", PHONE, Rapier3d, Setup::Space, |driver| {
+            voyage(driver, 14.0)?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("space-over", PHONE, Rapier3d, Setup::Space, |driver| {
+            // A ship that keeps ramming rocks does not last.
+            play(driver, 3)?;
+            with(driver, |lab| {
+                lab.show_stats = false;
+                for _ in 0..60 * 600 {
+                    let by = chase(&lab.sim);
+                    if let Some(game) = &mut lab.sim.game {
+                        if game.verdict().is_some() {
+                            break;
+                        }
+                        game.aim(by.normalize_or_zero() * 46.0, 0.0);
+                    }
+                    lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+                }
+                lab.sim.bangs.clear();
+            })?;
+            play(driver, 3)?;
+            whole(driver)
         }),
         shot("won", PHONE, Rapier3d, Setup::Siege, |driver| {
             plain(60)(driver)?;
@@ -595,6 +659,16 @@ fn clips() -> Vec<Shot> {
                 t if t < 0.5 => {}
                 t if t < 1.9 => hold(lab, ball, ball + Vec2::Y * 112.0 * (t - 0.5).min(1.0)),
                 _ => lab.release(),
+            })
+        }),
+        shot("voyage", PHONE, Engine::Rapier3d, Setup::Space, |driver| {
+            plain(0)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "voyage", 18.0, |lab, t| {
+                let from = Vec2::new(300.0, 560.0);
+                if t > 2.2 {
+                    hold(lab, from, from + chase(&lab.sim) * 46.0);
+                }
             })
         }),
         shot(

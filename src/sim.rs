@@ -110,7 +110,7 @@ pub struct Sim {
 impl Sim {
     /// `height` is a flat arena's, in meters.
     pub fn new(engine: Engine, scene: Scene, level: usize, height: f32, tweaks: &Tweaks) -> Self {
-        let (recipe, game) = match games::build(scene, level) {
+        let (recipe, game) = match games::build(scene, level, height) {
             Some((recipe, game)) => (recipe, Some(game)),
             None => (scene.build(tweaks.bodies, height), None),
         };
@@ -170,6 +170,11 @@ impl Sim {
             dice: Dice(0x1234_5678),
             height,
         }
+    }
+
+    /// Seconds of the scene since it began.
+    pub fn clock(&self) -> f32 {
+        self.clock
     }
 
     pub fn height(&self) -> f32 {

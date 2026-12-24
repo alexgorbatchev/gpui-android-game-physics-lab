@@ -3,6 +3,7 @@
 
 mod golf;
 mod siege;
+mod space;
 mod tower;
 
 use bevy::math::{Vec2, Vec3};
@@ -64,6 +65,35 @@ pub struct Verdict {
     pub score: Option<u32>,
 }
 
+/// A round light, brightest in the middle.
+#[derive(Clone, Copy, Debug)]
+pub struct Halo {
+    pub at: Vec3,
+    /// How far it reaches.
+    pub size: f32,
+    /// Linear, and brighter than 1 where it glares.
+    pub color: [f32; 3],
+}
+
+/// A band of light along a line.
+#[derive(Clone, Debug)]
+pub struct Streak {
+    /// Each point with half the width and how bright it is there.
+    pub points: Vec<(Vec3, f32, f32)>,
+    pub color: [f32; 3],
+}
+
+/// The lights over a scene that is seen from the front.
+#[derive(Clone, Debug, Default)]
+pub struct Shine {
+    pub halos: Vec<Halo>,
+    pub streaks: Vec<Streak>,
+    /// Halos around bodies, by body, size and color.
+    pub near: Vec<(usize, f32, [f32; 3])>,
+    /// Streaks behind bodies, by body, half their width and color.
+    pub tails: Vec<(usize, f32, [f32; 3])>,
+}
+
 /// Where a finger must land to play. Elsewhere it turns the eye.
 #[derive(Clone, Copy, Debug)]
 pub enum Reach {
@@ -88,6 +118,19 @@ pub trait Game {
     fn view(&self) -> (Vec3, f32);
     /// From where the eye looks at first.
     fn orbit(&self) -> Orbit;
+    /// Whether the finger works as a stick, wherever it lands.
+    fn steers(&self) -> bool {
+        false
+    }
+    /// Half the width and height that the eye sees, if it looks straight at z = 0 and never
+    /// moves.
+    fn frame(&self) -> Option<Vec2> {
+        None
+    }
+    /// What shines, in a game that plays before the stars.
+    fn shine(&self) -> Option<Shine> {
+        None
+    }
     /// Where a shot would go, as dots.
     fn trace(&self, _gravity: f32) -> Vec<Vec3> {
         Vec::new()
@@ -101,12 +144,13 @@ pub trait Game {
 }
 
 /// The scene for a level, and the game that watches over it. `None` for a scene that is no
-/// game.
-pub fn build(scene: Scene, level: usize) -> Option<(Recipe, Box<dyn Game>)> {
+/// game. `height` is how tall a scene ten meters wide would be on this screen.
+pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn Game>)> {
     match scene {
         Scene::Siege => Some(siege::build(level)),
         Scene::Golf => Some(golf::build(level)),
         Scene::Tower => Some(tower::build()),
+        Scene::Space => Some(space::build(height)),
         _ => None,
     }
 }
@@ -131,7 +175,7 @@ pub fn unit(scene: Scene) -> &'static str {
 /// Whether `new` beats `old` as a record.
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
-        Scene::Tower => new > old,
+        Scene::Tower | Scene::Space => new > old,
         _ => new < old,
     }
 }

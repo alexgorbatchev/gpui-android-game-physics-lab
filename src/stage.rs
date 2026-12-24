@@ -1,12 +1,14 @@
 //! Bevy as a renderer without a window: it draws a scene into a texture on demand.
 
+mod sky;
+
 use bevy::{
     DefaultPlugins,
     app::{App, PluginGroup},
     asset::{Assets, Handle, RenderAssetUsages},
     camera::{
         Camera3d, ClearColorConfig, ManualTextureViewHandle, PerspectiveProjection, Projection,
-        RenderTarget,
+        RenderTarget, visibility::NoFrustumCulling,
     },
     color::{Alpha, Color, ColorToComponents, LinearRgba},
     ecs::{
@@ -22,7 +24,7 @@ use bevy::{
         GlobalAmbientLight, NotShadowCaster, PointLight,
     },
     material::AlphaMode,
-    math::{Quat, UVec2, Vec3},
+    math::{Quat, UVec2, Vec2, Vec3},
     mesh::{Indices, Mesh, Mesh3d, Meshable, PrimitiveTopology},
     pbr::{MeshMaterial3d, StandardMaterial},
     prelude::{Camera, Transform},
@@ -46,7 +48,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{GLASS, GLOW, PALE, Prism, Shape},
+    scene::{GLASS, GLOW, LAMP, PALE, Prism, Shape},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -54,6 +56,10 @@ use crate::{
 
 const TARGET: ManualTextureViewHandle = ManualTextureViewHandle(1);
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Where the light comes from over a floor, and in space.
+const DAYLIGHT: Vec3 = Vec3::new(7.0, 16.0, 5.0);
+const SUNLIGHT: Vec3 = Vec3::new(-7.0, 9.0, 14.0);
 
 #[derive(Component)]
 struct Eye;
@@ -92,8 +98,8 @@ pub struct Stage {
     wheel: Handle<Mesh>,
     /// By half length and radius. Bodies that share a mesh and a color share a draw call.
     capsules: Vec<((f32, f32), Handle<Mesh>)>,
-    /// By what decides a gear's shape.
-    gears: Vec<((u8, u8, f32), Handle<Mesh>)>,
+    /// Gears and rocks.
+    clumps: Vec<(Shape, Handle<Mesh>)>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -107,6 +113,19 @@ pub struct Stage {
     lamp: Entity,
     /// Hidden in scenes without any.
     water: Entity,
+    /// What is behind and over a game in space, and how much of the stars it was made for.
+    heavens: Option<Heavens>,
+    /// Painted in their own colors, and lit or shining.
+    planets: Handle<StandardMaterial>,
+    stars: Handle<StandardMaterial>,
+    lights: Handle<StandardMaterial>,
+}
+
+struct Heavens {
+    stars: Entity,
+    lights: Entity,
+    mesh: Handle<Mesh>,
+    half: Vec2,
 }
 
 impl Stage {
@@ -176,7 +195,11 @@ impl Stage {
         let materials = (0..palette::COUNT)
             .map(|slot| {
                 let color = rgb(palette::color(slot));
-                let shine = if slot == GLOW as usize { 1.6 } else { 0.0 };
+                let shine = match slot as u8 {
+                    GLOW => 1.6,
+                    LAMP => 1.2,
+                    _ => 0.0,
+                };
                 let glass = slot == GLASS as usize;
                 paints.add(StandardMaterial {
                     base_color: if glass { color.with_alpha(0.07) } else { color },
@@ -194,6 +217,20 @@ impl Stage {
         let fabric = paints.add(StandardMaterial {
             perceptual_roughness: 0.8,
             double_sided: true,
+            cull_mode: None,
+            ..Default::default()
+        });
+        let planets = paints.add(StandardMaterial {
+            perceptual_roughness: 0.75,
+            ..Default::default()
+        });
+        let stars = paints.add(StandardMaterial {
+            unlit: true,
+            ..Default::default()
+        });
+        let lights = paints.add(StandardMaterial {
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             ..Default::default()
         });
@@ -236,7 +273,7 @@ impl Stage {
                 ..Default::default()
             }
             .build(),
-            Transform::from_xyz(7.0, 16.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+            Transform::from_translation(DAYLIGHT).looking_at(Vec3::ZERO, Vec3::Y),
         ));
         world.spawn((
             Eye,
@@ -263,7 +300,7 @@ impl Stage {
             sphere,
             wheel,
             capsules: Vec::new(),
-            gears: Vec::new(),
+            clumps: Vec::new(),
             materials,
             props: Vec::new(),
             fabric,
@@ -271,6 +308,10 @@ impl Stage {
             boxes: Vec::new(),
             lamp,
             water,
+            heavens: None,
+            planets,
+            stars,
+            lights,
         }
     }
 
@@ -296,6 +337,51 @@ impl Stage {
             self.app.world_mut().despawn(part);
         }
         self.strip(0);
+        if let Some(heavens) = self.heavens.take() {
+            self.app.world_mut().despawn(heavens.stars);
+            self.app.world_mut().despawn(heavens.lights);
+        }
+    }
+
+    /// Shows the stars and the lights of a game that has them, seen from `back` meters away.
+    fn light_up(&mut self, sim: &Sim, back: f32) {
+        let Some(game) = &sim.game else { return };
+        let (Some(shine), Some(half)) = (game.shine(), game.frame()) else {
+            return;
+        };
+        let mesh = sky::lights(&shine, sim, half, back);
+        let world = self.app.world_mut();
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        if let Some(heavens) = &self.heavens
+            && heavens.half == half
+        {
+            if let Some(mut worn) = meshes.get_mut(&heavens.mesh) {
+                *worn = mesh;
+            }
+            return;
+        }
+        let mesh = meshes.add(mesh);
+        let stars = meshes.add(sky::stars(half, back));
+        let stars = (
+            Mesh3d(stars),
+            MeshMaterial3d(self.stars.clone()),
+            Transform::IDENTITY,
+            NotShadowCaster,
+        );
+        let lights = (
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(self.lights.clone()),
+            Transform::IDENTITY,
+            NotShadowCaster,
+            // It changes all the time and is always in view.
+            NoFrustumCulling,
+        );
+        self.heavens = Some(Heavens {
+            stars: world.spawn(stars).id(),
+            lights: world.spawn(lights).id(),
+            mesh,
+            half,
+        });
     }
 
     /// Takes down all but the first `keep` cloths.
@@ -424,9 +510,17 @@ impl Stage {
         }
         self.drape(&sim.cloths(), tweaks.paint);
         self.furnish(sim);
+        let (eye, turn) = camera.eye().unwrap_or((Vec3::ZERO, Quat::IDENTITY));
+        self.light_up(sim, eye.z);
+        let space = self.heavens.is_some();
         let world = self.app.world_mut();
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
-            let (at, turn) = sim.pose(body);
+            let (at, mut turn) = sim.pose(body);
+            let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
+            if globe {
+                // It never moves, so only the eye needs to know that it turns.
+                turn = Quat::from_rotation_z(0.2) * Quat::from_rotation_y(sim.clock() * 0.07);
+            }
             // What did not move is left alone, so Bevy does not go over it again.
             if let Some(mut transform) = world.get_mut::<Transform>(*prop)
                 && (transform.translation != at || transform.rotation != turn)
@@ -435,14 +529,13 @@ impl Stage {
                 transform.rotation = turn;
             }
             let slot = palette::slot(sim, body, tweaks);
-            if slot != *worn {
+            if slot != *worn && !globe {
                 *worn = slot;
                 world
                     .entity_mut(*prop)
                     .insert(MeshMaterial3d(self.materials[slot].clone()));
             }
         }
-        let (eye, turn) = camera.eye().unwrap_or((Vec3::ZERO, Quat::IDENTITY));
         let samples = Msaa::from_samples(tweaks.samples);
         let mut eyes = world.query_filtered::<(&mut Transform, &mut Msaa), With<Eye>>();
         for (mut transform, mut msaa) in eyes.iter_mut(world) {
@@ -451,10 +544,17 @@ impl Stage {
                 *msaa = samples;
             }
         }
-        let mut suns = world.query::<&mut DirectionalLight>();
-        for mut sun in suns.iter_mut(world) {
-            if sun.shadow_maps_enabled != tweaks.shadows {
-                sun.shadow_maps_enabled = tweaks.shadows;
+        let mut suns = world.query::<(&mut DirectionalLight, &mut Transform)>();
+        for (mut sun, mut place) in suns.iter_mut(world) {
+            // In space, rocks would cast theirs on planets far behind them.
+            let shadows = tweaks.shadows && !space;
+            if sun.shadow_maps_enabled != shadows {
+                sun.shadow_maps_enabled = shadows;
+            }
+            let from = if space { SUNLIGHT } else { DAYLIGHT };
+            let from = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
+            if *place != from {
+                *place = from;
             }
         }
         self.app.update();
@@ -508,7 +608,8 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ Shape::Gear(..) => (self.gear(shape), Vec3::ONE),
+            shape @ (Shape::Gear(..) | Shape::Rock(..)) => (self.clump(shape), Vec3::ONE),
+            Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
@@ -523,6 +624,10 @@ impl Stage {
                 Transform::from_scale(scale),
             ))
             .id();
+        if let Shape::Globe(..) = sim.bodies[body].shape {
+            let paint = MeshMaterial3d(self.planets.clone());
+            self.app.world_mut().entity_mut(prop).insert(paint);
+        }
         if sim.bodies[body].color == GLASS {
             self.app
                 .world_mut()
@@ -550,18 +655,19 @@ impl Stage {
 }
 
 impl Stage {
-    fn gear(&mut self, shape: Shape) -> Handle<Mesh> {
-        let Shape::Gear(teeth, bars, reach) = shape else {
-            return self.cube.clone();
-        };
-        let key = (teeth, bars, reach);
-        if let Some((_, mesh)) = self.gears.iter().find(|(known, _)| *known == key) {
+    fn globe(&mut self, kind: u8) -> Handle<Mesh> {
+        let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
+        meshes.add(sky::globe(kind))
+    }
+
+    fn clump(&mut self, shape: Shape) -> Handle<Mesh> {
+        if let Some((_, mesh)) = self.clumps.iter().find(|(known, _)| *known == shape) {
             return mesh.clone();
         }
         let mesh = solid(&shape.prisms());
         let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
         let mesh = meshes.add(mesh);
-        self.gears.push((key, mesh.clone()));
+        self.clumps.push((shape, mesh.clone()));
         mesh
     }
 }

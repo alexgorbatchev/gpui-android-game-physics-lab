@@ -97,7 +97,7 @@ impl World for Box2d {
         };
         let own = surface(body.layer);
         let shapes = match body.shape {
-            Shape::Ball(r) | Shape::Wheel(_, r) => {
+            Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
                 let ball = Circle::new(Vec2::ZERO, r);
                 vec![self.world.create_circle_shape(id, own, ball)]
             }

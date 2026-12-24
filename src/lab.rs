@@ -72,8 +72,8 @@ enum Hold {
     Nothing,
     Body,
     Orbit(Vec2),
-    /// Playing a game, from where it landed.
-    Play(Vec2),
+    /// Playing a game, from where it landed and where it is.
+    Play(Vec2, Vec2),
     Pour(Vec2),
     /// A blast that grows until the finger lifts.
     Charge(Vec2, Instant),
@@ -359,7 +359,7 @@ impl Lab {
             };
             self.hold = if ours {
                 game.press();
-                Hold::Play(at)
+                Hold::Play(at, at)
             } else {
                 Hold::Orbit(at)
             };
@@ -385,7 +385,8 @@ impl Lab {
                 self.orbit.turn(at - from);
                 self.hold = Hold::Orbit(at);
             }
-            Hold::Play(from) => {
+            Hold::Play(from, _) => {
+                self.hold = Hold::Play(from, at);
                 if let Some(game) = &mut self.sim.game {
                     game.aim(at - from, self.orbit.yaw);
                 }
@@ -426,7 +427,7 @@ impl Lab {
 
     /// The finger lifted.
     pub fn release(&mut self) {
-        if let Hold::Play(_) = self.hold {
+        if let Hold::Play(..) = self.hold {
             self.sim.play();
             self.hold = Hold::Nothing;
         }
@@ -440,7 +441,7 @@ impl Lab {
 
     /// The system took the finger away, which sets nothing off.
     pub fn cancel(&mut self) {
-        if let (Hold::Play(_), Some(game)) = (self.hold, &mut self.sim.game) {
+        if let (Hold::Play(..), Some(game)) = (self.hold, &mut self.sim.game) {
             game.cancel();
         }
         self.sim.release();
@@ -467,14 +468,18 @@ impl Lab {
         let (focus, near) = self.sim.view();
         let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
         self.view = (self.view.0.lerp(focus, share), near);
-        self.camera = Camera::new(
-            self.space(),
-            area,
-            self.sim.height(),
-            self.orbit,
-            self.view.0,
-            self.tweaks.zoom / self.view.1,
-        );
+        let front = self.sim.game.as_ref().and_then(|game| game.frame());
+        self.camera = match front {
+            Some(half) => Camera::front(area, half, self.tweaks.zoom),
+            None => Camera::new(
+                self.space(),
+                area,
+                self.sim.height(),
+                self.orbit,
+                self.view.0,
+                self.tweaks.zoom / self.view.1,
+            ),
+        };
         self.steer();
 
         let tick = if self.paused {
@@ -538,6 +543,12 @@ impl Lab {
                 };
                 painter.stick(self.stick(), STICK, lean, window);
             }
+            if let Hold::Play(from, at) = self.hold
+                && self.sim.game.as_ref().is_some_and(|game| game.steers())
+            {
+                let lean = ((at - from) / (STICK * 0.8)).clamp_length_max(1.0);
+                painter.stick(from, STICK, lean, window);
+            }
         }
         costs.paint = milliseconds(start);
         if self
@@ -571,7 +582,7 @@ impl Lab {
         }
     }
 
-    /// Keeps a flat arena the shape of the screen. The tweak panel shrinks the view, not
+    /// Keeps a flat arena, or a game that fills the screen, the shape of the screen. The tweak panel shrinks the view, not
     /// the arena, so opening it disturbs nothing.
     fn fit(&mut self, area: Vec2) {
         let height = (area.y / area.x * 10.0)
@@ -579,7 +590,7 @@ impl Lab {
             .max(self.sim.scene.least_height());
         let off = (height - self.sim.height()).abs() > 0.01;
         if off && !self.show_tweaks {
-            if self.space() == Space::Flat {
+            if self.sim.scene.fitted() {
                 self.build(self.sim.engine, self.sim.scene, height);
             } else {
                 self.sim.set_height(height);

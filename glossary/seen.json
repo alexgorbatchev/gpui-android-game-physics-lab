@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "dae2c84c4ee7"
+    "src/scene.rs#pub fn name(self)": "6971565b5f86"
   },
   "B05": {
     "src/ui.rs#fn segments<": "ae301201df37"
@@ -40,17 +40,17 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "48baa5eb157a",
+    "src/scene.rs#pub fn engines(self)": "67a8aaf55939",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "491472d47dc1",
+    "src/lab.rs#pub fn press(": "a86198a21de7",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "f171bff53141"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "491472d47dc1",
-    "src/lab.rs#pub fn drag(": "92e65cf955da",
+    "src/lab.rs#pub fn press(": "a86198a21de7",
+    "src/lab.rs#pub fn drag(": "7e91d0fb9164",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "92e65cf955da"
+    "src/lab.rs#pub fn drag(": "7e91d0fb9164"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -128,7 +128,7 @@
     "src/ui.rs#fn figures(": "5873525f2865"
   },
   "P01": {
-    "src/score.rs#pub fn score(": "e2b0c34f7675"
+    "src/score.rs#pub fn score(": "0a592ba463e4"
   },
   "P02": {
     "src/score.rs#if let Some(hint) = hud.hint": "00f5fe95ed2f"
@@ -162,7 +162,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "4580b513d3d3",
+    "src/stage.rs#pub fn new(gpu": "49ab8aa1ac6d",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "b566ea67c356",
@@ -256,7 +256,7 @@
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
     "src/stage.rs#fn furnish(": "05a516c055ac",
-    "src/stage.rs#fn gear(": "81edc66c057e",
+    "src/stage.rs#fn clump(": "1184288782b3",
     "src/lab.rs#fn stow(": "9e81f9709213"
   },
   "S25": {
@@ -267,6 +267,10 @@
   },
   "S27": {
     "src/games/tower.rs": "b036d6b3e153"
+  },
+  "S28": {
+    "src/games/space.rs": "0c46f016dec5",
+    "src/stage/sky.rs": "f8e6736edb51"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"

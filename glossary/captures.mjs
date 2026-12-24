@@ -53,6 +53,10 @@ export default {
     "Update offered": { scene: scene("update") },
     "Aiming in a game": { scene: scene("siege") },
     "Golf, aiming": { scene: scene("golf") },
+    "Flying in space": {
+      scene: scene("space"),
+      parts: { P01: box(6, 119, 400, 28), G07: box(240, 613, 120, 120) },
+    },
     "A level won": { scene: scene("won") },
   },
 
@@ -174,7 +178,7 @@ export default {
       source: [
         "src/scene/contraption.rs",
         "src/works.rs",
-        ...code("stage", "fn furnish(", "fn gear("),
+        ...code("stage", "fn furnish(", "fn clump("),
         ...code("lab", "fn stow("),
       ],
       scene: scene("contraption"),
@@ -185,6 +189,7 @@ export default {
     S25: { source: ["src/games/siege.rs"], scene: scene("powder"), ...phone, seconds: 7, poster: 0.31 },
     S26: { source: ["src/games/golf.rs"], scene: scene("putt"), ...phone, seconds: 8, poster: 0.28 },
     S27: { source: ["src/games/tower.rs"], scene: scene("stacking"), ...phone, seconds: 16, poster: 0.9 },
+    S28: { source: ["src/games/space.rs", "src/stage/sky.rs"], scene: scene("voyage"), ...phone, seconds: 18, poster: 0.55 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

@@ -88,6 +88,10 @@ pub trait World {
     fn push(&mut self, body: usize, velocity: Vec3);
     /// Moves the body and stops it.
     fn place(&mut self, body: usize, at: Vec3, turn: Quat);
+    /// Sets how fast it turns, in radians a second about each axis, and wakes it.
+    fn spin(&mut self, _body: usize, _rate: Vec3) {}
+    /// Moves the body, which keeps its velocity and how it turns.
+    fn shift(&mut self, _body: usize, _at: Vec3) {}
     /// Takes a body out of the scene for good. It keeps its number, and what it was last like is
     /// all that can be asked about it.
     fn remove(&mut self, _body: usize) {}

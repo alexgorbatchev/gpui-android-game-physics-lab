@@ -1,8 +1,8 @@
 use bevy::math::{Mat3, Quat, Vec3};
 use boxddd::{
     BodyId, BodyType, BoxHull, Capsule, CollisionPlane, ExplosionDef, Filter, Foundation, Hull,
-    JointId, PrismaticJointDef, QueryFilter, RevoluteJointDef, ShapeId, Sphere, SphericalJointDef,
-    Transform, WheelJointDef, WorldTransform, clip_vector, solve_planes,
+    JointId, MotionLockJointDef, PrismaticJointDef, QueryFilter, RevoluteJointDef, ShapeId, Sphere,
+    SphericalJointDef, Transform, WheelJointDef, WorldTransform, clip_vector, solve_planes,
 };
 
 use super::{
@@ -104,6 +104,18 @@ impl Drop for Box3d {
 }
 
 impl Box3d {
+    /// Keeps a body at its depth. Bodies have no such lock of their own, so a joint to a spot
+    /// that never moves does it.
+    fn float(&mut self, id: BodyId, body: &Body) {
+        let at = vector(body.at * Vec3::Z);
+        let anchor = self.foundation.body_def_builder().position(at).build();
+        let anchor = self.world.create_body(anchor).expect("the spot is valid");
+        let mut lock = MotionLockJointDef::new(anchor, id);
+        lock.lock_linear_z = true;
+        lock.lock_angular_xy = body.level;
+        self.world.create_joint(lock).expect("the joint is valid");
+    }
+
     /// Moves the machine on before a step.
     fn work(&mut self, dt: f32) -> boxddd::Result<()> {
         self.time += dt;
@@ -220,6 +232,7 @@ impl World for Box3d {
                     .linear_velocity(vector(body.velocity))
                     .linear_damping(body.drag)
                     .angular_damping(body.drag)
+                    .gravity_scale(if body.afloat { 0.0 } else { 1.0 })
                     .build(),
             )
             .expect("the body is valid");
@@ -235,7 +248,7 @@ impl World for Box3d {
             })
             .build();
         let shape = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) | Shape::Globe(_, r) => {
                 let ball = Sphere::new(boxddd::Vec3::new(0.0, 0.0, 0.0), r);
                 self.world.create_sphere_shape(id, &surface, &ball)
             }
@@ -251,7 +264,7 @@ impl World for Box3d {
                 );
                 self.world.create_capsule_shape(id, &surface, &capsule)
             }
-            Shape::Gear(..) => {
+            Shape::Gear(..) | Shape::Rock(..) => {
                 let mut shapes = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<_> = prism.points().map(vector).collect();
                     let hull = Hull::from_points(points, 64).expect("a prism has volume");
@@ -286,6 +299,9 @@ impl World for Box3d {
                     self.world.set_body_mass_data(id, weight)
                 })
                 .expect(ALIVE);
+        }
+        if body.afloat {
+            self.float(id, body);
         }
         self.shapes.push(shape);
         self.surfaces.push((shape, body.grip, body.bounce));
@@ -520,6 +536,22 @@ impl World for Box3d {
             .and_then(|()| self.world.set_body_linear_velocity(id, vector(Vec3::ZERO)))
             .and_then(|()| self.world.set_body_angular_velocity(id, vector(Vec3::ZERO)))
             .and_then(|()| self.world.set_body_awake(id, true))
+            .expect(ALIVE);
+    }
+
+    fn spin(&mut self, body: usize, rate: Vec3) {
+        let id = self.bodies[body];
+        self.world.set_body_awake(id, true).expect(ALIVE);
+        self.world
+            .set_body_angular_velocity(id, vector(rate))
+            .expect(ALIVE);
+    }
+
+    fn shift(&mut self, body: usize, at: Vec3) {
+        let id = self.bodies[body];
+        let turn = self.world.body_rotation(id).expect(ALIVE);
+        self.world
+            .set_body_transform(id, vector(at), turn)
             .expect(ALIVE);
     }
 

@@ -5,7 +5,8 @@ use ely_core::{
     theme::{ActiveTheme, Radius, TextSize},
 };
 use gpui::{
-    ClickEvent, Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, rgb, svg,
+    ClickEvent, Context, FontWeight, IntoElement, MouseButton, div, linear_color_stop,
+    linear_gradient, prelude::*, px, rgb, svg,
 };
 
 use crate::{
@@ -44,9 +45,18 @@ impl Lab {
         if !self.show_stats {
             let bar = div()
                 .absolute()
-                .top(px(10.0))
-                .left(px(12.0))
-                .right(px(12.0))
+                .top_0()
+                .left_0()
+                .right_0()
+                .pt(px(10.0))
+                .pb(px(22.0))
+                .px(px(12.0))
+                // The scene may be bright behind it.
+                .bg(linear_gradient(
+                    180.0,
+                    linear_color_stop(dark(), 0.6),
+                    linear_color_stop(dark().opacity(0.0), 1.0),
+                ))
                 .flex()
                 .items_center()
                 .justify_between()

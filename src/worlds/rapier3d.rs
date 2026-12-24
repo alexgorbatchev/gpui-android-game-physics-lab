@@ -264,8 +264,10 @@ impl World for Rapier {
             RigidBodyBuilder::dynamic()
         };
         let collider = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => ColliderBuilder::ball(r),
-            Shape::Gear(..) => {
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) | Shape::Globe(_, r) => {
+                ColliderBuilder::ball(r)
+            }
+            Shape::Gear(..) | Shape::Rock(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = SharedShape::convex_hull(&points).expect("a prism has volume");
@@ -296,6 +298,13 @@ impl World for Rapier {
         let collider = match body.grip {
             0.0 => collider.friction_combine_rule(CoefficientCombineRule::Min),
             _ => collider,
+        };
+        let kind = if body.afloat {
+            kind.gravity_scale(0.0)
+                .enabled_translations(true, true, false)
+                .enabled_rotations(!body.level, !body.level, true)
+        } else {
+            kind
         };
         let (handle, collider) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
@@ -521,6 +530,14 @@ impl World for Rapier {
         body.set_position(Pose::from_parts(at, turn), true);
         body.set_linvel(Vec3::ZERO, true);
         body.set_angvel(Vec3::ZERO, true);
+    }
+
+    fn spin(&mut self, body: usize, rate: Vec3) {
+        self.world.bodies[self.bodies[body]].set_angvel(rate, true);
+    }
+
+    fn shift(&mut self, body: usize, at: Vec3) {
+        self.world.bodies[self.bodies[body]].set_translation(at, true);
     }
 
     fn remove(&mut self, body: usize) {

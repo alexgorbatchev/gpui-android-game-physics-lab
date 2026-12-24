@@ -139,7 +139,7 @@ impl Painter<'_> {
             let slot = palette::slot(self.sim, k, self.tweaks);
             let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
             match body.shape {
-                Shape::Ball(r) | Shape::Wheel(_, r) => {
+                Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
                     let center = self.flat(at.truncate());
                     if self.sim.works.is_some() {
                         // Dots between shapes would cost the GPU another pass over the screen.

@@ -216,10 +216,12 @@ impl World for Avian {
             RigidBody::Dynamic
         };
         let collider = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Wheel(_, r) | Shape::Cup(r, _) => {
-                Collider::sphere(r)
-            }
-            Shape::Gear(..) => {
+            Shape::Ball(r)
+            | Shape::Polygon(_, r)
+            | Shape::Wheel(_, r)
+            | Shape::Cup(r, _)
+            | Shape::Globe(_, r) => Collider::sphere(r),
+            Shape::Gear(..) | Shape::Rock(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = Collider::convex_hull(&points).expect("a prism has volume");
@@ -243,6 +245,15 @@ impl World for Avian {
             AngularDamping(body.drag),
             LIMITS,
         ));
+        if body.afloat {
+            let axes = LockedAxes::new().lock_translation_z();
+            let axes = if body.level {
+                axes.lock_rotation_x().lock_rotation_y()
+            } else {
+                axes
+            };
+            entity.insert((GravityScale(0.0), axes));
+        }
         if !self.tweaks.sleeping {
             entity.insert(SleepingDisabled);
         }
@@ -443,6 +454,26 @@ impl World for Avian {
             Transform::from_translation(at).with_rotation(turn),
             LinearVelocity(Vec3::ZERO),
             AngularVelocity(Vec3::ZERO),
+        ));
+        wake(world, entity);
+    }
+
+    fn spin(&mut self, body: usize, rate: Vec3) {
+        let entity = self.bodies[body];
+        let world = self.app.world_mut();
+        world.entity_mut(entity).insert(AngularVelocity(rate));
+        wake(world, entity);
+    }
+
+    fn shift(&mut self, body: usize, at: Vec3) {
+        let entity = self.bodies[body];
+        let world = self.app.world_mut();
+        let turn = world
+            .get::<Rotation>(entity)
+            .map_or(Quat::IDENTITY, |t| t.0);
+        world.entity_mut(entity).insert((
+            Position(at),
+            Transform::from_translation(at).with_rotation(turn),
         ));
         wake(world, entity);
     }

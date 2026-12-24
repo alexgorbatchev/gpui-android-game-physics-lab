@@ -82,6 +82,22 @@ impl Camera {
         Self { size, kind }
     }
 
+    /// The eye right in front of the plane z = 0, where it sees at least `half` to either side
+    /// of the middle.
+    pub fn front(size: Vec2, half: Vec2, zoom: f32) -> Self {
+        let aspect = size.x / size.y.max(1.0);
+        let reach = Vec2::new(aspect, 1.0) * (FIELD_OF_VIEW / 2.0).tan();
+        let back = (half / reach).max_element() / zoom;
+        Self {
+            size,
+            kind: Kind::Solid {
+                eye: Vec3::Z * back,
+                turn: Quat::IDENTITY,
+                reach,
+            },
+        }
+    }
+
     /// Where the 3D eye stands and faces.
     pub fn eye(&self) -> Option<(Vec3, Quat)> {
         match self.kind {

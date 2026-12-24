@@ -2,12 +2,14 @@
 
 ![2D pile with stats, the 2D machine lighting its bulb, a car being recorded and the 3D machine lighting its bulb on an Android emulator](docs/screens.png)
 
+![Space, with a launch, a comet and gold on its way to a planet, on an Android emulator](docs/space.png)
+
 ![Siege with powder kegs going off, the ninth golf hole and a tower losing a block on an Android emulator](docs/games.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Three 3D games**, each on Rapier, Box3D or Avian. In Siege, knock pawns off eight castles with a cannon. Golf has nine holes with ramps, water, sand and gates. In Tower, stack swinging blocks as high as you can.
+- **Four 3D games**, each on Rapier, Box3D or Avian. In Siege, knock pawns off eight castles with a cannon. Golf has nine holes with ramps, water, sand and gates. In Tower, stack swinging blocks as high as you can. In Space, fly a ship built of bricks past two planets, shoot rocks to pieces and deliver the gold inside.
 - **Twenty-one scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, another machine, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
 - **Runs contraptions by themselves**: a hammer starts dominoes, and one thing leads to another through slides, gears, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on. There is one machine in 2D, for Rapier and Box2D, which takes over half a minute, and one in 3D, for Rapier, Box3D and Avian, which takes under 20 seconds.
 - **Shows what only some engines can do**: a scene that the current engine cannot run is dimmed, and tapping it opens an engine that can. The table under [How it Really Works](#how-it-really-works) lists who can do what.
@@ -21,7 +23,7 @@
 # How It Works
 
 - Pick 2D, 3D or Games, an engine and a scene or game from the top of the screen.
-- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. The arrows at the bottom left change the level, and all of them are open from the start.
+- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. The arrows at the bottom left change the level, and all of them are open from the start.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
 - In the Car and Walker scenes, drag the stick at the bottom right. In Box3D, Record at the bottom left starts a recording.
@@ -57,8 +59,9 @@
 - Nothing in the machines follows a script. The engines move every part, and the app adds five kinds of object that only react: a launcher pushes out its piston when something rests on it, a target switches on when something touches it, the belt in 2D runs as fast as its gear turns, and the hatches and the bulb wait for the target they are wired to. In 3D, marbles are too light to set off a target or a launcher.
 - So a run can fail, as a real machine can. The one in 2D gets to the end from gravity 8, 30 steps a second and 2 substeps, with friction up to 0.8, but weaker gravity makes the launchers overshoot. The one in 3D needs gravity between 9 and 11, friction between 0.4 and 0.75 and, in Avian, no less than the default 4 substeps and 60 steps a second.
 - The games leave all motion to the engines. The app fires the ball, slows it on grass and sand, throws what is near a bursting keg, turns the gates around and takes the shot or the score. So a shot does not end quite the same in each engine, and a result counts for all three.
+- In Space, too, the engines carry out every move and collision. They have no planets that pull or ships that steer, so the app changes the speed of what flies: it adds the pull of both planets, the thrust of the ships and the magnet for gold, and keeps rocks from settling at a planet. It also decides what a shot breaks, and brings back on the other side what leaves the screen. A ship breaks when a knock changes its speed by more than 6.5 meters a second.
 - The best result of each game level stays on the phone until the app is uninstalled; the desktop app forgets it on closing. It counts only while gravity, sideways pull, bounce, friction and time scale are at their defaults.
-- The 3D scenes are laid out in meters but look like models, which at real speed seem to move slowly. So two of their seconds pass in one on the screen, as they would for a model a quarter of the size, and a step rate of 60 Hz takes 120 steps a second. The car and the walker are life-size and run at real speed. The time scale tweak applies on top.
+- The 3D scenes are laid out in meters but look like models, which at real speed seem to move slowly. So two of their seconds pass in one on the screen, as they would for a model a quarter of the size, and a step rate of 60 Hz takes 120 steps a second. The car, the walker and Space run at real speed. The time scale tweak applies on top.
 - Blasts in Box2D and Box3D use the engines' own explosions. For the other engines the app pushes each body itself.
 - A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 
@@ -106,7 +109,7 @@ gpui-android-game-physics-lab box3d wrecking
 | Engine | `rapier2d`, `box2d`, `rapier3d`, `box3d`, `avian3d` | `rapier2d` |
 | Scene, 2D | `pile`, `machine`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
 | Scene, 3D | `heap`, `contraption`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
-| Game | `siege`, `golf`, `tower` (Rapier, Box3D, Avian) | |
+| Game | `siege`, `golf`, `tower`, `space` (Rapier, Box3D, Avian) | |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
 

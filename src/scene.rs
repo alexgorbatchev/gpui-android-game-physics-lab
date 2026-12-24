@@ -42,6 +42,14 @@ pub const SAND: u8 = 27;
 pub const POND: u8 = 28;
 /// What goes off when it is knocked about.
 pub const KEG: u8 = 29;
+/// What floats about in space.
+pub const ORE: u8 = 30;
+pub const ROCK: u8 = 31;
+pub const RUBBLE: u8 = 32;
+/// Signal lamps, which shine.
+pub const LAMP: u8 = 33;
+pub const HULL: u8 = 34;
+pub const PINK: u8 = 35;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -60,6 +68,10 @@ pub enum Shape {
     Gear(u8, u8, f32),
     /// A cup open at the top, by half its width and height. Flat scenes only.
     Cup(f32, f32),
+    /// A clump of blocks, by which one it is and how far it reaches. 3D scenes only.
+    Rock(u8, f32),
+    /// A planet, by what it looks like and its radius. 3D scenes only.
+    Globe(u8, f32),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -149,8 +161,11 @@ impl Shape {
         }
     }
 
-    /// The pieces of a gear in a 3D scene.
+    /// The pieces of a gear or a rock in a 3D scene.
     pub fn prisms(self) -> Vec<Prism> {
+        if let Self::Rock(kind, reach) = self {
+            return clump(kind, reach);
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -186,7 +201,9 @@ impl Shape {
     /// The box around it before it turns.
     pub fn half_extents(self) -> Vec3 {
         match self {
-            Self::Ball(r) | Self::Polygon(_, r) => Vec3::splat(r),
+            Self::Ball(r) | Self::Polygon(_, r) | Self::Rock(_, r) | Self::Globe(_, r) => {
+                Vec3::splat(r)
+            }
             Self::Cuboid(half) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
@@ -207,6 +224,42 @@ impl Shape {
             })
             .collect()
     }
+}
+
+/// A core with a block on every side, each a little off the middle, so that no two kinds of
+/// rock look alike.
+fn clump(kind: u8, reach: f32) -> Vec<Prism> {
+    let mut dice = Dice(0x51_7C_C1 + u32::from(kind) * 7919);
+    let block = |at: Vec3, half: Vec3, turn: f32| {
+        let turn = Vec2::from_angle(turn);
+        let corner = |x: f32, y: f32| at.truncate() + turn.rotate(Vec2::new(x, y));
+        Prism {
+            corners: vec![
+                corner(-half.x, -half.y),
+                corner(half.x, -half.y),
+                corner(half.x, half.y),
+                corner(-half.x, half.y),
+            ],
+            back: at.z - half.z,
+            front: at.z + half.z,
+        }
+    };
+    let core = Vec3::splat(reach * 0.56);
+    let mut blocks = vec![block(Vec3::ZERO, core, dice.spread(0.4))];
+    for side in [
+        Vec3::X,
+        Vec3::NEG_X,
+        Vec3::Y,
+        Vec3::NEG_Y,
+        Vec3::Z,
+        Vec3::NEG_Z,
+    ] {
+        let mut off = || dice.spread(0.2);
+        let at = side * 0.5 + (Vec3::ONE - side.abs()) * Vec3::new(off(), off(), off());
+        let half = Vec3::splat(0.33) + Vec3::new(off(), off(), off()) * 0.35;
+        blocks.push(block(at * reach, half * reach, dice.spread(0.5)));
+    }
+    blocks
 }
 
 /// What a body in a flat scene collides with: only what is in the same layer.
@@ -235,6 +288,10 @@ pub struct Body {
     /// The share of its speed that the air takes, per second. What hangs never comes to rest
     /// without it, because joints have no friction.
     pub drag: f32,
+    /// Weightless, and kept at the depth where it began. For 3D scenes only.
+    pub afloat: bool,
+    /// Turns about z only, if it floats.
+    pub level: bool,
     /// The rest are for flat scenes only.
     pub layer: Layer,
     /// How much it bounces, if not as the tweaks say.
@@ -254,6 +311,8 @@ impl Body {
             ballast: 0.0,
             velocity: Vec3::ZERO,
             drag: 0.0,
+            afloat: false,
+            level: false,
             layer: Layer::Front,
             bounce: None,
         }
@@ -472,10 +531,11 @@ pub enum Scene {
     Siege,
     Golf,
     Tower,
+    Space,
 }
 
 impl Scene {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -500,6 +560,7 @@ impl Scene {
         Self::Siege,
         Self::Golf,
         Self::Tower,
+        Self::Space,
     ];
 
     /// The engines that run it. The others lack what it shows.
@@ -522,7 +583,8 @@ impl Scene {
             | Self::Bridge
             | Self::Siege
             | Self::Golf
-            | Self::Tower => &[Rapier3d, Box3d, Avian3d],
+            | Self::Tower
+            | Self::Space => &[Rapier3d, Box3d, Avian3d],
             Self::Car => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
@@ -556,12 +618,13 @@ impl Scene {
             Self::Siege => "Siege",
             Self::Golf => "Golf",
             Self::Tower => "Tower",
+            Self::Space => "Space",
         }
     }
 
     /// Whether it is played rather than watched.
     pub fn game(self) -> bool {
-        matches!(self, Self::Siege | Self::Golf | Self::Tower)
+        matches!(self, Self::Siege | Self::Golf | Self::Tower | Self::Space)
     }
 
     /// Whether it needs the top of the screen, where the stats are: a machine that runs by
@@ -574,13 +637,18 @@ impl Scene {
     ///
     /// What is far away and big falls slowly for its size. Most 3D scenes read as models on a
     /// table, so they run as models a quarter of their size would. The car and the walker are
-    /// as big as they look.
+    /// as big as they look, and in space nothing falls.
     pub fn pace(self) -> f32 {
         match self {
-            Self::Car | Self::Walker => 1.0,
+            Self::Car | Self::Walker | Self::Space => 1.0,
             _ if self.space() == Space::Solid => 2.0,
             _ => 1.0,
         }
+    }
+
+    /// Whether it is laid out for the shape of the screen.
+    pub fn fitted(self) -> bool {
+        self.space() == Space::Flat || self == Self::Space
     }
 
     /// The least height of a flat arena that holds it, in meters.
@@ -663,7 +731,7 @@ impl Scene {
             Self::Flags => flags(&mut recipe, count, &mut dice),
             Self::Pulleys => pulleys(&mut recipe, count, &mut dice),
             // `games::build` lays these out.
-            Self::Siege | Self::Golf | Self::Tower => {}
+            Self::Siege | Self::Golf | Self::Tower | Self::Space => {}
         }
         recipe
     }

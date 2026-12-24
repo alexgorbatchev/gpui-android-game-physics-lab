@@ -84,7 +84,9 @@ impl World for Rapier {
             ColliderBuilder::convex_hull(corners).expect("the corners are those of a convex shape")
         };
         let colliders = match body.shape {
-            Shape::Ball(r) | Shape::Wheel(_, r) => vec![(ColliderBuilder::ball(r), body.layer)],
+            Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
+                vec![(ColliderBuilder::ball(r), body.layer)]
+            }
             Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
             Shape::Capsule(half, r) => vec![(ColliderBuilder::capsule_y(half, r), body.layer)],
             Shape::Polygon(sides, r) => vec![(hull(&Shape::corners(sides, r)), body.layer)],
