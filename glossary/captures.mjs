@@ -197,7 +197,7 @@ export default {
       padding: 0,
     },
 
-    N01: { source: ui("fn nerd_stats(", "fn figures("), scene: scene("stats"), target: box(12, 121, 276, 224), spotlight: true },
+    N01: { source: ui("fn nerd_stats(", "fn figures("), scene: scene("stats"), target: box(12, 121, 276, 252), spotlight: true },
     N02: {
       source: [...ui("fn graph("), ...code("stats", "const REFRESH", "pub const GRAPH")],
       scene: scene("stats"),
@@ -210,8 +210,8 @@ export default {
       target: box(20, 129, 260, 34),
       spotlight: true,
     },
-    N04: { source: ui("fn figures("), scene: scene("stats-solid"), target: box(20, 344, 260, 35), spotlight: true },
-    N05: { source: ui("fn figures("), scene: scene("stats-short"), target: box(12, 121, 276, 140), spotlight: true },
+    N04: { source: ui("fn figures("), scene: scene("stats-solid"), target: box(20, 372, 260, 35), spotlight: true },
+    N05: { source: ui("fn figures("), scene: scene("stats-short"), target: box(12, 121, 276, 168), spotlight: true },
 
     T01: { source: ui("fn tweak_sheet("), scene: scene("stats-short"), target: box(0, 456, 412, 375), padding: 0 },
     T02: { source: ui("fn slider_row("), scene: scene("stats-short"), target: box(12, 536, 388, 40), spotlight: true },

@@ -274,6 +274,8 @@ impl Lab {
         let solid = self.space() == Space::Solid;
         let mut rows = vec![
             ("fps", format!("{:.1}", pace.fps)),
+            ("cpu", percent(process.cpu)),
+            ("gpu", process.gpu.map_or("n/a".into(), percent)),
             (
                 "frame ms",
                 format!(
@@ -281,14 +283,7 @@ impl Lab {
                     pace.median, pace.p95, pace.p99
                 ),
             ),
-            (
-                "load",
-                format!(
-                    "{:.0}% busy  {:.1} ms a frame",
-                    process.load * 100.0,
-                    process.work
-                ),
-            ),
+            ("work ms", format!("{:.1} a frame", process.work)),
             (
                 "physics",
                 format!(
@@ -347,15 +342,12 @@ impl Lab {
                 None => format!("{} MB", process.memory >> 20),
             },
         ));
-        rows.push((
-            "cpu",
-            format!("{:.2} cores  {} threads", process.cores, process.threads),
-        ));
+        rows.push(("threads", process.threads.to_string()));
         rows.push(("engine", self.sim.engine.package().into()));
         if solid {
             if let Some(gpu) = self.gpu() {
                 let info = gpu.adapter.get_info();
-                rows.push(("gpu", format!("{}  {:?}", info.name, info.backend)));
+                rows.push(("chip", format!("{}  {:?}", info.name, info.backend)));
             }
             if let Some(size) = self.rendered {
                 rows.push((
@@ -928,4 +920,9 @@ fn graph(bars: Vec<Bar>) -> impl IntoElement {
     .w_full()
     .h(px(34.0))
     .mb(px(6.0))
+}
+
+/// A share as 0 to 100%. Clocks that disagree a little cannot push it past that.
+fn percent(share: f32) -> String {
+    format!("{:.0}%", share.clamp(0.0, 1.0) * 100.0)
 }

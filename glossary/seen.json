@@ -100,7 +100,7 @@
   },
   "N01": {
     "src/ui.rs#fn nerd_stats(": "122a320af1eb",
-    "src/ui.rs#fn figures(": "59f92cfc92d1"
+    "src/ui.rs#fn figures(": "5873525f2865"
   },
   "N02": {
     "src/ui.rs#fn graph(": "e6ae4b3ee88d",
@@ -112,10 +112,10 @@
     "src/ui.rs#Bounds::new(middle": "64338f2b68f2"
   },
   "N04": {
-    "src/ui.rs#fn figures(": "59f92cfc92d1"
+    "src/ui.rs#fn figures(": "5873525f2865"
   },
   "N05": {
-    "src/ui.rs#fn figures(": "59f92cfc92d1"
+    "src/ui.rs#fn figures(": "5873525f2865"
   },
   "S01": {
     "src/painter.rs#pub fn scene(": "7253e4055887",
@@ -124,7 +124,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "cd5e13f950b3",
+    "src/stage.rs#pub fn new(gpu": "17cbfe678f4b",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#const FOCUS": "2d4ef65ef093",
     "src/scene.rs#fn floor(": "a1a82f7eae5b"

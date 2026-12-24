@@ -1,4 +1,4 @@
-// Modified for gpui-android-game-physics-lab: request the adapter's full limits and texture formats, and let error callbacks be reinstalled.
+// Modified for gpui-android-game-physics-lab: request the adapter's full limits, texture formats and timestamps, and let error callbacks be reinstalled.
 // Modified for gpui-pre (snapshot of zed@08cbb88): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
@@ -455,8 +455,9 @@ impl WgpuContext {
             .contains(wgpu::Features::DUAL_SOURCE_BLENDING);
 
         // Another renderer on this device may use any texture format the GPU has.
-        let mut required_features =
-            adapter.features() & wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let mut required_features = adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | crate::gpu_timer::TIMER_FEATURES);
         if dual_source_blending {
             required_features |= wgpu::Features::DUAL_SOURCE_BLENDING;
         } else {

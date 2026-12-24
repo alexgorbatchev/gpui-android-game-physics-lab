@@ -1,4 +1,4 @@
-// Modified for gpui-android-game-physics-lab: draw the underlay before the scene.
+// Modified for gpui-android-game-physics-lab: draw the underlay before the scene, and time the GPU.
 // Modified for gpui-pre (snapshot of zed@08cbb88): adapt device queues and sRGB detection to wgpu 30.0.1.
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
@@ -228,6 +228,7 @@ struct WgpuRendererCore {
     target_format: wgpu::TextureFormat,
     max_texture_size: u32,
     underlay: Option<crate::underlay::UnderlayPipeline>,
+    timer: Option<crate::GpuTimer>,
 }
 
 /// GPU resources of a windowed renderer. A surface is only ever configured against the
@@ -1333,6 +1334,7 @@ impl WgpuRendererCore {
             ],
         });
         let max_texture_size = device.limits().max_texture_dimension_2d;
+        let timer = crate::GpuTimer::new(&device, &queue);
 
         Self {
             resources: WgpuResources {
@@ -1365,6 +1367,7 @@ impl WgpuRendererCore {
             target_format,
             max_texture_size,
             underlay: None,
+            timer,
         }
     }
 
@@ -1502,6 +1505,9 @@ impl WgpuRendererCore {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("main_encoder"),
                 });
+        if let Some(timer) = &mut self.timer {
+            timer.begin(&mut encoder);
+        }
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1621,6 +1627,9 @@ impl WgpuRendererCore {
             }
         }
 
+        if let Some(timer) = &mut self.timer {
+            timer.end(&mut encoder);
+        }
         let submission = self
             .resources()
             .queue

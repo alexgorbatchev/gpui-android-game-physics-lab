@@ -442,13 +442,13 @@ export const entries = [
     code: "N01",
     name: "Stats panel",
     description:
-      "The see-through panel over the top left of the scene, with a graph and rows of figures. The figures refresh once a second.",
+      "The see-through panel over the top left of the scene, with a graph and rows of figures. The cpu and gpu rows say how much of the phone's whole processor and graphics chip the app uses, where 100% is flat out. The figures refresh once a second.",
     adjustments: [
       ["Place", "Over the top left; it could sit at the bottom or be dragged."],
       ["Rows", "Every figure at once; only the first few could show until it is tapped."],
       ["Backing", "Dark and see-through; a solid one would read better over busy scenes."],
     ],
-    keywords: "nerd stats fps overlay hud performance figures debug",
+    keywords: "nerd stats fps cpu gpu processor load percent overlay hud performance figures debug",
   },
   {
     code: "N02",
@@ -473,15 +473,15 @@ export const entries = [
     code: "N04",
     name: "Render rows",
     description:
-      "Three more rows at the end of the stats panel in 3D: the GPU, the size 3D renders at with its antialiasing, and how each frame reaches the screen.",
+      "Three more rows at the end of the stats panel in 3D: the graphics chip, the size 3D renders at with its antialiasing, and how each frame reaches the screen.",
     adjustments: [["Place", "At the end of the panel; they could follow the draw times they explain."]],
-    keywords: "gpu target resolution msaa route readback shared texture 3d",
+    keywords: "gpu chip target resolution msaa route readback shared texture 3d",
   },
   {
     code: "N05",
     name: "Short stats",
-    description: "The stats panel while the tweak panel is open. It keeps the graph and the first six rows, so the scene stays visible.",
-    adjustments: [["Rows", "The graph and the first six rows; the graph alone would free more of the scene."]],
+    description: "The stats panel while the tweak panel is open. It keeps the graph and the first eight rows, so the scene stays visible.",
+    adjustments: [["Rows", "The graph and the first eight rows; the graph alone would free more of the scene."]],
     keywords: "compact collapsed small nerd stats",
   },
   {

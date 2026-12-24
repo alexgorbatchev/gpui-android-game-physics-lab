@@ -9,7 +9,14 @@ use bevy::{
         RenderTarget,
     },
     color::{Color, ColorToComponents, LinearRgba},
-    ecs::{component::Component, entity::Entity, query::With},
+    ecs::{
+        component::Component,
+        entity::Entity,
+        query::With,
+        resource::Resource,
+        schedule::IntoScheduleConfigs,
+        system::{Res, ResMut},
+    },
     light::{
         CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap, GlobalAmbientLight,
     },
@@ -21,14 +28,17 @@ use bevy::{
     render::{
         RenderApp, RenderPlugin,
         render_resource::{PipelineCache, TextureView},
-        renderer::{RenderAdapter, RenderAdapterInfo, RenderDevice, RenderInstance, RenderQueue},
+        renderer::{
+            PendingCommandBuffers, RenderAdapter, RenderAdapterInfo, RenderDevice, RenderGraph,
+            RenderGraphSystems, RenderInstance, RenderQueue,
+        },
         settings::RenderCreation,
         texture::{ManualTextureView, ManualTextureViews},
         view::{Msaa, Tonemapping},
     },
     window::{ExitCondition, WindowPlugin},
 };
-use gpui_wgpu::wgpu;
+use gpui_wgpu::{GpuTimer, wgpu};
 
 use crate::{
     camera::{self, FIELD_OF_VIEW},
@@ -45,6 +55,31 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 #[derive(Component)]
 struct Eye;
+
+#[derive(Resource)]
+struct Timer(GpuTimer);
+
+/// Goes ahead of all commands of a frame, in the same submission.
+fn start_timer(
+    mut timer: ResMut<Timer>,
+    device: Res<RenderDevice>,
+    mut pending: ResMut<PendingCommandBuffers>,
+) {
+    let mut encoder = device.create_command_encoder(&Default::default());
+    timer.0.begin(&mut encoder);
+    pending.push([encoder.finish()]);
+}
+
+/// Goes after them.
+fn stop_timer(
+    mut timer: ResMut<Timer>,
+    device: Res<RenderDevice>,
+    mut pending: ResMut<PendingCommandBuffers>,
+) {
+    let mut encoder = device.create_command_encoder(&Default::default());
+    timer.0.end(&mut encoder);
+    pending.push([encoder.finish()]);
+}
 
 pub struct Stage {
     app: App,
@@ -98,6 +133,19 @@ impl Stage {
             ..Default::default()
         });
         app.insert_resource(DirectionalLightShadowMap { size: 2048 });
+        if let Some(timer) = GpuTimer::new(&gpu.device, &gpu.queue)
+            && let Some(render) = app.get_sub_app_mut(RenderApp)
+        {
+            render.insert_resource(Timer(timer)).add_systems(
+                RenderGraph,
+                (
+                    start_timer.in_set(RenderGraphSystems::Begin),
+                    stop_timer
+                        .after(RenderGraphSystems::Render)
+                        .before(RenderGraphSystems::Submit),
+                ),
+            );
+        }
         app.finish();
         app.cleanup();
         gpu.restore_watch();

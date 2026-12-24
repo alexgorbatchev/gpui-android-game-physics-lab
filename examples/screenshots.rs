@@ -143,8 +143,8 @@ fn measured(driver: Hand, frames: u32) -> anyhow::Result<()> {
         lab.stats.process = Process {
             memory: 208 << 20,
             threads: 26,
-            cores: 0.44,
-            load: 0.31,
+            cpu: 0.09,
+            gpu: Some(0.31),
             work: 5.2,
         };
     })

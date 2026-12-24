@@ -17,11 +17,11 @@ pub struct Process {
     /// Resident memory in bytes.
     pub memory: u64,
     pub threads: u32,
-    /// Processor cores kept busy, averaged since the sample before.
-    pub cores: f32,
-    /// How busy the thread that draws is, where 1 leaves it no time to spare.
-    pub load: f32,
-    /// Milliseconds that thread works on each frame.
+    /// How much of the whole processor it uses, where 1 is every core all of the time.
+    pub cpu: f32,
+    /// How much of the time it keeps the GPU at work. `None` when the GPU cannot tell.
+    pub gpu: Option<f32>,
+    /// Milliseconds the thread that draws works on each frame.
     pub work: f32,
 }
 
@@ -85,6 +85,8 @@ pub struct Stats {
     sampled: Instant,
     /// Processor seconds of the process and of this thread at the last refresh.
     busy: [f64; 2],
+    /// GPU seconds at the last refresh.
+    drawn: Option<f64>,
     /// Frames since then.
     frames: u32,
 }
@@ -103,6 +105,7 @@ impl Stats {
             process: Process::default(),
             sampled: now,
             busy: processor_seconds(),
+            drawn: gpu_seconds(),
             frames: 0,
         }
     }
@@ -135,16 +138,20 @@ impl Stats {
         }
         self.sampled = now;
         let busy = processor_seconds();
+        let drawn = gpu_seconds();
         let (memory, threads) = memory_and_threads();
         self.process = Process {
             memory,
             threads,
-            cores: ((busy[0] - self.busy[0]) / elapsed) as f32,
-            load: ((busy[1] - self.busy[1]) / elapsed) as f32,
+            cpu: ((busy[0] - self.busy[0]) / elapsed / cores()) as f32,
+            gpu: drawn
+                .zip(self.drawn)
+                .map(|(now, then)| ((now - then) / elapsed) as f32),
             work: ((busy[1] - self.busy[1]) * 1000.0 / f64::from(self.frames)) as f32,
         };
         self.frames = 0;
         self.busy = busy;
+        self.drawn = drawn;
         self.pace = self.measure();
         self.costs = self.smooth;
         self.fresh.sort_by(f32::total_cmp);
@@ -180,6 +187,23 @@ impl Stats {
     /// The latest bars, oldest first.
     pub fn graph(&self) -> Vec<Bar> {
         self.bars.iter().copied().collect()
+    }
+}
+
+/// How many cores the processor has, those asleep included.
+fn cores() -> f64 {
+    // SAFETY: `sysconf` only looks a number up.
+    let cores = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_CONF) };
+    cores.max(1) as f64
+}
+
+/// GPU time this process has used. Unknown on a desktop, where GPUI draws with Metal or
+/// on a device the lab does not see.
+fn gpu_seconds() -> Option<f64> {
+    if cfg!(target_os = "android") {
+        gpui_wgpu::gpu_seconds()
+    } else {
+        None
     }
 }
 

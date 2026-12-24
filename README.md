@@ -7,7 +7,7 @@
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
 - **Eleven scenes**: pile, pyramid, Galton board, chains, ragdolls and soft-body jelly in 2D; pile, wrecking ball, dominoes, rope bridge and cloth in 3D.
 - **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
-- **Shows nerd stats**: frame-time graph and percentiles, physics and render time, how busy the main thread is, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
+- **Shows nerd stats**: frame-time graph and percentiles, how much of the phone's processor and GPU the app uses from 0 to 100%, physics and render time, contacts, joints, islands, dropped steps, memory and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
 - **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one. Most updates download only what changed.
 - **Draws the engine's view**: contact points, velocities, bounding boxes, and colors by speed or sleep.
