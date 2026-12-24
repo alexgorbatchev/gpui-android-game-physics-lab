@@ -99,7 +99,7 @@ impl Updates {
                 progress: Some((*done, update.size)),
                 ..card(
                     &format!("Downloading {}", update.version),
-                    "The app closes to finish. Open it again afterwards.",
+                    "You can use other apps meanwhile. Return here to finish.",
                     None,
                     Some("Cancel"),
                 )

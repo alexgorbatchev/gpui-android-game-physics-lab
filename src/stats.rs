@@ -7,7 +7,7 @@ use crate::sim::Tick;
 /// Bars the graph shows.
 pub const GRAPH: usize = 60;
 /// How long the figures stand still, and how much time one bar covers.
-const REFRESH: f64 = 0.5;
+const REFRESH: f64 = 1.0;
 /// Frames the percentiles cover.
 const WINDOW: usize = 300;
 
