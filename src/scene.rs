@@ -12,6 +12,7 @@ use crate::{
     works::Works,
 };
 
+mod contraption;
 mod machine;
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
@@ -29,6 +30,12 @@ pub const STONE: u8 = 19;
 pub const WOOD: u8 = 20;
 pub const BRASS: u8 = 21;
 pub const STEEL: u8 = 22;
+/// Targets.
+pub const RED: u8 = 23;
+/// What is lit.
+pub const GLOW: u8 = 24;
+/// Seen through, in 3D only.
+pub const GLASS: u8 = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -43,7 +50,7 @@ pub enum Shape {
     /// Half the width, then the radius. Its axle lies along x. 3D scenes only.
     Wheel(f32, f32),
     /// A gear by its number of teeth, which decides its size. In front of it, on the same
-    /// axle, are bars, by how many there are and how far they reach. Flat scenes only.
+    /// axle, are bars, by how many there are and how far they reach. Its axle lies along z.
     Gear(u8, u8, f32),
     /// A cup open at the top, by half its width and height. Flat scenes only.
     Cup(f32, f32),
@@ -61,6 +68,24 @@ pub enum Piece {
 const MODULE: f32 = 0.14;
 /// Half as thick as the walls of a cup, and as the bars on a gear.
 const THIN: f32 = 0.045;
+/// Half as thick as a gear in a 3D scene, and how far its bars stand out in front of it.
+pub const GEAR_HALF: f32 = 0.12;
+pub const PADDLE: f32 = 0.9;
+
+/// A piece of a gear in a 3D scene: corners, counterclockwise, drawn out along z.
+pub struct Prism {
+    pub corners: Vec<Vec2>,
+    pub back: f32,
+    pub front: f32,
+}
+
+impl Prism {
+    /// All of its corners.
+    pub fn points(&self) -> impl Iterator<Item = Vec3> {
+        let side = |z: f32| self.corners.iter().map(move |at| at.extend(z));
+        side(self.back).chain(side(self.front))
+    }
+}
 
 fn slab(low: Vec2, high: Vec2) -> Piece {
     Piece::Hull(vec![
@@ -116,6 +141,40 @@ impl Shape {
             .to_vec(),
             _ => Vec::new(),
         }
+    }
+
+    /// The pieces of a gear in a 3D scene.
+    pub fn prisms(self) -> Vec<Prism> {
+        // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
+        // of the teeth.
+        let plate = match self {
+            Self::Gear(_, bars, reach) if bars > 4 => Some(Prism {
+                corners: Self::corners(32, reach),
+                back: GEAR_HALF + 0.02,
+                front: GEAR_HALF + 0.06,
+            }),
+            _ => None,
+        };
+        let pieces = self.pieces().into_iter();
+        pieces
+            .map(|(piece, layer)| {
+                let corners = match piece {
+                    Piece::Disk(r) => Self::corners(24, r),
+                    Piece::Hull(corners) => corners,
+                };
+                let (back, front) = match layer {
+                    Layer::Back => (-GEAR_HALF, GEAR_HALF),
+                    // Clear of the gears next to this one.
+                    _ => (GEAR_HALF + 0.02, GEAR_HALF + PADDLE),
+                };
+                Prism {
+                    corners,
+                    back,
+                    front,
+                }
+            })
+            .chain(plate)
+            .collect()
     }
 
     /// The box around it before it turns.
@@ -231,11 +290,13 @@ pub struct Joint {
     pub b: usize,
     /// In world space, where the bodies start.
     pub anchor: Vec3,
-    /// Least and greatest angle between the two, in flat scenes.
+    /// Least and greatest angle between the two, for a hinge.
     pub limits: Option<(f32, f32)>,
-    /// In flat scenes, `b` slides along this instead of turning, within the limits.
+    /// `b` slides along this instead of turning, within the limits.
     pub slide: Option<Vec3>,
-    /// The most torque or force of a motor that holds it still, in flat scenes.
+    /// What a hinge turns about in a 3D scene. Without it, the two turn any way.
+    pub axis: Option<Vec3>,
+    /// The most torque or force of a motor that holds it still.
     pub hold: f32,
 }
 
@@ -269,14 +330,32 @@ pub struct Sheet {
     pub color: u8,
 }
 
-/// A box that rides on a body for show. Nothing collides with it.
+/// A box or a ball that rides on a body for show. Nothing collides with it.
 #[derive(Clone, Copy, Debug)]
 pub struct Trim {
     pub body: usize,
     /// From the body's middle.
     pub at: Vec3,
+    pub turn: Quat,
     pub half: Vec3,
+    pub round: bool,
     pub color: u8,
+    /// The gadget that makes it glow once it is on.
+    pub gadget: Option<usize>,
+}
+
+impl Trim {
+    fn new(body: usize, at: Vec3, half: Vec3, color: u8) -> Self {
+        Self {
+            body,
+            at,
+            turn: Quat::IDENTITY,
+            half,
+            round: false,
+            color,
+            gadget: None,
+        }
+    }
 }
 
 /// Turns one link of an arm about an axis.
@@ -373,6 +452,7 @@ pub enum Scene {
     Tank,
     Breeze,
     Heap,
+    Contraption,
     Car,
     Walker,
     Arm,
@@ -386,7 +466,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -397,6 +477,7 @@ impl Scene {
         Self::Tank,
         Self::Breeze,
         Self::Heap,
+        Self::Contraption,
         Self::Car,
         Self::Walker,
         Self::Arm,
@@ -421,9 +502,12 @@ impl Scene {
             | Self::Ragdolls => &[Rapier2d, Box2d],
             Self::Jelly => &[Rapier2d],
             Self::Tank | Self::Breeze => &[Box2d],
-            Self::Heap | Self::Walker | Self::Wrecking | Self::Dominoes | Self::Bridge => {
-                &[Rapier3d, Box3d, Avian3d]
-            }
+            Self::Heap
+            | Self::Contraption
+            | Self::Walker
+            | Self::Wrecking
+            | Self::Dominoes
+            | Self::Bridge => &[Rapier3d, Box3d, Avian3d],
             Self::Car => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
@@ -438,7 +522,7 @@ impl Scene {
     pub fn name(self) -> &'static str {
         match self {
             Self::Pile | Self::Heap => "Pile",
-            Self::Machine => "Machine",
+            Self::Machine | Self::Contraption => "Machine",
             Self::Pyramid => "Pyramid",
             Self::Galton => "Galton",
             Self::Chains => "Chains",
@@ -455,6 +539,11 @@ impl Scene {
             Self::Dominoes => "Dominoes",
             Self::Bridge => "Bridge",
         }
+    }
+
+    /// Whether it is a machine that runs by itself and fills the screen.
+    pub fn runs(self) -> bool {
+        matches!(self, Self::Machine | Self::Contraption)
     }
 
     /// The least height of a flat arena that holds it, in meters.
@@ -523,6 +612,7 @@ impl Scene {
                     recipe.bodies.push(solid_body(&mut dice, k));
                 }
             }
+            Self::Contraption => contraption::build(&mut recipe, count),
             Self::Wrecking => wrecking(&mut recipe, count),
             Self::Dominoes => dominoes(&mut recipe, count),
             Self::Bridge => bridge(&mut recipe, count, &mut dice),
@@ -670,6 +760,7 @@ fn tie(recipe: &mut Recipe, rope: usize, strength: f32, joints: &[(usize, usize,
             anchor,
             limits: None,
             slide: None,
+            axis: None,
             hold: 0.0,
         });
     }
@@ -768,6 +859,7 @@ fn ragdoll(recipe: &mut Recipe, at: Vec2, lean: f32, k: usize) {
             anchor: place(x, y),
             limits: Some((-reach, reach)),
             slide: None,
+            axis: None,
             hold: 0.0,
         });
     }
@@ -818,6 +910,7 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
         anchor: pivot,
         limits: None,
         slide: None,
+        axis: None,
         hold: 0.0,
     });
 }
@@ -882,6 +975,7 @@ fn bridge(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
                 anchor: Vec3::new(x, y, z),
                 limits: None,
                 slide: None,
+                axis: None,
                 hold: 0.0,
             });
         }
@@ -969,6 +1063,7 @@ fn flag(recipe: &mut Recipe, pole: usize, from: Vec3, count: usize, plate: Body,
                 anchor: hinge + Vec3::Y * half.y * *edge,
                 limits: None,
                 slide: None,
+                axis: None,
                 hold: 0.0,
             });
         }
@@ -1050,12 +1145,12 @@ fn car(recipe: &mut Recipe, count: usize) {
             .color(1)
             .density(9.0)
     });
-    recipe.trims.push(Trim {
-        body: chassis,
-        at: Vec3::new(0.0, 0.53, -0.3),
-        half: Vec3::new(0.6, 0.25, 0.75),
-        color: PALE,
-    });
+    recipe.trims.push(Trim::new(
+        chassis,
+        Vec3::new(0.0, 0.53, -0.3),
+        Vec3::new(0.6, 0.25, 0.75),
+        PALE,
+    ));
     let wheels = [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(x, z)| {
         let wheel = recipe.bodies.len();
         let at = start + Vec3::new(x * 0.95, 0.45, z * 1.0);
@@ -1065,12 +1160,12 @@ fn car(recipe: &mut Recipe, count: usize) {
             ..Body::new(Shape::Wheel(0.15, 0.45), at).density(8.0)
         });
         // A spoke, to see it turn.
-        recipe.trims.push(Trim {
-            body: wheel,
-            at: Vec3::ZERO,
-            half: Vec3::new(0.17, 0.3, 0.07),
-            color: PALE,
-        });
+        recipe.trims.push(Trim::new(
+            wheel,
+            Vec3::ZERO,
+            Vec3::new(0.17, 0.3, 0.07),
+            PALE,
+        ));
         wheel
     });
     recipe.rig = Some(Rig::Car { chassis, wheels });
@@ -1123,12 +1218,12 @@ fn walker(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
         .push(Body::new(Shape::Capsule(0.45, 0.35), Vec3::new(0.0, 0.9, 3.6)).color(2));
     // Eyes, to see which way it faces.
     for x in [-0.13, 0.13] {
-        recipe.trims.push(Trim {
+        recipe.trims.push(Trim::new(
             body,
-            at: Vec3::new(x, 0.5, 0.3),
-            half: Vec3::new(0.06, 0.09, 0.05),
-            color: RUBBER,
-        });
+            Vec3::new(x, 0.5, 0.3),
+            Vec3::new(0.06, 0.09, 0.05),
+            RUBBER,
+        ));
     }
     recipe.rig = Some(Rig::Walker(body));
 }
@@ -1162,12 +1257,12 @@ fn arm(recipe: &mut Recipe, count: usize) {
         at += turn * Vec3::Y * half.y * 2.0;
     }
     if let Some(&body) = links.last() {
-        recipe.trims.push(Trim {
+        recipe.trims.push(Trim::new(
             body,
-            at: Vec3::Y * 0.4,
-            half: Vec3::new(0.3, 0.08, 0.2),
-            color: PALE,
-        });
+            Vec3::Y * 0.4,
+            Vec3::new(0.3, 0.08, 0.2),
+            PALE,
+        ));
     }
     recipe.rig = Some(Rig::Arm { links, hinges });
     // Towers around it, to knock down.

@@ -62,6 +62,8 @@ pub struct Rapier {
     world: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
     joints: Vec<ImpulseJointHandle>,
+    /// Each collider, how many times the usual friction it has, and its own bounce.
+    surfaces: Vec<(ColliderHandle, f32, Option<f32>)>,
     /// The impulse each joint met at the start of the last step.
     jerks: Vec<f32>,
     machine: Option<Machine>,
@@ -74,6 +76,7 @@ impl Rapier {
             world: PhysicsWorld::new(),
             bodies: Vec::new(),
             joints: Vec::new(),
+            surfaces: Vec::new(),
             jerks: Vec::new(),
             machine: None,
             tweaks: tweaks.clone(),
@@ -261,8 +264,14 @@ impl World for Rapier {
             RigidBodyBuilder::dynamic()
         };
         let collider = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
-                ColliderBuilder::ball(r)
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => ColliderBuilder::ball(r),
+            Shape::Gear(..) => {
+                let pieces = body.shape.prisms().into_iter().map(|prism| {
+                    let points: Vec<Vec3> = prism.points().collect();
+                    let hull = SharedShape::convex_hull(&points).expect("a prism has volume");
+                    (Pose::IDENTITY, hull)
+                });
+                ColliderBuilder::compound(pieces.collect())
             }
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
@@ -278,30 +287,90 @@ impl World for Rapier {
             }
             _ => collider.density(body.density),
         };
-        let (handle, _) = self.world.insert(
+        // The bouncier of two decides, rather than their average.
+        let collider = match body.bounce {
+            Some(_) => collider.restitution_combine_rule(CoefficientCombineRule::Max),
+            None => collider,
+        };
+        let (handle, collider) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
                 .linvel(body.velocity)
                 .linear_damping(body.drag)
                 .angular_damping(body.drag)
                 .can_sleep(self.tweaks.sleeping),
             collider
-                .friction(self.tweaks.friction)
-                .restitution(self.tweaks.bounce),
+                .friction(self.tweaks.friction * body.grip)
+                .restitution(body.bounce.unwrap_or(self.tweaks.bounce)),
         );
+        self.surfaces.push((collider, body.grip, body.bounce));
         self.bodies.push(handle);
     }
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
-        let local = |k: usize| bodies[k].turn.inverse() * (joint.anchor - bodies[k].at);
-        let socket = SphericalJointBuilder::new()
-            .local_anchor1(local(joint.a))
-            .local_anchor2(local(joint.b))
+        // A slide moves along x of its own frame, and a hinge turns about it.
+        let (free, motor, axis) = match (joint.slide, joint.axis) {
+            (Some(way), _) => (JointAxesMask::LOCKED_PRISMATIC_AXES, JointAxis::LinX, way),
+            (None, Some(axis)) => (JointAxesMask::LOCKED_REVOLUTE_AXES, JointAxis::AngX, axis),
+            (None, None) => (
+                JointAxesMask::LOCKED_SPHERICAL_AXES,
+                JointAxis::AngX,
+                Vec3::X,
+            ),
+        };
+        let frame = Quat::from_rotation_arc(Vec3::X, axis);
+        let local = |k: usize| {
+            let back = bodies[k].turn.inverse();
+            Pose::from_parts(back * (joint.anchor - bodies[k].at), back * frame)
+        };
+        let mut link = GenericJointBuilder::new(free)
+            .local_frame1(local(joint.a))
+            .local_frame2(local(joint.b))
             .contacts_enabled(false);
+        if let Some((low, high)) = joint.limits {
+            link = link.limits(motor, [low, high]);
+        }
+        if joint.hold > 0.0 {
+            link = link
+                .motor_velocity(motor, 0.0, 1e3)
+                .motor_max_force(motor, joint.hold);
+        }
         self.joints.push(self.world.insert_impulse_joint(
             self.bodies[joint.a],
             self.bodies[joint.b],
-            socket,
+            link,
         ));
+    }
+
+    fn free(&mut self, joint: usize) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint.data.limit_axes.remove(JointAxesMask::ANG_X);
+        }
+    }
+
+    fn drive(&mut self, joint: usize, speed: f32, push: f32) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint
+                .data
+                .set_motor_velocity(JointAxis::LinX, speed, 1e3)
+                .set_motor_max_force(JointAxis::LinX, push);
+        }
+    }
+
+    fn touched(&self, body: usize, least: f32) -> bool {
+        let own = self.bodies[body];
+        self.body(body).colliders().iter().any(|&collider| {
+            let mut pairs = self.world.contact_pairs_with(collider);
+            pairs.any(|pair| {
+                pair.has_any_active_contact()
+                    && [pair.collider1, pair.collider2].iter().any(|&other| {
+                        let other = self.world.colliders[other].parent();
+                        other.is_some_and(|id| {
+                            let other = &self.world.bodies[id];
+                            id != own && other.is_dynamic() && other.mass() > least
+                        })
+                    })
+            })
+        })
     }
 
     fn pull(&self, joint: usize) -> f32 {
@@ -597,6 +666,12 @@ impl World for Rapier {
         for (_, collider) in self.world.all_colliders_mut() {
             collider.set_friction(tweaks.friction);
             collider.set_restitution(tweaks.bounce);
+        }
+        for (collider, grip, bounce) in &self.surfaces {
+            if let Some(collider) = self.world.colliders.get_mut(*collider) {
+                collider.set_friction(tweaks.friction * grip);
+                collider.set_restitution(bounce.unwrap_or(tweaks.bounce));
+            }
         }
         for (_, body) in self.world.rigid_bodies_mut() {
             *body.activation_mut() = if tweaks.sleeping {

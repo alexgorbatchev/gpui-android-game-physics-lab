@@ -165,6 +165,18 @@ export default {
       seconds: 37,
       poster: 0.19,
     },
+    S24: {
+      source: [
+        "src/scene/contraption.rs",
+        "src/works.rs",
+        ...code("stage", "fn furnish(", "fn gear("),
+        ...code("lab", "fn stow("),
+      ],
+      scene: scene("contraption"),
+      ...phone,
+      seconds: 40,
+      poster: 0.53,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

@@ -73,6 +73,7 @@ impl Maker<'_> {
             anchor: at.extend(0.0),
             limits: None,
             slide: None,
+            axis: None,
             hold: 0.0,
         });
         self.recipe.joints.len() - 1
@@ -152,7 +153,7 @@ impl Maker<'_> {
             Does::Launcher {
                 piston,
                 slide,
-                way,
+                way: way.extend(0.0),
                 stroke,
                 speed,
                 push,

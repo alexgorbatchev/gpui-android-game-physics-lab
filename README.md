@@ -1,12 +1,12 @@
 `gpui-android-game-physics-lab` is a kitchen-sink demo of physics and 3D inside a [GPUI](https://www.gpui.rs) app on Android. It runs the same scenes on Rapier, Box2D, Box3D and Avian, renders 3D with Bevy, and shows what each one costs, for anyone deciding which of them to build a GPUI game or toy on. It is a proof of concept.
 
-![2D pile with stats, the machine lighting its bulb, a car being recorded and the robot arm on an Android emulator](docs/screens.png)
+![2D pile with stats, the 2D machine lighting its bulb, a car being recorded and the 3D machine lighting its bulb on an Android emulator](docs/screens.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Twenty scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
-- **Runs a contraption by itself**: a hammer starts dominoes, and one thing leads to another through gears, a belt, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on half a minute later. The same machine runs in Rapier and Box2D.
+- **Twenty-one scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, another machine, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
+- **Runs contraptions by themselves**: a hammer starts dominoes, and one thing leads to another through slides, gears, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on over half a minute later. There is one machine in 2D, for Rapier and Box2D, and one in 3D, for Rapier, Box3D and Avian.
 - **Shows what only some engines can do**: a scene that the current engine cannot run is dimmed, and tapping it opens an engine that can. The table under [How it Really Works](#how-it-really-works) lists who can do what.
 - **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Drive the car and the walker with a stick, and lead the robot arm by its hand. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
 - **Shows nerd stats**: frame-time graph and percentiles, how much of the phone's processor and GPU the app uses from 0 to 100%, physics and render time, contacts, joints, islands, dropped steps, memory and render size.
@@ -19,7 +19,7 @@
 
 - Pick 2D or 3D, an engine and a scene from the top of the screen.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
-- In the Machine scene, Reset runs it again. Touch it, blast it or pour bodies into it and it may well get stuck. It hides the stats until you leave, because they cover its top.
+- In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
 - In the Car and Walker scenes, drag the stick at the bottom right. In Box3D, Record at the bottom left starts a recording.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
@@ -50,7 +50,8 @@
   "No" means the engine has no such feature of its own. An app can still push bodies around itself to imitate water or wind. Avian needs the same for a car.
 - Box2D can also record, but its Rust bindings offer no safe way to, so the app records in Box3D only.
 - A recording runs beside the scene, which waits and goes on from where it was when the replay ends. Switching the scene or engine discards it.
-- Nothing in the machine follows a script. The engines move every part, and the app adds five kinds of object that only react: a launcher pushes out its piston when something rests on it, a target switches on when something touches it, the belt runs as fast as its gear turns, and the hatch and the bulb wait for the target they are wired to. So a run can fail, as a real machine can: it gets to the end from gravity 8, 30 steps a second and 2 substeps, with friction up to 0.8, but weaker gravity makes the launchers overshoot.
+- Nothing in the machines follows a script. The engines move every part, and the app adds five kinds of object that only react: a launcher pushes out its piston when something rests on it, a target switches on when something touches it, the belt in 2D runs as fast as its gear turns, and the hatches and the bulb wait for the target they are wired to. In 3D, marbles are too light to set off a target or a launcher.
+- So a run can fail, as a real machine can. The one in 2D gets to the end from gravity 8, 30 steps a second and 2 substeps, with friction up to 0.8, but weaker gravity makes the launchers overshoot. The one in 3D needs gravity between 9 and 11, friction between 0.4 and 0.75 and, in Avian, no less than the default 4 substeps and 60 steps a second.
 - Blasts in Box2D and Box3D use the engines' own explosions. For the other engines the app pushes each body itself.
 - A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 
@@ -97,7 +98,7 @@ gpui-android-game-physics-lab box3d wrecking
 | :--- | :--- | :--- |
 | Engine | `rapier2d`, `box2d`, `rapier3d`, `box3d`, `avian3d` | `rapier2d` |
 | Scene, 2D | `pile`, `machine`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
-| Scene, 3D | `heap`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
+| Scene, 3D | `heap`, `contraption`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
 

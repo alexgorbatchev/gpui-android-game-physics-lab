@@ -208,7 +208,7 @@ impl World for Rapier {
         }
     }
 
-    fn touched(&self, body: usize) -> bool {
+    fn touched(&self, body: usize, least: f32) -> bool {
         let own = self.bodies[body];
         self.body(body).colliders().iter().any(|&collider| {
             let mut pairs = self.world.contact_pairs_with(collider);
@@ -216,8 +216,9 @@ impl World for Rapier {
                 pair.has_any_active_contact()
                     && [pair.collider1, pair.collider2].iter().any(|&other| {
                         let other = self.world.colliders[other].parent();
-                        other.is_some_and(|other| {
-                            other != own && self.world.bodies[other].is_dynamic()
+                        other.is_some_and(|id| {
+                            let other = &self.world.bodies[id];
+                            id != own && other.is_dynamic() && other.mass() > least
                         })
                     })
             })

@@ -18,8 +18,9 @@ const HEAT: [u32; 8] = [
     0x2b_4a_9b, 0x2f_74_c0, 0x2f_a4_b8, 0x43_c0_8a, 0x9f_cf_4f, 0xf2_c1_3d, 0xf5_88_3a, 0xef_48_44,
 ];
 /// In the order of `scene::RUBBER` and those after it.
-const PARTS: [u32; 6] = [
-    0x23_29_33, 0xe3_e8_ef, 0x62_72_8f, 0xa9_7c_50, 0xc9_9a_3f, 0x8a_97_a8,
+const PARTS: [u32; 9] = [
+    0x23_29_33, 0xe3_e8_ef, 0x62_72_8f, 0xa9_7c_50, 0xc9_9a_3f, 0x8a_97_a8, 0xe5_48_3a, 0xff_e2_7a,
+    0xcf_e6_f5,
 ];
 /// The speed that reads as hottest, in m/s.
 const FASTEST: f32 = 12.0;

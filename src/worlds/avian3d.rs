@@ -135,6 +135,8 @@ pub struct Avian {
     app: App,
     bodies: Vec<Entity>,
     joints: Vec<Entity>,
+    /// How many times the usual friction each body has.
+    grips: Vec<f32>,
     gait: Option<Gait>,
     ropes: usize,
     tweaks: Tweaks,
@@ -159,6 +161,7 @@ impl Avian {
             app,
             bodies: Vec::new(),
             joints: Vec::new(),
+            grips: Vec::new(),
             gait: None,
             ropes: 0,
             tweaks: tweaks.clone(),
@@ -213,11 +216,17 @@ impl World for Avian {
             RigidBody::Dynamic
         };
         let collider = match body.shape {
-            Shape::Ball(r)
-            | Shape::Polygon(_, r)
-            | Shape::Wheel(_, r)
-            | Shape::Gear(_, _, r)
-            | Shape::Cup(r, _) => Collider::sphere(r),
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Wheel(_, r) | Shape::Cup(r, _) => {
+                Collider::sphere(r)
+            }
+            Shape::Gear(..) => {
+                let pieces = body.shape.prisms().into_iter().map(|prism| {
+                    let points: Vec<Vec3> = prism.points().collect();
+                    let hull = Collider::convex_hull(&points).expect("a prism has volume");
+                    (Vec3::ZERO, Quat::IDENTITY, hull)
+                });
+                Collider::compound(pieces.collect())
+            }
             Shape::Cuboid(half) => Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
         };
@@ -237,11 +246,60 @@ impl World for Avian {
         if !self.tweaks.sleeping {
             entity.insert(SleepingDisabled);
         }
+        if body.grip != 1.0 {
+            entity.insert(Friction::new(self.tweaks.friction * body.grip));
+        }
+        if let Some(bounce) = body.bounce {
+            // The bouncier of two decides, rather than their average.
+            entity.insert(Restitution::new(bounce).with_combine_rule(CoefficientCombine::Max));
+        }
         self.bodies.push(entity.id());
+        self.grips.push(body.grip);
     }
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
         let local = |k: usize| bodies[k].turn.inverse() * (joint.anchor - bodies[k].at);
+        let back = |k: usize| bodies[k].turn.inverse();
+        let (a, b) = (self.bodies[joint.a], self.bodies[joint.b]);
+        // Stiff enough to reach its speed at once, short of overshooting in one substep.
+        let motor = MotorModel::AccelerationBased {
+            stiffness: 0.0,
+            damping: 100.0,
+        };
+        if let Some(way) = joint.slide {
+            let mut slide = PrismaticJoint::new(a, b)
+                .with_slider_axis(way)
+                .with_local_anchor1(local(joint.a))
+                .with_local_anchor2(local(joint.b))
+                .with_local_basis1(back(joint.a))
+                .with_local_basis2(back(joint.b));
+            if let Some((low, high)) = joint.limits {
+                slide = slide.with_limits(low, high);
+            }
+            if joint.hold > 0.0 {
+                slide = slide.with_motor(LinearMotor::new(motor).with_max_force(joint.hold));
+            }
+            let slide = (slide, JointCollisionDisabled, JointForces::new());
+            self.joints.push(self.app.world_mut().spawn(slide).id());
+            return;
+        }
+        if let Some(axis) = joint.axis {
+            let mut hinge = RevoluteJoint::new(a, b)
+                .with_hinge_axis(axis)
+                .with_local_anchor1(local(joint.a))
+                .with_local_anchor2(local(joint.b))
+                .with_local_basis1(back(joint.a))
+                .with_local_basis2(back(joint.b));
+            if let Some((low, high)) = joint.limits {
+                hinge = hinge.with_angle_limits(low, high);
+            }
+            if joint.hold > 0.0 {
+                hinge = hinge.with_motor(AngularMotor::new(motor).with_max_torque(joint.hold));
+            }
+            let hinge = (hinge, JointCollisionDisabled, JointForces::new());
+            self.joints.push(self.app.world_mut().spawn(hinge).id());
+            return;
+        }
         let socket = self.app.world_mut().spawn((
             SphericalJoint::new(self.bodies[joint.a], self.bodies[joint.b])
                 .with_local_anchor1(local(joint.a))
@@ -268,6 +326,45 @@ impl World for Avian {
         for body in ends.into_iter().flatten() {
             wake(world, body);
         }
+    }
+
+    fn free(&mut self, joint: usize) {
+        let world = self.app.world_mut();
+        if let Some(mut hinge) = world.get_mut::<RevoluteJoint>(self.joints[joint]) {
+            hinge.angle_limit = None;
+            let ends = [hinge.body1, hinge.body2];
+            for body in ends {
+                wake(world, body);
+            }
+        }
+    }
+
+    fn drive(&mut self, joint: usize, speed: f32, push: f32) {
+        let world = self.app.world_mut();
+        if let Some(mut slide) = world.get_mut::<PrismaticJoint>(self.joints[joint]) {
+            slide.motor.target_velocity = speed;
+            slide.motor.max_force = push;
+            let ends = [slide.body1, slide.body2];
+            for body in ends {
+                wake(world, body);
+            }
+        }
+    }
+
+    fn touched(&self, body: usize, least: f32) -> bool {
+        let own = self.bodies[body];
+        let world = self.app.world();
+        let mut pairs = world.resource::<ContactGraph>().contact_pairs_with(own);
+        pairs.any(|pair| {
+            pair.is_touching()
+                && [pair.collider1, pair.collider2].iter().any(|&other| {
+                    other != own
+                        && world.get::<RigidBody>(other) == Some(&RigidBody::Dynamic)
+                        && world
+                            .get::<ComputedMass>(other)
+                            .is_some_and(|mass| mass.value() > least)
+                })
+        })
     }
 
     fn rig(&mut self, rig: &Rig, _: &[Body]) {
@@ -405,7 +502,12 @@ impl World for Avian {
         world.insert_resource(Gravity(Vec3::new(tweaks.wind, -tweaks.gravity, 0.0)));
         world.insert_resource(DefaultFriction(Friction::new(tweaks.friction)));
         world.insert_resource(DefaultRestitution(Restitution::new(tweaks.bounce)));
-        for &body in &self.bodies {
+        for (&body, &grip) in self.bodies.iter().zip(&self.grips) {
+            if grip != 1.0 {
+                world
+                    .entity_mut(body)
+                    .insert(Friction::new(tweaks.friction * grip));
+            }
             if tweaks.sleeping {
                 world.entity_mut(body).remove::<SleepingDisabled>();
             } else {

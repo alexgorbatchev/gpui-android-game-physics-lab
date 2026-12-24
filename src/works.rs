@@ -2,7 +2,7 @@
 //! or what it is wired to, and acts through a motor of the engine. Nothing knows what comes
 //! next.
 
-use bevy::math::Vec2;
+use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::worlds::World;
 
@@ -16,7 +16,7 @@ pub enum Does {
         piston: usize,
         slide: usize,
         /// The way it shoots.
-        way: Vec2,
+        way: Vec3,
         /// How far it moves, in meters.
         stroke: f32,
         /// How fast it gets, in m/s.
@@ -55,7 +55,7 @@ pub struct Gadget {
     pub on: bool,
     phase: Phase,
     /// Where a piston started.
-    home: Option<Vec2>,
+    home: Option<Vec3>,
     /// The last angle of the gear that drives it.
     angle: Option<f32>,
     /// How fast a belt runs, in m/s, and how far it ran.
@@ -77,9 +77,9 @@ impl Gadget {
         }
     }
 
-    fn step(&mut self, power: bool, world: &mut dyn World, dt: f32) {
+    fn step(&mut self, power: bool, least: f32, world: &mut dyn World, dt: f32) {
         match self.does {
-            Does::Button { plate } => self.on |= world.touched(plate),
+            Does::Button { plate } => self.on |= world.touched(plate, least),
             Does::Bulb => self.on = power,
             Does::Hatch { hinge } => {
                 if power && !self.on {
@@ -113,10 +113,10 @@ impl Gadget {
                 speed,
                 push,
             } => {
-                let at = world.pose(piston).0.truncate();
+                let at = world.pose(piston).0;
                 let out = (at - *self.home.get_or_insert(at)).dot(way);
                 self.phase = match self.phase {
-                    Phase::Ready(_) if !world.touched(piston) => Phase::Ready(0.0),
+                    Phase::Ready(_) if !world.touched(piston, least) => Phase::Ready(0.0),
                     Phase::Ready(since) if since < SETTLE => Phase::Ready(since + dt),
                     Phase::Ready(_) => {
                         self.on = true;
@@ -180,18 +180,29 @@ pub struct Wire {
 
 #[derive(Clone, Debug, Default)]
 pub struct Works {
+    /// What weighs less, in kilograms, sets off no plate and no launcher.
+    pub least: f32,
     pub gadgets: Vec<Gadget>,
     pub props: Vec<Prop>,
     pub wires: Vec<Wire>,
 }
 
 impl Works {
+    /// Turns the ways of the launchers along with the scene around them.
+    pub fn turn(&mut self, by: Quat) {
+        for gadget in &mut self.gadgets {
+            if let Does::Launcher { way, .. } = &mut gadget.does {
+                *way = by * *way;
+            }
+        }
+    }
+
     /// Lets every gadget see to itself after a step of the engine.
     pub fn step(&mut self, world: &mut dyn World, dt: f32) {
         for k in 0..self.gadgets.len() {
             let power = self.gadgets[k].power;
             let power = power.is_some_and(|from| self.gadgets[from].on);
-            self.gadgets[k].step(power, world, dt);
+            self.gadgets[k].step(power, self.least, world, dt);
         }
     }
 }

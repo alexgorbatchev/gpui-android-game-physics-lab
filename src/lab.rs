@@ -73,7 +73,7 @@ pub struct Lab {
     pub tool: Tool,
     pub paused: bool,
     pub show_stats: bool,
-    /// The stats were put away to make room for the machine, and come back after it.
+    /// The stats were put away to make room for a machine, and come back after it.
     stowed: bool,
     pub show_tweaks: bool,
     pub stats: Stats,
@@ -122,8 +122,8 @@ impl Lab {
             view,
             tool: Tool::Grab,
             paused: false,
-            show_stats: scene != Scene::Machine,
-            stowed: scene == Scene::Machine,
+            show_stats: !scene.runs(),
+            stowed: scene.runs(),
             show_tweaks: false,
             stats: Stats::new(now),
             counts: Counts::default(),
@@ -205,12 +205,12 @@ impl Lab {
         self.unveil();
     }
 
-    /// Hides the stats while the machine is on screen, because they cover its first parts.
+    /// Hides the stats while a machine is on screen, because they cover its first parts.
     fn stow(&mut self, next: Scene) {
-        if (self.sim.scene == Scene::Machine) == (next == Scene::Machine) {
+        if self.sim.scene.runs() == next.runs() {
             return;
         }
-        if next == Scene::Machine {
+        if next.runs() {
             self.stowed = self.show_stats;
             self.show_stats = false;
         } else {

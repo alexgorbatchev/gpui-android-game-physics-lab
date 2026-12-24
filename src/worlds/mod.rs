@@ -60,15 +60,15 @@ pub trait World {
     fn pull(&self, joint: usize) -> f32;
     /// Removes a joint. Once only.
     fn cut(&mut self, joint: usize);
-    /// Takes the limits off a hinge, in a flat scene.
+    /// Takes the limits off a hinge.
     fn free(&mut self, _joint: usize) {}
     /// Makes the surface of a body move at `speed` to the right on its top side, as a belt
     /// does, in a flat scene.
     fn run(&mut self, _body: usize, _speed: f32) {}
-    /// Sets the speed and the force of the motor on a sliding joint, in a flat scene.
+    /// Sets the speed and the force of the motor on a sliding joint.
     fn drive(&mut self, _joint: usize, _speed: f32, _push: f32) {}
-    /// Whether anything that can move touches a body, in a flat scene.
-    fn touched(&self, _body: usize) -> bool {
+    /// Whether anything that can move and weighs more than `least` kilograms touches a body.
+    fn touched(&self, _body: usize, _least: f32) -> bool {
         false
     }
     /// Adds a soft body, in an engine that has them.

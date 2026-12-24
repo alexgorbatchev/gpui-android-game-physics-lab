@@ -1,8 +1,8 @@
 use bevy::math::{Mat3, Quat, Vec3};
 use boxddd::{
     BodyId, BodyType, BoxHull, Capsule, CollisionPlane, ExplosionDef, Filter, Foundation, Hull,
-    JointId, QueryFilter, ShapeId, Sphere, SphericalJointDef, Transform, WheelJointDef,
-    WorldTransform, clip_vector, solve_planes,
+    JointId, PrismaticJointDef, QueryFilter, RevoluteJointDef, ShapeId, Sphere, SphericalJointDef,
+    Transform, WheelJointDef, WorldTransform, clip_vector, solve_planes,
 };
 
 use super::{
@@ -46,8 +46,8 @@ pub struct Box3d {
     world: boxddd::World,
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
-    /// How many times the usual friction each shape has.
-    grips: Vec<f32>,
+    /// Each shape, how many times the usual friction it has, and its own bounce.
+    surfaces: Vec<(ShapeId, f32, Option<f32>)>,
     joints: Vec<JointId>,
     machine: Option<Machine>,
     /// Seconds since the scene began.
@@ -82,7 +82,7 @@ impl Box3d {
             world,
             bodies: Vec::new(),
             shapes: Vec::new(),
-            grips: Vec::new(),
+            surfaces: Vec::new(),
             joints: Vec::new(),
             machine: None,
             time: 0.0,
@@ -228,14 +228,14 @@ impl World for Box3d {
             .shape_def_builder()
             .density(body.density)
             .friction(self.tweaks.friction * body.grip)
-            .restitution(self.tweaks.bounce)
+            .restitution(body.bounce.unwrap_or(self.tweaks.bounce))
             .filter(Filter {
                 category_bits: if body.fixed { 1 | GROUND } else { 1 },
                 ..Default::default()
             })
             .build();
         let shape = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 let ball = Sphere::new(boxddd::Vec3::new(0.0, 0.0, 0.0), r);
                 self.world.create_sphere_shape(id, &surface, &ball)
             }
@@ -250,6 +250,20 @@ impl World for Box3d {
                     r,
                 );
                 self.world.create_capsule_shape(id, &surface, &capsule)
+            }
+            Shape::Gear(..) => {
+                let mut shapes = body.shape.prisms().into_iter().map(|prism| {
+                    let points: Vec<_> = prism.points().map(vector).collect();
+                    let hull = Hull::from_points(points, 64).expect("a prism has volume");
+                    self.world.create_created_hull_shape(id, &surface, &hull)
+                });
+                let first = shapes.next().expect("a gear has a disk");
+                let rest: Vec<ShapeId> = shapes
+                    .collect::<boxddd::Result<_>>()
+                    .expect("the shape is valid");
+                self.surfaces
+                    .extend(rest.iter().map(|&k| (k, body.grip, body.bounce)));
+                first
             }
             Shape::Wheel(half, r) => {
                 let rim: Vec<boxddd::Vec3> = (0..48)
@@ -274,16 +288,48 @@ impl World for Box3d {
                 .expect(ALIVE);
         }
         self.shapes.push(shape);
-        self.grips.push(body.grip);
+        self.surfaces.push((shape, body.grip, body.bounce));
         self.bodies.push(id);
     }
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
+        // A slide moves along x of its own frame, and a hinge turns about z.
+        let turn = match (joint.slide, joint.axis) {
+            (Some(way), _) => Quat::from_rotation_arc(Vec3::X, way),
+            (None, Some(axis)) => Quat::from_rotation_arc(Vec3::Z, axis),
+            (None, None) => Quat::IDENTITY,
+        };
         let frame = |k: usize| {
             let back = bodies[k].turn.inverse();
-            Transform::new(vector(back * (joint.anchor - bodies[k].at)), rotation(back))
+            Transform::new(
+                vector(back * (joint.anchor - bodies[k].at)),
+                rotation(back * turn),
+            )
         };
-        let socket = SphericalJointDef::new(self.bodies[joint.a], self.bodies[joint.b])
+        let (a, b) = (self.bodies[joint.a], self.bodies[joint.b]);
+        let limited = joint.limits.is_some();
+        let (low, high) = joint.limits.unwrap_or_default();
+        if joint.slide.is_some() {
+            let slide = PrismaticJointDef::new(a, b)
+                .local_frame_a(frame(joint.a))
+                .local_frame_b(frame(joint.b))
+                .limit(limited, low, high)
+                .motor(joint.hold > 0.0, 0.0, joint.hold);
+            let slide = self.world.create_joint(slide).expect("the joint is valid");
+            self.joints.push(slide);
+            return;
+        }
+        if joint.axis.is_some() {
+            let hinge = RevoluteJointDef::new(a, b)
+                .local_frame_a(frame(joint.a))
+                .local_frame_b(frame(joint.b))
+                .limit(limited, low, high)
+                .motor(joint.hold > 0.0, 0.0, joint.hold);
+            let hinge = self.world.create_joint(hinge).expect("the joint is valid");
+            self.joints.push(hinge);
+            return;
+        }
+        let socket = SphericalJointDef::new(a, b)
             .local_frame_a(frame(joint.a))
             .local_frame_b(frame(joint.b));
         let socket = self.world.create_joint(socket).expect("the joint is valid");
@@ -300,6 +346,45 @@ impl World for Box3d {
         if let Err(error) = self.world.destroy_joint(self.joints[joint], true) {
             log::error!("Box3D kept a joint: {error}");
         }
+    }
+
+    fn free(&mut self, joint: usize) {
+        let joint = self.joints[joint];
+        self.world
+            .enable_revolute_joint_limit(joint, false)
+            .and_then(|()| self.world.wake_joint_bodies(joint))
+            .expect("Box3D owns the hinge");
+    }
+
+    fn drive(&mut self, joint: usize, speed: f32, push: f32) {
+        let joint = self.joints[joint];
+        self.world
+            .set_prismatic_joint_motor_speed(joint, speed)
+            .and_then(|()| self.world.set_prismatic_joint_max_motor_force(joint, push))
+            .and_then(|()| self.world.wake_joint_bodies(joint))
+            .expect("Box3D owns the slide");
+    }
+
+    fn touched(&self, body: usize, least: f32) -> bool {
+        let own = self.bodies[body];
+        let contacts = self.world.body_contacts(own).unwrap_or_default();
+        contacts.iter().any(|contact| {
+            let touches = contact
+                .manifolds
+                .iter()
+                .any(|manifold| !manifold.points().is_empty());
+            touches
+                && [contact.shape_id_a, contact.shape_id_b]
+                    .iter()
+                    .any(|&shape| {
+                        let other = self.world.shape_body(shape).ok();
+                        let other = other.filter(|other| *other != own);
+                        other.is_some_and(|other| {
+                            self.world.body_type(other).ok() == Some(BodyType::Dynamic)
+                                && self.world.body_mass(other).is_ok_and(|mass| mass > least)
+                        })
+                    })
+        })
     }
 
     fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
@@ -505,10 +590,13 @@ impl World for Box3d {
             .set_gravity(vector(gravity))
             .and_then(|()| self.world.enable_sleeping(tweaks.sleeping))
             .expect("the world is idle");
-        for (&id, grip) in self.shapes.iter().zip(&self.grips) {
+        for &(id, grip, bounce) in &self.surfaces {
             self.world
                 .set_shape_friction(id, tweaks.friction * grip)
-                .and_then(|()| self.world.set_shape_restitution(id, tweaks.bounce))
+                .and_then(|()| {
+                    self.world
+                        .set_shape_restitution(id, bounce.unwrap_or(tweaks.bounce))
+                })
                 .expect("Box3D owns the shape");
         }
         for &id in &self.bodies {

@@ -8,7 +8,7 @@ use bevy::{
         Camera3d, ClearColorConfig, ManualTextureViewHandle, PerspectiveProjection, Projection,
         RenderTarget,
     },
-    color::{Color, ColorToComponents, LinearRgba},
+    color::{Alpha, Color, ColorToComponents, LinearRgba},
     ecs::{
         component::Component,
         entity::Entity,
@@ -19,7 +19,7 @@ use bevy::{
     },
     light::{
         CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap,
-        GlobalAmbientLight, NotShadowCaster,
+        GlobalAmbientLight, NotShadowCaster, PointLight,
     },
     material::AlphaMode,
     math::{Quat, UVec2, Vec3},
@@ -46,7 +46,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{PALE, Shape},
+    scene::{GLASS, GLOW, PALE, Prism, Shape},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -92,6 +92,8 @@ pub struct Stage {
     wheel: Handle<Mesh>,
     /// By half length and radius. Bodies that share a mesh and a color share a draw call.
     capsules: Vec<((f32, f32), Handle<Mesh>)>,
+    /// By what decides a gear's shape.
+    gears: Vec<((u8, u8, f32), Handle<Mesh>)>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -99,8 +101,10 @@ pub struct Stage {
     fabric: Handle<StandardMaterial>,
     /// One for each piece of cloth.
     cloths: Vec<(Entity, Handle<Mesh>)>,
-    /// Boxes for ropes and for the parts that ride on bodies.
-    boxes: Vec<Entity>,
+    /// Ropes and the parts that ride on bodies, with the material each wears.
+    boxes: Vec<(Entity, usize)>,
+    /// Dark unless something round glows.
+    lamp: Entity,
     /// Hidden in scenes without any.
     water: Entity,
 }
@@ -171,8 +175,17 @@ impl Stage {
         let mut paints = world.resource_mut::<Assets<StandardMaterial>>();
         let materials = (0..palette::COUNT)
             .map(|slot| {
+                let color = rgb(palette::color(slot));
+                let shine = if slot == GLOW as usize { 1.6 } else { 0.0 };
+                let glass = slot == GLASS as usize;
                 paints.add(StandardMaterial {
-                    base_color: rgb(palette::color(slot)),
+                    base_color: if glass { color.with_alpha(0.07) } else { color },
+                    alpha_mode: if glass {
+                        AlphaMode::Blend
+                    } else {
+                        AlphaMode::Opaque
+                    },
+                    emissive: color.to_linear() * shine,
                     perceptual_roughness: 0.55,
                     ..Default::default()
                 })
@@ -197,6 +210,18 @@ impl Stage {
                 Transform::IDENTITY,
                 Visibility::Hidden,
                 NotShadowCaster,
+            ))
+            .id();
+        let lamp = world
+            .spawn((
+                PointLight {
+                    color: rgb(palette::color(GLOW as usize)),
+                    intensity: 0.0,
+                    range: 14.0,
+                    shadow_maps_enabled: false,
+                    ..Default::default()
+                },
+                Transform::IDENTITY,
             ))
             .id();
         world.spawn((
@@ -238,11 +263,13 @@ impl Stage {
             sphere,
             wheel,
             capsules: Vec::new(),
+            gears: Vec::new(),
             materials,
             props: Vec::new(),
             fabric,
             cloths: Vec::new(),
             boxes: Vec::new(),
+            lamp,
             water,
         }
     }
@@ -265,7 +292,7 @@ impl Stage {
         for (prop, _) in self.props.drain(..) {
             self.app.world_mut().despawn(prop);
         }
-        for part in self.boxes.drain(..) {
+        for (part, _) in self.boxes.drain(..) {
             self.app.world_mut().despawn(part);
         }
         self.strip(0);
@@ -280,12 +307,18 @@ impl Stage {
 
     /// Shows ropes, water and the parts that ride on bodies.
     fn furnish(&mut self, sim: &Sim) {
+        let lit = |gadget: usize| sim.works.as_ref().is_some_and(|all| all.gadgets[gadget].on);
         let parts = sim.trims.iter().map(|trim| {
             let (at, turn) = sim.pose(trim.body);
             let place = Transform::from_translation(at + turn * trim.at)
-                .with_rotation(turn)
+                .with_rotation(turn * trim.turn)
                 .with_scale(trim.half);
-            (place, trim.color as usize)
+            let color = if trim.gadget.is_some_and(lit) {
+                GLOW
+            } else {
+                trim.color
+            };
+            (place, color as usize, trim.round)
         });
         let ropes = sim.ropes().into_iter().map(|[a, b]| {
             let place = Transform::from_translation((a + b) / 2.0)
@@ -294,20 +327,46 @@ impl Stage {
                     (b - a).normalize_or(Vec3::Y),
                 ))
                 .with_scale(Vec3::new(0.035, a.distance(b) / 2.0, 0.035));
-            (place, PALE as usize)
+            (place, PALE as usize, false)
         });
         let world = self.app.world_mut();
-        for (k, (place, color)) in parts.chain(ropes).enumerate() {
-            if let Some(&part) = self.boxes.get(k) {
-                world.entity_mut(part).insert(place);
+        let mut lamp = None;
+        for (k, (place, color, round)) in parts.chain(ropes).enumerate() {
+            if color == GLOW as usize && round {
+                lamp = Some(place.translation);
+            }
+            if let Some((part, worn)) = self.boxes.get_mut(k) {
+                if let Some(mut now) = world.get_mut::<Transform>(*part)
+                    && *now != place
+                {
+                    *now = place;
+                }
+                if *worn != color {
+                    *worn = color;
+                    world
+                        .entity_mut(*part)
+                        .insert(MeshMaterial3d(self.materials[color].clone()));
+                }
                 continue;
             }
+            let mesh = if round { &self.sphere } else { &self.cube };
             let part = world.spawn((
-                Mesh3d(self.cube.clone()),
+                Mesh3d(mesh.clone()),
                 MeshMaterial3d(self.materials[color].clone()),
                 place,
             ));
-            self.boxes.push(part.id());
+            self.boxes.push((part.id(), color));
+        }
+        let shine = if lamp.is_some() { 1_500_000.0 } else { 0.0 };
+        if let Some(mut light) = world.get_mut::<PointLight>(self.lamp)
+            && light.intensity != shine
+        {
+            light.intensity = shine;
+        }
+        if let Some(at) = lamp {
+            world
+                .entity_mut(self.lamp)
+                .insert(Transform::from_translation(at));
         }
         let (seen, place) = match sim.water() {
             Some(water) => {
@@ -363,7 +422,10 @@ impl Stage {
         let world = self.app.world_mut();
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, turn) = sim.pose(body);
-            if let Some(mut transform) = world.get_mut::<Transform>(*prop) {
+            // What did not move is left alone, so Bevy does not go over it again.
+            if let Some(mut transform) = world.get_mut::<Transform>(*prop)
+                && (transform.translation != at || transform.rotation != turn)
+            {
                 transform.translation = at;
                 transform.rotation = turn;
             }
@@ -438,9 +500,10 @@ impl Stage {
 
     fn dress(&mut self, sim: &Sim, body: usize) {
         let (mesh, scale) = match sim.bodies[body].shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
+            shape @ Shape::Gear(..) => (self.gear(shape), Vec3::ONE),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
@@ -455,6 +518,12 @@ impl Stage {
                 Transform::from_scale(scale),
             ))
             .id();
+        if sim.bodies[body].color == GLASS {
+            self.app
+                .world_mut()
+                .entity_mut(prop)
+                .insert(NotShadowCaster);
+        }
         self.props.push((prop, slot));
     }
 }
@@ -473,6 +542,54 @@ impl Stage {
         self.capsules.push(((half, radius), mesh.clone()));
         mesh
     }
+}
+
+impl Stage {
+    fn gear(&mut self, shape: Shape) -> Handle<Mesh> {
+        let Shape::Gear(teeth, bars, reach) = shape else {
+            return self.cube.clone();
+        };
+        let key = (teeth, bars, reach);
+        if let Some((_, mesh)) = self.gears.iter().find(|(known, _)| *known == key) {
+            return mesh.clone();
+        }
+        let mesh = solid(&shape.prisms());
+        let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
+        let mesh = meshes.add(mesh);
+        self.gears.push((key, mesh.clone()));
+        mesh
+    }
+}
+
+/// One mesh with flat faces from several prisms.
+fn solid(prisms: &[Prism]) -> Mesh {
+    let (mut points, mut normals) = (Vec::new(), Vec::new());
+    let mut face = |corners: [Vec3; 3]| {
+        let [a, b, c] = corners;
+        let normal = (b - a).cross(c - a).normalize_or(Vec3::Z);
+        points.extend(corners.map(|at| at.to_array()));
+        normals.extend([normal.to_array(); 3]);
+    };
+    for prism in prisms {
+        let count = prism.corners.len();
+        let at = |k: usize, z: f32| prism.corners[k % count].extend(z);
+        for k in 0..count {
+            let [a, b] = [at(k, prism.back), at(k + 1, prism.back)];
+            let [c, d] = [at(k, prism.front), at(k + 1, prism.front)];
+            face([a, b, d]);
+            face([a, d, c]);
+        }
+        for k in 1..count - 1 {
+            face([0, k, k + 1].map(|k| at(k, prism.front)));
+            face([0, k + 1, k].map(|k| at(k, prism.back)));
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
 }
 
 /// A cloth's mesh, smooth and with a color for each point.

@@ -508,6 +508,16 @@ fn clips() -> Vec<Shot> {
                 film(driver, "machine", 37.0, |_, _| {})
             },
         ),
+        shot(
+            "contraption",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Contraption,
+            |driver| {
+                with(driver, Lab::reset)?;
+                film(driver, "contraption", 40.0, |_, _| {})
+            },
+        ),
     ]
 }
 

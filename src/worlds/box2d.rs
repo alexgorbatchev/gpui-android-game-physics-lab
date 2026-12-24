@@ -216,14 +216,16 @@ impl World for Box2d {
         }
     }
 
-    fn touched(&self, body: usize) -> bool {
+    fn touched(&self, body: usize, least: f32) -> bool {
         let own = self.bodies[body];
         self.body(body).contact_data().iter().any(|contact| {
             [contact.shape_a, contact.shape_b].iter().any(|&shape| {
                 let other = self.world.shape(shape).map(|shape| shape.body_id());
                 let other = other.filter(|other| *other != own);
                 let other = other.and_then(|other| self.world.body(other));
-                other.is_some_and(|other| other.body_type() == boxdd::BodyType::Dynamic)
+                other.is_some_and(|other| {
+                    other.body_type() == boxdd::BodyType::Dynamic && other.mass() > least
+                })
             })
         })
     }

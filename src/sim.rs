@@ -421,6 +421,9 @@ impl Sim {
         // Above the middle, so that scenes sit in the lower half of the screen, clear of the
         // stats.
         let still = (Vec3::Y * 5.0, 1.0);
+        if self.scene == Scene::Contraption {
+            return (Vec3::Y * 7.6, 0.75);
+        }
         let Some(rig) = &self.rig else { return still };
         let at = |lead: usize| self.world.pose(lead).0;
         match rig {

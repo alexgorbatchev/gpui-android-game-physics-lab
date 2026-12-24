@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "7b9d843e3c10"
+    "src/scene.rs#pub fn name(self)": "c94af534bf1e"
   },
   "B05": {
     "src/ui.rs#fn segments<": "ae301201df37"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "e3b2f6ec4aea",
+    "src/scene.rs#pub fn engines(self)": "26acda216449",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -144,10 +144,10 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "f42c36d66fe2",
+    "src/stage.rs#pub fn new(gpu": "4580b513d3d3",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
-    "src/sim.rs#pub fn view(": "c2e120aa32f8",
+    "src/sim.rs#pub fn view(": "158283c2c414",
     "src/scene.rs#fn floor(": "ec35e3bb2dfd"
   },
   "S03": {
@@ -164,7 +164,7 @@
     "src/scene.rs#fn chains(": "84879cd96829"
   },
   "S07": {
-    "src/scene.rs#fn ragdoll(": "9d4428fbd822"
+    "src/scene.rs#fn ragdoll(": "4747e932104c"
   },
   "S08": {
     "src/scene.rs#Self::Jelly => {": "afcc451ec95a",
@@ -175,13 +175,13 @@
     "src/scene.rs#pub fn solid_body(": "09980ac92d9e"
   },
   "S10": {
-    "src/scene.rs#fn wrecking(": "acfe94f1ea03"
+    "src/scene.rs#fn wrecking(": "7ff59804a85f"
   },
   "S11": {
     "src/scene.rs#fn dominoes(": "cfa0cf6d69d7"
   },
   "S12": {
-    "src/scene.rs#fn bridge(": "f5dc1a30b8eb"
+    "src/scene.rs#fn bridge(": "428e12cd3566"
   },
   "S13": {
     "src/ui.rs#fn notice(": "b14648b8915d"
@@ -198,30 +198,30 @@
   },
   "S16": {
     "src/scene.rs#fn breeze(": "cfa334a38293",
-    "src/scene.rs#fn flag(": "be2bca7f04d3",
+    "src/scene.rs#fn flag(": "0009970a4072",
     "src/worlds/rig.rs#pub fn breeze(": "72a912206843"
   },
   "S17": {
-    "src/scene.rs#fn car(": "b694ee24dd51",
+    "src/scene.rs#fn car(": "087fe2cb008c",
     "src/sim.rs#fn right(": "02cc33b0a102",
     "src/worlds/rig.rs#pub fn drive(": "e1b0d26b8ddc"
   },
   "S18": {
-    "src/scene.rs#fn walker(": "c78856d4d5c9",
+    "src/scene.rs#fn walker(": "f1a1d64fb995",
     "src/worlds/rig.rs#pub fn stride(": "0e3abd7ed891"
   },
   "S19": {
-    "src/scene.rs#fn arm(": "0e7c92fcd87d",
+    "src/scene.rs#fn arm(": "113446d4fdbd",
     "src/sim.rs#fn tug(": "f171bff53141"
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "a862ce6b8dd3",
+    "src/stage.rs#fn furnish(": "457e8b5b7900",
     "src/worlds/box3d.rs#fn work(": "1ea31d8bd722"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",
-    "src/scene.rs#fn flag(": "be2bca7f04d3",
+    "src/scene.rs#fn flag(": "0009970a4072",
     "src/worlds/rig.rs#pub fn wind(": "f2be698a18ce"
   },
   "S22": {
@@ -229,10 +229,17 @@
     "src/sim.rs#pub fn ropes(": "fd3bece90541"
   },
   "S23": {
-    "src/scene/machine.rs": "ab47fdde3aff",
-    "src/works.rs": "15ee3dc73f1b",
+    "src/scene/machine.rs": "353d49cdc439",
+    "src/works.rs": "204584698c6b",
     "src/painter/props.rs": "731d1cc0b303",
-    "src/lab.rs#fn stow(": "44080610e461"
+    "src/lab.rs#fn stow(": "79e94e698e3e"
+  },
+  "S24": {
+    "src/scene/contraption.rs": "d5065544a6d6",
+    "src/works.rs": "204584698c6b",
+    "src/stage.rs#fn furnish(": "457e8b5b7900",
+    "src/stage.rs#fn gear(": "81edc66c057e",
+    "src/lab.rs#fn stow(": "79e94e698e3e"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"
