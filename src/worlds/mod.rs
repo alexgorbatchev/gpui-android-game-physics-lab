@@ -5,11 +5,13 @@ mod box2d;
 mod box3d;
 mod rapier2d;
 mod rapier3d;
+mod rig;
+mod tape;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    scene::{Blob, Body, Joint, Sheet},
+    scene::{Blob, Body, Joint, Rig, Sheet},
     settings::{Engine, Tweaks},
     sim::Ray,
 };
@@ -62,13 +64,19 @@ pub trait World {
     fn soften(&mut self, _blob: &Blob) {}
     /// Adds a cloth, in an engine that has them.
     fn hang(&mut self, _sheet: &Sheet) {}
+    /// Makes a machine of bodies that are already there, or fills the scene with water or
+    /// wind, in an engine that can.
+    fn rig(&mut self, _rig: &Rig, _bodies: &[Body]) {}
+    /// Tells the machine what to do until told otherwise. A car or a walker goes the way `to`
+    /// points, as fast as it is long, up to 1. An arm reaches for the point `to`.
+    fn steer(&mut self, _to: Vec3) {}
     fn step(&mut self, dt: f32, tweaks: &Tweaks);
     fn pose(&self, body: usize) -> (Vec3, Quat);
     fn velocity(&self, body: usize) -> Vec3;
     /// Sets the velocity and wakes the body.
     fn push(&mut self, body: usize, velocity: Vec3);
     /// Moves the body and stops it.
-    fn place(&mut self, body: usize, at: Vec3);
+    fn place(&mut self, body: usize, at: Vec3, turn: Quat);
     fn asleep(&self, body: usize) -> bool;
     fn counts(&self) -> Counts;
     /// Where bodies touch now.
@@ -97,8 +105,22 @@ pub trait World {
     /// Returns soft bodies that got into the walls or the floor of a flat arena, and forgets
     /// those that fell off a 3D floor.
     fn corral(&mut self) {}
-    /// Pushes soft bodies within `reach` away from `center`.
-    fn blast(&mut self, _center: Vec3, _reach: f32, _strength: f32) {}
+    /// Pushes soft bodies within `reach` away from `center`. An engine with explosions of its
+    /// own pushes everything, and says so.
+    fn blast(&mut self, _center: Vec3, _reach: f32, _strength: f32) -> bool {
+        false
+    }
+    /// Starts to write down all that happens, in an engine that can.
+    fn record(&mut self) {}
+    /// Stops that and gets ready to show it. Gives how many steps it took, unless there is
+    /// nothing to show.
+    fn rewind(&mut self) -> Option<u32> {
+        None
+    }
+    /// Shows the scene as it was after `step` steps of the recording.
+    fn seek(&mut self, _step: u32) {}
+    /// Returns from the recording to where the scene really is.
+    fn resume(&mut self) {}
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }

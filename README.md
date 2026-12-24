@@ -1,14 +1,16 @@
 `gpui-android-game-physics-lab` is a kitchen-sink demo of physics and 3D inside a [GPUI](https://www.gpui.rs) app on Android. It runs the same scenes on Rapier, Box2D, Box3D and Avian, renders 3D with Bevy, and shows what each one costs, for anyone deciding which of them to build a GPUI game or toy on. It is a proof of concept.
 
-![2D pile, wrecking ball and tweak panel on an Android emulator](docs/screens.png)
+![2D pile with stats, a car being recorded and the robot arm on an Android emulator](docs/screens.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Eleven scenes**: pile, pyramid, Galton board, chains, ragdolls and soft-body jelly in 2D; pile, wrecking ball, dominoes, rope bridge and cloth in 3D.
-- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
+- **Nineteen scenes**: pile, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
+- **Shows what only some engines can do**: a scene that the current engine cannot run is dimmed, and tapping it opens an engine that can. The table under [How it Really Works](#how-it-really-works) lists who can do what.
+- **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Drive the car and the walker with a stick, and lead the robot arm by its hand. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
 - **Shows nerd stats**: frame-time graph and percentiles, how much of the phone's processor and GPU the app uses from 0 to 100%, physics and render time, contacts, joints, islands, dropped steps, memory and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
+- **Records and replays**: in Box3D, record up to a minute of any scene, watch it again and drag to any moment.
 - **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one. Most updates download only what changed.
 - **Draws the engine's view**: contact points, velocities, bounding boxes, and colors by speed or sleep.
 
@@ -16,6 +18,7 @@
 
 - Pick 2D or 3D, an engine and a scene from the top of the screen.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
+- In the Car and Walker scenes, drag the stick at the bottom right. In Box3D, Record at the bottom left starts a recording.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
 # How it Really Works
@@ -30,7 +33,22 @@
 - The Android app fetches a small file from this repository's latest release when it opens, when you tap Check for updates at the end of the tweak panel, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
 - An update from one of the last three versions downloads a patch of up to a few megabytes. If that fails, or for an older version, it downloads the whole app, about 26 MB. Patching needs about 240 MB of free space for a moment.
 - The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
-- Jelly and cloth need soft bodies, which only Rapier has here.
+- Each engine does these scenes with what it brings along:
+
+  | Scene | Rapier | Box2D, Box3D | Avian |
+  | :--- | :--- | :--- | :--- |
+  | Jelly, cloth | Soft bodies | No | No |
+  | Car | Its vehicle controller | Box3D: wheel joints with suspension, motor and steering | No |
+  | Walker | Its character controller, which climbs steps | Box3D: basic mover, which does not | Basic mover, which does not |
+  | Robot arm | Jointed links that cannot drift apart | No | No |
+  | Water, wind | No | Built in | No |
+  | Pulleys | No | No | A joint type written in this app |
+  | Record and replay | No | Box3D | No |
+
+  "No" means the engine has no such feature of its own. An app can still push bodies around itself to imitate water or wind. Avian needs the same for a car.
+- Box2D can also record, but its Rust bindings offer no safe way to, so the app records in Box3D only.
+- A recording runs beside the scene, which waits and goes on from where it was when the replay ends. Switching the scene or engine discards it.
+- Blasts in Box2D and Box3D use the engines' own explosions. For the other engines the app pushes each body itself.
 - A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 
 It has run on an Android emulator and on macOS. It has not been measured on a phone, and there is no iOS build. Linux and Windows are untested.
@@ -75,8 +93,8 @@ gpui-android-game-physics-lab box3d wrecking
 | Argument | Values | Default |
 | :--- | :--- | :--- |
 | Engine | `rapier2d`, `box2d`, `rapier3d`, `box3d`, `avian3d` | `rapier2d` |
-| Scene, 2D | `pile`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier only) | `pile` |
-| Scene, 3D | `heap`, `wrecking`, `dominoes`, `bridge`, `cloth` (Rapier only) | `heap` |
+| Scene, 2D | `pile`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
+| Scene, 3D | `heap`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
 

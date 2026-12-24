@@ -18,13 +18,15 @@ use bevy::{
         system::{Res, ResMut},
     },
     light::{
-        CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap, GlobalAmbientLight,
+        CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap,
+        GlobalAmbientLight, NotShadowCaster,
     },
+    material::AlphaMode,
     math::{Quat, UVec2, Vec3},
     mesh::{Indices, Mesh, Mesh3d, Meshable, PrimitiveTopology},
     pbr::{MeshMaterial3d, StandardMaterial},
     prelude::{Camera, Transform},
-    prelude::{Capsule3d, Cuboid, Sphere},
+    prelude::{Capsule3d, Cuboid, Cylinder, MeshBuilder, Sphere, Visibility},
     render::{
         RenderApp, RenderPlugin,
         render_resource::{PipelineCache, TextureView},
@@ -44,7 +46,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::Shape,
+    scene::{PALE, Shape},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -87,6 +89,7 @@ pub struct Stage {
     target: Option<(wgpu::Texture, wgpu::TextureView)>,
     cube: Handle<Mesh>,
     sphere: Handle<Mesh>,
+    wheel: Handle<Mesh>,
     /// By half length and radius. Bodies that share a mesh and a color share a draw call.
     capsules: Vec<((f32, f32), Handle<Mesh>)>,
     materials: Vec<Handle<StandardMaterial>>,
@@ -96,6 +99,10 @@ pub struct Stage {
     fabric: Handle<StandardMaterial>,
     /// One for each piece of cloth.
     cloths: Vec<(Entity, Handle<Mesh>)>,
+    /// Boxes for ropes and for the parts that ride on bodies.
+    boxes: Vec<Entity>,
+    /// Hidden in scenes without any.
+    water: Entity,
 }
 
 impl Stage {
@@ -154,6 +161,13 @@ impl Stage {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let cube = meshes.add(Cuboid::new(2.0, 2.0, 2.0));
         let sphere = meshes.add(Sphere::new(1.0).mesh().ico(4).expect("4 is a small count"));
+        let wheel = meshes.add(
+            Cylinder::new(1.0, 2.0)
+                .mesh()
+                .resolution(28)
+                .build()
+                .rotated_by(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+        );
         let mut paints = world.resource_mut::<Assets<StandardMaterial>>();
         let materials = (0..palette::COUNT)
             .map(|slot| {
@@ -170,6 +184,21 @@ impl Stage {
             cull_mode: None,
             ..Default::default()
         });
+        let clear = paints.add(StandardMaterial {
+            base_color: Color::srgba(0.16, 0.5, 0.85, 0.42),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.15,
+            ..Default::default()
+        });
+        let water = world
+            .spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(clear),
+                Transform::IDENTITY,
+                Visibility::Hidden,
+                NotShadowCaster,
+            ))
+            .id();
         world.spawn((
             DirectionalLight {
                 illuminance: 9_000.0,
@@ -207,11 +236,14 @@ impl Stage {
             target: None,
             cube,
             sphere,
+            wheel,
             capsules: Vec::new(),
             materials,
             props: Vec::new(),
             fabric,
             cloths: Vec::new(),
+            boxes: Vec::new(),
+            water,
         }
     }
 
@@ -233,6 +265,9 @@ impl Stage {
         for (prop, _) in self.props.drain(..) {
             self.app.world_mut().despawn(prop);
         }
+        for part in self.boxes.drain(..) {
+            self.app.world_mut().despawn(part);
+        }
         self.strip(0);
     }
 
@@ -241,6 +276,49 @@ impl Stage {
         for (cloth, _) in self.cloths.drain(keep.min(self.cloths.len())..) {
             self.app.world_mut().despawn(cloth);
         }
+    }
+
+    /// Shows ropes, water and the parts that ride on bodies.
+    fn furnish(&mut self, sim: &Sim) {
+        let parts = sim.trims.iter().map(|trim| {
+            let (at, turn) = sim.pose(trim.body);
+            let place = Transform::from_translation(at + turn * trim.at)
+                .with_rotation(turn)
+                .with_scale(trim.half);
+            (place, trim.color as usize)
+        });
+        let ropes = sim.ropes().into_iter().map(|[a, b]| {
+            let place = Transform::from_translation((a + b) / 2.0)
+                .with_rotation(Quat::from_rotation_arc(
+                    Vec3::Y,
+                    (b - a).normalize_or(Vec3::Y),
+                ))
+                .with_scale(Vec3::new(0.035, a.distance(b) / 2.0, 0.035));
+            (place, PALE as usize)
+        });
+        let world = self.app.world_mut();
+        for (k, (place, color)) in parts.chain(ropes).enumerate() {
+            if let Some(&part) = self.boxes.get(k) {
+                world.entity_mut(part).insert(place);
+                continue;
+            }
+            let part = world.spawn((
+                Mesh3d(self.cube.clone()),
+                MeshMaterial3d(self.materials[color].clone()),
+                place,
+            ));
+            self.boxes.push(part.id());
+        }
+        let (seen, place) = match sim.water() {
+            Some(water) => {
+                // Just inside the walls, which would flicker through it otherwise.
+                let half = (water.high - water.low) / 2.0 - Vec3::new(0.01, 0.0, 0.01);
+                let middle = Transform::from_translation((water.high + water.low) / 2.0);
+                (Visibility::Visible, middle.with_scale(half))
+            }
+            None => (Visibility::Hidden, Transform::IDENTITY),
+        };
+        world.entity_mut(self.water).insert((seen, place));
     }
 
     /// Shows the cloths as they hang now.
@@ -281,6 +359,7 @@ impl Stage {
             self.dress(sim, body);
         }
         self.drape(&sim.cloths(), tweaks.paint);
+        self.furnish(sim);
         let world = self.app.world_mut();
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, turn) = sim.pose(body);
@@ -362,6 +441,7 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) => (self.sphere.clone(), Vec3::splat(r)),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
+            Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
         };
         let slot = 0;
         let prop = self

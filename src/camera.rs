@@ -5,9 +5,6 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{scene::FLAT_HALF_WIDTH, settings::Space, sim::Ray};
 
 pub const FIELD_OF_VIEW: f32 = 0.85;
-/// The height the 3D eye looks at. Above the middle of the scenes, so they sit in the
-/// lower half of the screen, clear of the stats.
-const FOCUS: f32 = 5.0;
 
 /// The eye that circles a 3D scene.
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +55,15 @@ enum Kind {
 }
 
 impl Camera {
-    pub fn new(space: Space, size: Vec2, height: f32, orbit: Orbit, zoom: f32) -> Self {
+    /// `focus` is what the 3D eye looks at.
+    pub fn new(
+        space: Space,
+        size: Vec2,
+        height: f32,
+        orbit: Orbit,
+        focus: Vec3,
+        zoom: f32,
+    ) -> Self {
         let kind = match space {
             Space::Flat => Kind::Flat {
                 scale: (size.x / (FLAT_HALF_WIDTH * 2.0)).min(size.y / height),
@@ -69,7 +74,7 @@ impl Camera {
                 // A tall screen sees less to either side, so it stands further back.
                 let aspect = size.x / size.y.max(1.0);
                 let back = orbit.distance / zoom * (1.0 / aspect).clamp(0.8, 1.25);
-                let eye = Vec3::Y * FOCUS + turn * Vec3::Z * back;
+                let eye = focus + turn * Vec3::Z * back;
                 let reach = Vec2::new(aspect, 1.0) * (FIELD_OF_VIEW / 2.0).tan();
                 Kind::Solid { eye, turn, reach }
             }

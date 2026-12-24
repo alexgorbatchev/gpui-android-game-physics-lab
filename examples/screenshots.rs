@@ -62,7 +62,10 @@ fn shot(
             let now = cx.background_executor().now();
             cx.new(|_| Lab::new(engine, setup, Tweaks::default(), now))
         })
-        .step(move |driver, ()| step(driver))
+        .step(move |driver, ()| {
+            with(driver, |lab| lab.unveil())?;
+            step(driver)
+        })
 }
 
 /// Lets the scene run for `frames` frames.
@@ -94,6 +97,19 @@ fn plain(steps: u32) -> impl Fn(Hand) -> anyhow::Result<()> {
         play(driver, 4)?;
         whole(driver)
     }
+}
+
+/// Drives a car or a walker the way `to` says for `steps` steps.
+fn driven(driver: Hand, steps: u32, to: impl Fn(u32) -> Vec3) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        for k in 0..steps {
+            lab.sim.steer(to(k));
+            lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+        }
+    })?;
+    // Long enough for the eye to catch up.
+    play(driver, 60)?;
+    plain(0)(driver)
 }
 
 /// Draws the same moment again until nothing of a 3D scene is missing.
@@ -168,7 +184,7 @@ fn scroll(driver: Hand, by: f32) -> anyhow::Result<()> {
 
 /// Each engine's scenes, settled.
 fn setups() -> Vec<Shot> {
-    use Engine::{Box3d, Rapier2d, Rapier3d};
+    use Engine::{Avian3d, Box2d, Box3d, Rapier2d, Rapier3d};
     vec![
         shot("pile", PHONE, Rapier2d, Setup::Pile, plain(420)),
         shot("pyramid", SHORT, Rapier2d, Setup::Pyramid, plain(60)),
@@ -185,6 +201,42 @@ fn setups() -> Vec<Shot> {
                 lab.tweak(Reach::World, |tweaks| tweaks.wind = 5.0);
             })?;
             plain(50)(driver)
+        }),
+        shot("tank", SHORT, Box2d, Setup::Tank, plain(500)),
+        shot("breeze", SHORT, Box2d, Setup::Breeze, plain(110)),
+        shot("car", LOW, Rapier3d, Setup::Car, |driver| {
+            driven(driver, 200, |_| Vec3::Z)
+        }),
+        shot("walker", LOW, Rapier3d, Setup::Walker, |driver| {
+            driven(driver, 100, |_| Vec3::NEG_Z)
+        }),
+        shot("arm", LOW, Rapier3d, Setup::Arm, plain(330)),
+        shot("pool", LOW, Box3d, Setup::Pool, plain(600)),
+        shot("flags", LOW, Box3d, Setup::Flags, plain(110)),
+        shot("pulleys", LOW, Avian3d, Setup::Pulleys, plain(60)),
+        shot("stick", PHONE, Box3d, Setup::Car, |driver| {
+            driven(driver, 250, |_| Vec3::Z)?;
+            with(driver, |lab| {
+                let at = Vec2::new(PHONE.x, PHONE.y - BARS) - Vec2::splat(82.0);
+                lab.press(at);
+                lab.drag(at + Vec2::new(18.0, -36.0));
+            })?;
+            play(driver, 2)
+        }),
+        shot("record", PHONE, Box3d, Setup::Wrecking, plain(60)),
+        shot("recording", PHONE, Box3d, Setup::Wrecking, |driver| {
+            with(driver, |lab| lab.sim.record())?;
+            plain(150)(driver)
+        }),
+        shot("replay", PHONE, Box3d, Setup::Wrecking, |driver| {
+            with(driver, |lab| lab.sim.record())?;
+            plain(150)(driver)?;
+            with(driver, |lab| {
+                lab.sim.rewind(1.0 / lab.tweaks.hertz as f32);
+                lab.sim.scrub(0.45);
+            })?;
+            play(driver, 2)?;
+            whole(driver)
         }),
         shot("solid", PHONE, Box3d, Setup::Wrecking, plain(80)),
         // The notice lasts for two frames, so this one takes no step.

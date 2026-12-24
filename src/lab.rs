@@ -5,8 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bevy::math::{UVec2, Vec2, Vec3};
-use gpui::{Bounds, Context, Pixels, Point, RenderImage, Window, point};
+use bevy::math::{Quat, UVec2, Vec2, Vec3};
+use gpui::{Bounds, Context, Pixels, Point, RenderImage, ScrollHandle, Window, point};
 use gpui_wgpu::{Underlay, set_underlay};
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
     painter::{Painter, Shock},
     scene::Scene,
     settings::{Engine, Route, Space, Tweaks},
-    sim::{Sim, Tick},
+    sim::{Sim, Tape, Tick},
     stage::Stage,
     stats::{Costs, Stats},
     update::Updates,
@@ -28,6 +28,12 @@ const WARM_UP: u32 = 20;
 const CHARGE: f32 = 1.5;
 /// Seconds a blast stays visible.
 const FLASH: f32 = 0.35;
+/// How far the stick reaches, and how far its middle is from the corner of the scene, in
+/// points.
+const STICK: f32 = 58.0;
+const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
+/// How fast the 3D eye catches up with what it follows, a second.
+const CHASE: f32 = 5.0;
 
 /// What a touch on the scene does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +52,8 @@ enum Hold {
     Pour(Vec2),
     /// A blast that grows until the finger lifts.
     Charge(Vec2, Instant),
+    /// The stick, and how far it is pushed, up to 1 in screen directions.
+    Stick(Vec2),
 }
 
 /// How a change to the tweaks reaches the scene.
@@ -73,6 +81,8 @@ pub struct Lab {
     /// Why 3D cannot be shown.
     pub trouble: Option<&'static str>,
     pub updates: Updates,
+    /// How far the bar of scenes is scrolled.
+    pub strip: ScrollHandle,
     /// The scene each space last showed, to return to: flat, then solid.
     last_seen: [(Engine, Scene); 2],
     stage: Option<Stage>,
@@ -81,6 +91,8 @@ pub struct Lab {
     /// Frames left before the stats count again.
     warming: u32,
     orbit: Orbit,
+    /// What the 3D eye looks at, and how near it stands.
+    view: (Vec3, f32),
     camera: Camera,
     hold: Hold,
     /// Where blasts went off, how far they reached, and when.
@@ -101,8 +113,11 @@ impl Lab {
     pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks, now: Instant) -> Self {
         let orbit = Orbit::default();
         let height = 16.0;
+        let sim = Sim::new(engine, scene, height, &tweaks);
+        let view = sim.view();
         Self {
-            sim: Sim::new(engine, scene, height, &tweaks),
+            sim,
+            view,
             tool: Tool::Grab,
             paused: false,
             show_stats: true,
@@ -112,6 +127,7 @@ impl Lab {
             rendered: None,
             trouble: None,
             updates: Updates::default(),
+            strip: ScrollHandle::new(),
             last_seen: [
                 (Engine::Rapier2d, Scene::Pile),
                 (Engine::Rapier3d, Scene::Heap),
@@ -119,7 +135,14 @@ impl Lab {
             stage: None,
             waiting: 0,
             warming: 0,
-            camera: Camera::new(engine.space(), Vec2::ONE, height, orbit, tweaks.zoom),
+            camera: Camera::new(
+                engine.space(),
+                Vec2::ONE,
+                height,
+                orbit,
+                view.0,
+                tweaks.zoom,
+            ),
             orbit,
             hold: Hold::Nothing,
             blasts: Vec::new(),
@@ -145,12 +168,22 @@ impl Lab {
             || self.rendered.is_some() && self.stage.as_ref().is_some_and(Stage::complete)
     }
 
-    /// Scenes the current engine can run.
+    /// Every scene of this kind, whether or not the current engine can run it.
     pub fn scenes(&self) -> impl Iterator<Item = Scene> {
-        let engine = self.sim.engine;
+        let space = self.space();
         Scene::ALL
             .into_iter()
-            .filter(move |scene| supports(engine, *scene))
+            .filter(move |scene| scene.space() == space)
+    }
+
+    /// Shows a scene in the current engine, or in one that can run it.
+    pub fn open(&mut self, scene: Scene) {
+        let engine = self.sim.engine;
+        if supports(engine, scene) {
+            self.show(engine, scene);
+        } else {
+            self.show(scene.engines()[0], scene);
+        }
     }
 
     pub fn show(&mut self, engine: Engine, scene: Scene) {
@@ -165,11 +198,20 @@ impl Lab {
         let slot = |space| usize::from(space == Space::Solid);
         self.last_seen[slot(self.space())] = (self.sim.engine, self.sim.scene);
         self.build(engine, scene, self.sim.height());
+        self.unveil();
+    }
+
+    /// Scrolls the bar of scenes to the one on screen.
+    pub fn unveil(&self) {
+        if let Some(at) = self.scenes().position(|scene| scene == self.sim.scene) {
+            self.strip.scroll_to_item(at);
+        }
     }
 
     pub fn enter(&mut self, space: Space) {
         if space != self.space() {
             let (engine, scene) = self.last_seen[usize::from(space == Space::Solid)];
+            self.strip.set_offset(Point::default());
             self.show(engine, scene);
         }
     }
@@ -180,6 +222,7 @@ impl Lab {
 
     fn build(&mut self, engine: Engine, scene: Scene, height: f32) {
         self.sim = Sim::new(engine, scene, height, &self.tweaks);
+        self.view = self.sim.view();
         self.hold = Hold::Nothing;
         self.blasts.clear();
         self.stats.restart();
@@ -210,6 +253,15 @@ impl Lab {
 
     pub fn press(&mut self, at: Vec2) {
         let ray = self.camera.ray(at);
+        if self.sim.driven() && at.distance(self.stick()) < STICK * 1.25 {
+            self.hold = Hold::Stick(Vec2::ZERO);
+            return self.drag(at);
+        }
+        if let Tape::Playing { .. } = self.sim.tape() {
+            // What happened cannot be changed.
+            self.hold = Hold::Orbit(at);
+            return;
+        }
         self.hold = match self.tool {
             Tool::Grab if self.sim.grab(ray) => Hold::Body,
             Tool::Grab if self.space() == Space::Solid => Hold::Orbit(at),
@@ -237,7 +289,26 @@ impl Lab {
                 }
             }
             Hold::Charge(_, since) => self.hold = Hold::Charge(at, since),
+            Hold::Stick(_) => {
+                let lean = ((at - self.stick()) / (STICK * 0.8)).clamp_length_max(1.0);
+                self.hold = Hold::Stick(lean);
+            }
         }
+    }
+
+    /// The middle of the stick, in the bottom right corner.
+    fn stick(&self) -> Vec2 {
+        self.camera.size - STICK_INSET
+    }
+
+    /// Passes the stick on. Up is away from the eye.
+    fn steer(&mut self) {
+        let lean = match self.hold {
+            Hold::Stick(lean) => lean,
+            _ => Vec2::ZERO,
+        };
+        let to = Quat::from_rotation_y(self.orbit.yaw) * Vec3::new(lean.x, 0.0, lean.y);
+        self.sim.steer(to);
     }
 
     /// Whether a finger is on the scene.
@@ -278,13 +349,18 @@ impl Lab {
         self.drawn = now;
         let area = vec(point(bounds.size.width, bounds.size.height)).max(Vec2::ONE);
         self.fit(area);
+        let (focus, near) = self.sim.view();
+        let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
+        self.view = (self.view.0.lerp(focus, share), near);
         self.camera = Camera::new(
             self.space(),
             area,
             self.sim.height(),
             self.orbit,
-            self.tweaks.zoom,
+            self.view.0,
+            self.tweaks.zoom / self.view.1,
         );
+        self.steer();
 
         let tick = if self.paused {
             if std::mem::take(&mut self.single) {
@@ -336,6 +412,13 @@ impl Lab {
         }
         if self.space() == Space::Flat || self.rendered.is_some() {
             painter.marks(&shocks, window);
+            if self.sim.driven() {
+                let lean = match self.hold {
+                    Hold::Stick(lean) => lean,
+                    _ => Vec2::ZERO,
+                };
+                painter.stick(self.stick(), STICK, lean, window);
+            }
         }
         costs.paint = milliseconds(start);
         if self
@@ -447,13 +530,8 @@ impl Lab {
     }
 }
 
-/// Soft bodies are Rapier's alone; every other scene runs on each engine of its kind.
 pub fn supports(engine: Engine, scene: Scene) -> bool {
-    match scene {
-        Scene::Jelly => engine == Engine::Rapier2d,
-        Scene::Cloth => engine == Engine::Rapier3d,
-        _ => scene.space() == engine.space(),
-    }
+    scene.engines().contains(&engine)
 }
 
 fn milliseconds(since: Instant) -> f32 {

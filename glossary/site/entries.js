@@ -13,6 +13,7 @@ export const groups = {
   S: "Scenes",
   G: "Gestures",
   M: "Marks",
+  R: "Recording",
   N: "Nerd stats",
   T: "Tweaks",
   U: "Updates",
@@ -44,7 +45,7 @@ export const entries = [
     code: "B03",
     name: "Engine picker",
     description:
-      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching starts the same scene on the chosen engine.",
+      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
     adjustments: [
       ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
       ["Switching", "Restarts the scene; it could wait for a reset."],
@@ -55,12 +56,12 @@ export const entries = [
     code: "B04",
     name: "Scene picker",
     description:
-      "The row of scenes that the current engine can run. It scrolls sideways when the names need more room than the screen has.",
+      "Every scene of the current dimension. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
     adjustments: [
       ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
       ["Layout", "One strip; it could be a menu or a second row."],
     ],
-    keywords: "tabs strip pile pyramid galton chains ragdolls jelly demo list",
+    keywords: "tabs strip pile pyramid galton chains ragdolls jelly water wind car walker robot arm demo list",
   },
   {
     code: "B05",
@@ -135,6 +136,17 @@ export const entries = [
       "The name of an icon button, shown when a mouse rests on it. Touch screens never show it.",
     adjustments: [["Reach", "Only a mouse brings it up; a long press could on a phone."]],
     keywords: "hint hover label help",
+  },
+  {
+    code: "B12",
+    name: "Dimmed choice",
+    description:
+      "A scene or engine in fainter text. The engine in use cannot run that scene. A tap on such a scene switches to an engine that can.",
+    adjustments: [
+      ["Strength", "Three fifths as bright as the others; it could also carry a small mark."],
+      ["Tap", "Switches the engine without asking; it could explain why first."],
+    ],
+    keywords: "disabled gray faint unsupported unavailable missing feature",
   },
   {
     code: "S01",
@@ -289,6 +301,102 @@ export const entries = [
     note: short,
   },
   {
+    code: "S15",
+    name: "Water tank",
+    description:
+      "Light and heavy bodies in a 2D tank half full of water, with a plank adrift. Light ones float and heavy ones sink. The scene picker calls it Water, and only Box2D has it.",
+    adjustments: [
+      ["Colors", "Color tells how heavy a body is; size could do that instead."],
+      ["Surface", "A flat line; it could ripple where bodies fall in."],
+    ],
+    keywords: "float sink buoyancy liquid swim density 2d",
+    note: short,
+  },
+  {
+    code: "S16",
+    name: "Windy yard",
+    description:
+      "Three 2D flags in gusts that turn from side to side, with loose bodies that blow about. The scene picker calls it Wind, and only Box2D has it.",
+    adjustments: [
+      ["Gusts", "They turn about every six seconds; a slider could set them."],
+      ["Air", "Nothing shows the wind itself; faint streaks could."],
+    ],
+    keywords: "flag wind blow gust drag 2d",
+    note: short,
+  },
+  {
+    code: "S17",
+    name: "Car",
+    description:
+      "A car to drive over ramps and a washboard and through walls of crates. The camera follows it, and a car on its roof is set back on its wheels. Rapier and Box3D have it.",
+    adjustments: [
+      ["Camera", "Follows at a fixed angle; it could turn with the car."],
+      ["Course", "Three ramps and two walls; it could be a closed track."],
+    ],
+    keywords: "vehicle drive wheels suspension ramp crates 3d",
+    note: short,
+  },
+  {
+    code: "S18",
+    name: "Walker",
+    description:
+      "A capsule with eyes to walk up a slope, onto a deck and into crates. Rapier climbs the stairs; Box3D and Avian stop at the first step and need the slope.",
+    adjustments: [
+      ["Figure", "A plain capsule; it could be a jointed figure."],
+      ["Stairs", "Tall steps that only Rapier climbs; lower ones would let every engine up."],
+    ],
+    keywords: "character controller player stairs steps slope walk 3d",
+    note: short,
+  },
+  {
+    code: "S19",
+    name: "Robot arm",
+    description:
+      "A jointed arm that sweeps around its base and knocks over towers of boxes. A finger on its hand leads it. Only Rapier has it.",
+    adjustments: [
+      ["Path", "A wavy ring around the base; it could pick up boxes instead."],
+      ["Strength", "It pushes boxes aside with ease; a weaker one would strain."],
+    ],
+    keywords: "multibody inverse kinematics linked chain industrial hand reach 3d",
+    note: short,
+  },
+  {
+    code: "S20",
+    name: "Pool",
+    description:
+      "A pool in the 3D platform with floating and sinking bodies and a raft. The scene picker calls it Water, and only Box3D has it.",
+    adjustments: [
+      ["Water", "A see-through blue block; it could have waves."],
+      ["Raft", "One, drifting freely; it could be moored in the middle."],
+    ],
+    keywords: "float sink buoyancy liquid swim water raft 3d",
+    note: short,
+  },
+  {
+    code: "S21",
+    name: "Flagpoles",
+    description:
+      "Three flags of hinged slats that stream in a wind that swells and turns, while loose bodies roll with it. The scene picker calls it Wind, and only Box3D has it.",
+    adjustments: [
+      ["Flags", "Stiff slats side by side; smaller ones would look more like cloth."],
+      ["Wind", "It swells and turns by itself; a slider could set it."],
+    ],
+    keywords: "flag wind blow gust drag 3d",
+    note: short,
+  },
+  {
+    code: "S22",
+    name: "Pulleys",
+    description:
+      "Pairs of weights on ropes over a beam. The heavier one sinks and lifts the other. Only Avian has it, because it takes a joint of our own making.",
+    adjustments: [
+      ["Weights", "The heavier box is slightly larger; the gap could be wider for a faster start."],
+      ["Rope", "Plain gray lines; they could show how hard they are pulled."],
+    ],
+    keywords: "custom constraint joint rope weight elevator seesaw 3d",
+    note: short,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -366,6 +474,17 @@ export const entries = [
     note: short,
   },
   {
+    code: "G07",
+    name: "Stick",
+    description:
+      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops.",
+    adjustments: [
+      ["Side", "At the lower right; it could sit at the left or appear under the finger."],
+      ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],
+    ],
+    keywords: "joystick thumb drive steer walk pad control knob",
+  },
+  {
     code: "M01",
     name: "Pull line",
     description: "The white line from a held body to a dot under the finger. It shows how far the body lags behind.",
@@ -437,6 +556,39 @@ export const entries = [
     adjustments: [["Turning", "Each box turns with its body; an upright box would show what the engine compares first."]],
     keywords: "bounds outline frame box wireframe debug",
     note: short,
+  },
+  {
+    code: "R01",
+    name: "Record button",
+    description:
+      "The button over the lower left of the scene that starts a recording. Only Box3D can record, so it shows for that engine alone, in every scene.",
+    adjustments: [
+      ["Place", "Over the lower left of the scene; it could join the toolbar."],
+      ["Label", "One word; a red dot could go with it."],
+    ],
+    keywords: "record capture tape replay box3d",
+  },
+  {
+    code: "R02",
+    name: "Recording state",
+    description:
+      "A red dot and the seconds recorded so far, in place of the record button. Stop and watch ends the recording and plays it. After a minute that happens by itself.",
+    adjustments: [
+      ["Limit", "One minute; a longer one would take more memory."],
+      ["Emphasis", "A steady dot; a blinking one would be harder to miss."],
+    ],
+    keywords: "recording seconds timer watch the replay stop red",
+  },
+  {
+    code: "R03",
+    name: "Replay bar",
+    description:
+      "The bar while a recording plays, over and over, with a slider to any moment and the time. End replay returns to the scene where it was left.",
+    adjustments: [
+      ["Touch", "The scene only turns during a replay; bodies cannot be moved."],
+      ["Speed", "Plays at the speed it was recorded; it could offer slow motion."],
+    ],
+    keywords: "playback scrub seek timeline slider end replay loop",
   },
   {
     code: "N01",

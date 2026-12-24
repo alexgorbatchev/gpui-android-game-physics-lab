@@ -99,7 +99,7 @@ impl Painter<'_> {
             let slot = palette::slot(self.sim, k, self.tweaks);
             let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
             match body.shape {
-                Shape::Ball(r) => {
+                Shape::Ball(r) | Shape::Wheel(_, r) => {
                     let center = self.flat(at.truncate());
                     self.dot(center, r * scale, rgb(palette::color(slot)), window);
                     if !body.fixed {
@@ -151,6 +151,36 @@ impl Painter<'_> {
             batch.paint(rgb(palette::color(slot)), window);
         }
         spokes.paint(hsla(0.0, 0.0, 0.0, 0.45), window);
+        if let Some(water) = self.sim.water() {
+            let (top, bottom) = (
+                self.flat(water.high.truncate()),
+                self.flat(water.low.truncate()),
+            );
+            let left = bottom.x.min(top.x);
+            let area = size((top.x - bottom.x).abs(), bottom.y - top.y);
+            let at = Bounds::new(point(left, top.y), area);
+            window.paint_quad(fill(at, rgba(0x3f_a0_f0_50)));
+            let surface = Bounds::new(at.origin, size(area.width, px(2.0)));
+            window.paint_quad(fill(surface, rgba(0xb8_e2_ff_c0)));
+        }
+    }
+
+    /// Something to steer with, where a thumb rests. `lean` is how far the knob is pushed, up
+    /// to 1 either way.
+    pub fn stick(&self, center: Vec2, radius: f32, lean: Vec2, window: &mut Window) {
+        let at = self.bounds.origin + point(px(center.x), px(center.y));
+        let corner = at - point(px(radius), px(radius));
+        window.paint_quad(quad(
+            Bounds::new(corner, size(px(radius * 2.0), px(radius * 2.0))),
+            px(radius),
+            rgba(0x0b_10_18_90),
+            px(1.5),
+            rgba(0xff_ff_ff_90),
+            BorderStyle::Solid,
+        ));
+        let lean = lean * radius * 0.62;
+        let knob = at + point(px(lean.x), px(lean.y));
+        self.dot(knob, radius * 0.38, rgba(0xff_ff_ff_d8), window);
     }
 
     /// The finger's pull and what the debug switches ask for.

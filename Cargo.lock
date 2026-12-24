@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-android-game-physics-lab"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -3664,6 +3664,7 @@ dependencies = [
  "bevy",
  "boxdd",
  "boxddd",
+ "boxddd-sys",
  "ely-core",
  "env_logger",
  "gpui-mobile-updater",

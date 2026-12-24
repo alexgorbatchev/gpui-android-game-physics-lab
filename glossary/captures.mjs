@@ -44,6 +44,8 @@ export default {
       scene: scene("tweaks-solid"),
       parts: { T06: box(12, 741, 140, 40), T07: box(12, 798, 84, 24) },
     },
+    "Driving, with a recorder": { scene: scene("stick"), parts: { R01: box(12, 779, 82, 40) } },
+    "A replay": { scene: scene("replay") },
     Paused: { scene: scene("paused") },
     "First start of 3D": { scene: scene("starting") },
     "Update offered": { scene: scene("update") },
@@ -59,7 +61,7 @@ export default {
       target: box(12, 60, 388, 44),
       spotlight: true,
     },
-    B05: { source: ui("fn segments<"), scene: scene("solid"), target: box(59, 62, 108, 40), spotlight: true },
+    B05: { source: ui("fn segments<"), scene: scene("solid"), target: box(292, 62, 108, 40), spotlight: true },
     B06: { source: ui("fn toolbar("), scene: scene("pile"), target: box(8, 840, 396, 44), spotlight: true },
     B07: { source: ui("let picker = segments("), scene: scene("pile"), target: box(12, 839, 175, 44), spotlight: true },
     B08: {
@@ -81,6 +83,12 @@ export default {
       target: box(293, 842, 91, 11),
       spotlight: true,
     },
+    B12: {
+      source: [...ui("fn segments<"), ...setup("pub fn engines(self)"), ...code("lab", "pub fn open(")],
+      scene: scene("stick"),
+      target: box(172, 60, 128, 44),
+      spotlight: true,
+    },
 
     S01: {
       source: [...painter("pub fn scene("), ...setup("fn arena("), ...code("palette", "const BODIES", "const BACKDROP")],
@@ -90,7 +98,8 @@ export default {
     S02: {
       source: [
         ...code("stage", "pub fn new(gpu"),
-        ...code("camera", "impl Default for Orbit", "const FOCUS"),
+        ...code("camera", "impl Default for Orbit", "pub fn new("),
+        ...code("sim", "pub fn view("),
         ...setup("fn floor("),
       ],
       scene: scene("solid"),
@@ -121,6 +130,34 @@ export default {
       scene: scene("cloth"),
       ...low,
     },
+    S15: {
+      source: [...setup("fn tank("), ...painter("if let Some(water) = self.sim.water()"), ...code("worlds/box2d", "fn step(")],
+      scene: scene("tank"),
+      ...short,
+    },
+    S16: {
+      source: [...setup("fn breeze(", "fn flag("), ...code("worlds/rig", "pub fn breeze(")],
+      scene: scene("breeze"),
+      ...short,
+    },
+    S17: {
+      source: [...setup("fn car("), ...code("sim", "fn right("), ...code("worlds/rig", "pub fn drive(")],
+      scene: scene("car"),
+      ...low,
+    },
+    S18: { source: [...setup("fn walker("), ...code("worlds/rig", "pub fn stride(")], scene: scene("walker"), ...low },
+    S19: { source: [...setup("fn arm("), ...code("sim", "fn tug(")], scene: scene("arm"), ...low },
+    S20: {
+      source: [...setup("fn pool("), ...code("stage", "fn furnish("), ...code("worlds/box3d", "fn work(")],
+      scene: scene("pool"),
+      ...low,
+    },
+    S21: {
+      source: [...setup("fn flags(", "fn flag("), ...code("worlds/rig", "pub fn wind(")],
+      scene: scene("flags"),
+      ...low,
+    },
+    S22: { source: [...setup("fn pulleys("), ...code("sim", "pub fn ropes(")], scene: scene("pulleys"), ...low },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
@@ -164,6 +201,12 @@ export default {
       seconds: 4,
       poster: 0.3,
     },
+    G07: {
+      source: [...painter("pub fn stick("), ...code("lab", "const STICK: ", "fn stick(")],
+      scene: scene("stick"),
+      target: box(270, 689, 120, 120),
+      spotlight: true,
+    },
 
     M01: {
       source: painter("if let Some([body, finger])"),
@@ -195,6 +238,20 @@ export default {
       scene: scene("bounds"),
       target: box(0, 251, 412, 248),
       padding: 0,
+    },
+
+    R01: { source: ui("Tape::Off => bar.child("), scene: scene("record"), target: box(12, 779, 82, 40), spotlight: true },
+    R02: {
+      source: [...ui("Tape::Recording(seconds) => bar"), ...code("sim", "const TAPE")],
+      scene: scene("recording"),
+      target: box(12, 779, 216, 40),
+      spotlight: true,
+    },
+    R03: {
+      source: ui("Tape::Playing { at, steps, dt } => {"),
+      scene: scene("replay"),
+      target: box(12, 779, 388, 40),
+      spotlight: true,
     },
 
     N01: { source: ui("fn nerd_stats(", "fn figures("), scene: scene("stats"), target: box(12, 121, 276, 252), spotlight: true },

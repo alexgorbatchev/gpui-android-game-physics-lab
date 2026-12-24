@@ -114,7 +114,7 @@ export const screens = [
       },
       {
         "code": "B05",
-        "x": 59,
+        "x": 292,
         "y": 62,
         "width": 108,
         "height": 40
@@ -321,6 +321,50 @@ export const screens = [
         "y": 798,
         "width": 84,
         "height": 24
+      }
+    ]
+  },
+  {
+    "name": "Driving, with a recorder",
+    "file": "driving-with-a-recorder.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "B12",
+        "x": 172,
+        "y": 60,
+        "width": 128,
+        "height": 44
+      },
+      {
+        "code": "G07",
+        "x": 270,
+        "y": 689,
+        "width": 120,
+        "height": 120
+      },
+      {
+        "code": "R01",
+        "x": 12,
+        "y": 779,
+        "width": 82,
+        "height": 40
+      }
+    ]
+  },
+  {
+    "name": "A replay",
+    "file": "a-replay.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "R03",
+        "x": 12,
+        "y": 779,
+        "width": 388,
+        "height": 40
       }
     ]
   },

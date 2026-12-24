@@ -13,8 +13,9 @@ use gpui::{
 };
 
 use crate::{
-    lab::{Lab, Reach, Tool},
+    lab::{Lab, Reach, Tool, supports},
     settings::{Engine, Paint, Route, Space, Tweaks},
+    sim::Tape,
     stats::{Bar, GRAPH},
 };
 
@@ -79,6 +80,9 @@ impl Render for Lab {
                                 .child(notice),
                         )
                     })
+                    .when(self.sim.records() && self.rendered.is_some(), |area| {
+                        area.child(self.recorder(cx))
+                    })
                     .children(self.updates.view(&cx.entity(), cx)),
             )
             .when(self.show_tweaks, |root| root.child(self.tweak_sheet(cx)))
@@ -101,6 +105,7 @@ impl Lab {
             "space",
             [("2D", Space::Flat), ("3D", Space::Solid)],
             space,
+            |_| false,
             Lab::enter,
             cx,
         );
@@ -112,6 +117,7 @@ impl Lab {
                 .filter(|engine| engine.space() == space)
                 .map(|engine| (engine.name(), engine)),
             engine,
+            |engine| !supports(engine, self.sim.scene),
             |lab, engine| lab.show(engine, lab.sim.scene),
             cx,
         );
@@ -120,9 +126,11 @@ impl Lab {
             "scene",
             self.scenes().map(|scene| (scene.name(), scene)),
             self.sim.scene,
-            |lab, scene| lab.show(lab.sim.engine, scene),
+            |scene| !supports(engine, scene),
+            Lab::open,
             cx,
-        );
+        )
+        .track_scroll(&self.strip);
         let colors = &cx.theme().colors;
         div()
             .flex()
@@ -155,6 +163,7 @@ impl Lab {
                 ("Blast", Tool::Blast),
             ],
             self.tool,
+            |_| false,
             |lab, tool| lab.tool = tool,
             cx,
         );
@@ -234,6 +243,80 @@ impl Lab {
                         |lab| lab.show_tweaks = !lab.show_tweaks,
                     )),
             )
+    }
+
+    /// Records the scene and plays it back, in an engine that can.
+    fn recorder(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let lab = cx.entity();
+        let theme = cx.theme();
+        let bar = div()
+            .absolute()
+            .bottom(px(12.0))
+            .left(px(12.0))
+            .flex()
+            .items_center()
+            .rounded(theme.radius(Radius::Lg))
+            .bg(gpui::hsla(0.61, 0.28, 0.06, 0.85))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(shield());
+        let press = |act: fn(&mut Lab)| update(&lab, move |lab, _: &gpui::ClickEvent| act(lab));
+        let clock = |shown: String| {
+            div()
+                .flex_none()
+                .pr(px(14.0))
+                .font_family(theme.mono_family.clone())
+                .text_size(theme.text_size(TextSize::Sm))
+                .child(shown)
+        };
+        match self.sim.tape() {
+            Tape::Off => bar.child(
+                button("record", "Record", Look::Plain, cx).on_click(press(|lab| lab.sim.record())),
+            ),
+            Tape::Recording(seconds) => bar
+                .pl(px(14.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(10.0))
+                        .mr(px(8.0))
+                        .rounded_full()
+                        .bg(rgb(0xff_5a_4a)),
+                )
+                .child(clock(format!("{seconds:.1} s")))
+                .child(
+                    button("rewind", "Stop and watch", Look::Plain, cx)
+                        .on_click(press(|lab| lab.sim.rewind(1.0 / lab.tweaks.hertz as f32))),
+                ),
+            Tape::Playing { at, steps, dt } => {
+                let (at, steps) = (f64::from(at.floor()), f64::from(steps));
+                let scrub = {
+                    let lab = lab.clone();
+                    move |value: f64, _: &mut Window, cx: &mut App| {
+                        lab.update(cx, |lab, cx| {
+                            lab.sim.scrub((value / steps) as f32);
+                            cx.notify();
+                        });
+                    }
+                };
+                bar.right(px(12.0))
+                    .child(
+                        button("resume", "End replay", Look::Plain, cx)
+                            .on_click(press(|lab| lab.sim.resume())),
+                    )
+                    .child(div().flex_1().min_w_0().pr(px(12.0)).child(slider(
+                        "replay",
+                        "Replay",
+                        at,
+                        (0.0, steps, 1.0),
+                        scrub,
+                    )))
+                    .child(clock(format!(
+                        "{:.1} / {:.1} s",
+                        at * f64::from(dt),
+                        steps * f64::from(dt)
+                    )))
+            }
+        }
     }
 
     /// The panel over the scene. Shorter while the tweak sheet is open.
@@ -496,6 +579,7 @@ impl Lab {
                         ("Sleep", Paint::Sleep),
                     ],
                     tweaks.paint,
+                    |_| false,
                     |lab, v| lab.tweak(Reach::Frame, |t| t.paint = v),
                     cx,
                 ),
@@ -557,6 +641,7 @@ impl Lab {
                         "samples",
                         [("Off", 1), ("2×", 2), ("4×", 4)],
                         tweaks.samples,
+                        |_| false,
                         |lab, v| lab.tweak(Reach::Frame, |t| t.samples = v),
                         cx,
                     ),
@@ -581,6 +666,7 @@ impl Lab {
                             "route",
                             [("Shared GPU", Route::Shared), ("Readback", Route::Readback)],
                             tweaks.route,
+                            |_| false,
                             |lab, v| lab.tweak(Reach::Frame, |t| t.route = v),
                             cx,
                         ),
@@ -693,13 +779,31 @@ pub fn button(
         .child(label)
 }
 
-/// One choice of a few, side by side. Labels keep their full width, and the strip scrolls
+/// Keeps a finger on what lies over the scene from reaching the scene, which takes hold of
+/// whatever a finger lands on.
+pub fn shield() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, (), window, _| {
+            window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && bounds.contains(&event.start_position) {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// One choice of a few, side by side. `faint` ones lead elsewhere. Labels keep their full width, and the strip scrolls
 /// sideways when they need more than the screen has.
 fn segments<T: Copy + PartialEq + 'static>(
     lab: &Entity<Lab>,
     id: &'static str,
     options: impl IntoIterator<Item = (&'static str, T)>,
     chosen: T,
+    faint: impl Fn(T) -> bool,
     choose: fn(&mut Lab, T),
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -707,6 +811,9 @@ fn segments<T: Copy + PartialEq + 'static>(
     let colors = &theme.colors;
     let options = options.into_iter().map(|(name, value)| {
         let on = value == chosen;
+        let muted = colors
+            .fg_muted
+            .opacity(if faint(value) { 0.6 } else { 1.0 });
         div()
             .id(name)
             .flex()
@@ -718,7 +825,7 @@ fn segments<T: Copy + PartialEq + 'static>(
             .px(px(11.0))
             .rounded(theme.radius(Radius::Md))
             .cursor_pointer()
-            .text_color(if on { colors.fg } else { colors.fg_muted })
+            .text_color(if on { colors.fg } else { muted })
             .when(on, |segment| {
                 segment
                     .bg(colors.active)
@@ -733,16 +840,12 @@ fn segments<T: Copy + PartialEq + 'static>(
     });
     div()
         .id(id)
+        .flex()
+        .p(px(2.0))
         .overflow_x_scroll()
         .rounded(theme.radius(Radius::Lg))
         .bg(colors.sunken)
-        .child(
-            div()
-                .flex()
-                .min_w_full()
-                .p(px(2.0))
-                .children(options.collect::<Vec<_>>()),
-        )
+        .children(options.collect::<Vec<_>>())
 }
 
 #[expect(clippy::too_many_arguments, reason = "one call site, one row each")]
@@ -766,6 +869,30 @@ fn slider_row(
             });
         }
     };
+    row(
+        label,
+        slider(id, label, f64::from(value), (least, most, grain), change),
+    )
+    .child(
+        div()
+            .flex_none()
+            .w(px(52.0))
+            .text_right()
+            .font_family(cx.theme().mono_family.clone())
+            .text_size(cx.theme().text_size(TextSize::Sm))
+            .child(shown),
+    )
+    .into_any_element()
+}
+
+/// A slider that a finger can drag as well.
+fn slider(
+    id: &'static str,
+    label: &'static str,
+    value: f64,
+    (least, most, grain): (f64, f64, f64),
+    change: impl Fn(f64, &mut Window, &mut App) + Clone + 'static,
+) -> gpui::Div {
     let track = {
         let change = change.clone();
         canvas(
@@ -790,32 +917,19 @@ fn slider_row(
             },
         )
     };
-    row(
-        label,
-        div()
-            .relative()
-            .py(px(6.0))
-            .child(
-                Slider::new(id, f64::from(value))
-                    .label(label)
-                    .range(least, most)
-                    .step(grain)
-                    .on_change(change),
-            )
-            // GPUI turns a finger's drag into scrolling unless something claims it, and
-            // the slider alone answers only a mouse.
-            .child(track.absolute().inset_0()),
-    )
-    .child(
-        div()
-            .flex_none()
-            .w(px(52.0))
-            .text_right()
-            .font_family(cx.theme().mono_family.clone())
-            .text_size(cx.theme().text_size(TextSize::Sm))
-            .child(shown),
-    )
-    .into_any_element()
+    div()
+        .relative()
+        .py(px(6.0))
+        .child(
+            Slider::new(id, value)
+                .label(label)
+                .range(least, most)
+                .step(grain)
+                .on_change(change),
+        )
+        // GPUI turns a finger's drag into scrolling unless something claims it, and the
+        // slider alone answers only a mouse.
+        .child(track.absolute().inset_0())
 }
 
 /// The scene itself, and every way to touch it.

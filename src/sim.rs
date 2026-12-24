@@ -5,7 +5,7 @@ use std::time::Instant;
 use bevy::math::{Quat, Vec3};
 
 use crate::{
-    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Scene, Tie},
+    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
     worlds::{self, Cloth, Clutch, Counts, Outline, World},
 };
@@ -38,7 +38,29 @@ const STRAIN: f32 = 0.03;
 enum Held {
     Body(usize),
     Soft(Clutch),
+    /// The end of an arm, which moves itself to the finger.
+    Hand(usize),
 }
+
+/// What a recording is doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tape {
+    Off,
+    /// Seconds of it so far.
+    Recording(f32),
+    Playing {
+        /// Where it is and how long it is, in steps.
+        at: f32,
+        steps: u32,
+        /// Seconds a step.
+        dt: f32,
+    },
+}
+
+/// How long a car lies on its side or roof before it is set back on its wheels, in seconds.
+const ROLLED: f32 = 1.2;
+/// How long a recording may get, in seconds.
+const TAPE: f32 = 60.0;
 
 struct Grab {
     held: Held,
@@ -53,6 +75,13 @@ pub struct Sim {
     pub engine: Engine,
     pub scene: Scene,
     pub bodies: Vec<Body>,
+    pub trims: Vec<Trim>,
+    rig: Option<Rig>,
+    tape: Tape,
+    /// Seconds of the scene since it began.
+    clock: f32,
+    /// Seconds a car has been off its wheels.
+    rolled: f32,
     /// Soft bodies, which only the engine knows more about.
     soft: usize,
     /// Joints that can still break, and how hard each lot was pulled of late.
@@ -73,6 +102,8 @@ impl Sim {
             ties,
             blobs,
             sheets,
+            trims,
+            rig,
         } = scene.build(tweaks.bodies, height);
         let mut world = worlds::create(engine, tweaks);
         for body in &bodies {
@@ -87,6 +118,9 @@ impl Sim {
         for sheet in &sheets {
             world.hang(sheet);
         }
+        if let Some(rig) = &rig {
+            world.rig(rig, &bodies);
+        }
         let soft = blobs.len() + sheets.len();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
@@ -100,6 +134,11 @@ impl Sim {
             engine,
             scene,
             bodies,
+            trims,
+            rig,
+            tape: Tape::Off,
+            clock: 0.0,
+            rolled: 0.0,
             soft,
             ties: ties.into_iter().map(|tie| (tie, 0.0)).collect(),
             world,
@@ -120,6 +159,15 @@ impl Sim {
     }
 
     pub fn advance(&mut self, elapsed: f32, tweaks: &Tweaks) -> Tick {
+        if let Tape::Playing { at, steps, dt } = &mut self.tape {
+            let start = Instant::now();
+            *at = (*at + elapsed * tweaks.speed / *dt) % (*steps as f32 + 1.0);
+            self.world.seek(*at as u32);
+            return Tick {
+                cost: start.elapsed().as_secs_f32() * 1000.0,
+                ..Tick::default()
+            };
+        }
         let dt = 1.0 / tweaks.hertz as f32;
         self.owed += elapsed * tweaks.speed;
         let due = (self.owed / dt) as u32;
@@ -137,19 +185,40 @@ impl Sim {
     }
 
     pub fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        if let Tape::Playing { at, steps, .. } = &mut self.tape {
+            *at = (at.floor() + 1.0) % (*steps as f32 + 1.0);
+            self.world.seek(*at as u32);
+            return;
+        }
+        self.clock += dt;
         self.tug();
         self.world.step(dt, tweaks);
         if tweaks.tearing {
             self.snap(dt);
         }
         self.recycle();
+        self.right(dt);
+        if let Tape::Recording(seconds) = &mut self.tape {
+            *seconds += dt;
+            if *seconds >= TAPE {
+                self.rewind(dt);
+            }
+        }
     }
 
     /// Pulls what the finger holds toward it.
     fn tug(&mut self) {
+        if let Some(Rig::Arm { .. }) = self.rig
+            && self.grab.is_none()
+        {
+            // Left alone, the hand draws a wavy ring that takes in the towers.
+            let (z, x) = (self.clock * 0.7).sin_cos();
+            let y = 1.7 + 0.9 * (self.clock * 1.9).sin();
+            self.world.steer(Vec3::new(x * 3.4, y, z * 3.4));
+        }
         let Some(grab) = &mut self.grab else { return };
         let at = match &mut grab.held {
-            Held::Body(k) => Some(self.world.pose(*k).0),
+            Held::Body(k) | Held::Hand(k) => Some(self.world.pose(*k).0),
             Held::Soft(clutch) => self.world.held(clutch).or_else(|| {
                 // It tore. The finger keeps what is left where it was.
                 *clutch = self.world.regrip(grab.at)?;
@@ -165,6 +234,7 @@ impl Sim {
         match &grab.held {
             Held::Body(k) => self.world.push(*k, pull),
             Held::Soft(clutch) => self.world.tow(clutch, pull),
+            Held::Hand(_) => self.world.steer(grab.target),
         }
     }
 
@@ -202,6 +272,15 @@ impl Sim {
                 continue;
             }
             let at = self.world.pose(k).0;
+            if let Some(rig) = &self.rig
+                && rig.owns(k)
+            {
+                // All of a machine goes back to where it began.
+                if at.y < -15.0 && rig.lead() == Some(k) {
+                    self.shift(self.bodies[k].at, Quat::IDENTITY);
+                }
+                continue;
+            }
             let back = if flat && at.y < -1.5 {
                 Vec3::new(self.dice.spread(0.5), self.height * 0.95, 0.0)
             } else if flat && at.x.abs() > FLAT_HALF_WIDTH {
@@ -211,9 +290,43 @@ impl Sim {
             } else {
                 continue;
             };
-            self.world.place(k, back);
+            self.world.place(k, back, Quat::IDENTITY);
         }
         self.world.corral();
+    }
+
+    /// Sets a car that rolled over back on its wheels, facing the way it was.
+    fn right(&mut self, dt: f32) {
+        let Some(Rig::Car { chassis, .. }) = &self.rig else {
+            return;
+        };
+        let (at, turn) = self.world.pose(*chassis);
+        let resting = self.world.velocity(*chassis).length() < 1.0;
+        self.rolled = if resting && (turn * Vec3::Y).y < 0.5 {
+            self.rolled + dt
+        } else {
+            0.0
+        };
+        if self.rolled < ROLLED {
+            return;
+        }
+        let ahead = turn * Vec3::Z;
+        let upright = Quat::from_rotation_y(ahead.x.atan2(ahead.z));
+        self.shift(at + Vec3::Y * 0.8, upright);
+    }
+
+    /// Moves a whole machine so that the body that leads it is at `to`, turned by `turn` from
+    /// how it began.
+    fn shift(&mut self, to: Vec3, turn: Quat) {
+        let Some(rig) = &self.rig else { return };
+        let Some(lead) = rig.lead() else { return };
+        let from = self.bodies[lead].at;
+        for (k, body) in self.bodies.iter().enumerate() {
+            if rig.owns(k) && !body.fixed {
+                let at = to + turn * (body.at - from);
+                self.world.place(k, at, turn * body.turn);
+            }
+        }
     }
 
     pub fn pose(&self, body: usize) -> (Vec3, Quat) {
@@ -234,6 +347,96 @@ impl Sim {
 
     pub fn moving(&self) -> usize {
         self.soft + self.bodies.iter().filter(|body| !body.fixed).count()
+    }
+
+    pub fn tape(&self) -> Tape {
+        self.tape
+    }
+
+    /// Whether the engine can write down what happens and play it back.
+    pub fn records(&self) -> bool {
+        self.engine == Engine::Box3d
+    }
+
+    pub fn record(&mut self) {
+        self.world.record();
+        self.tape = Tape::Recording(0.0);
+    }
+
+    /// Ends the recording and plays it from the start. `dt` is what each step of it took.
+    pub fn rewind(&mut self, dt: f32) {
+        self.release();
+        self.tape = match self.world.rewind() {
+            Some(steps) => Tape::Playing { at: 0.0, steps, dt },
+            None => Tape::Off,
+        };
+    }
+
+    /// Shows the recording at `share` of its length.
+    pub fn scrub(&mut self, share: f32) {
+        if let Tape::Playing { at, steps, .. } = &mut self.tape {
+            *at = (share.clamp(0.0, 1.0) * *steps as f32).round();
+            self.world.seek(*at as u32);
+        }
+    }
+
+    /// Leaves the recording and goes on from where the scene was when it ended.
+    pub fn resume(&mut self) {
+        self.world.resume();
+        self.tape = Tape::Off;
+    }
+
+    /// Whether the scene has something for the stick to drive.
+    pub fn driven(&self) -> bool {
+        matches!(self.rig, Some(Rig::Car { .. } | Rig::Walker(_)))
+            && !matches!(self.tape, Tape::Playing { .. })
+    }
+
+    pub fn steer(&mut self, to: Vec3) {
+        if self.driven() {
+            self.world.steer(to);
+        }
+    }
+
+    /// Where the eye looks in a 3D scene, and how near it stands as a share of the usual.
+    pub fn view(&self) -> (Vec3, f32) {
+        // Above the middle, so that scenes sit in the lower half of the screen, clear of the
+        // stats.
+        let still = (Vec3::Y * 5.0, 1.0);
+        let Some(rig) = &self.rig else { return still };
+        let at = |lead: usize| self.world.pose(lead).0;
+        match rig {
+            Rig::Car { chassis, .. } => (at(*chassis) + Vec3::Y * 2.0, 0.6),
+            Rig::Walker(body) => (at(*body) + Vec3::Y * 1.8, 0.55),
+            Rig::Arm { .. } => (Vec3::Y * 2.8, 0.6),
+            Rig::Water(_) => (Vec3::Y * 2.5, 0.9),
+            Rig::Pulleys(_) | Rig::Wind => still,
+        }
+    }
+
+    pub fn water(&self) -> Option<Water> {
+        match self.rig {
+            Some(Rig::Water(water)) => Some(water),
+            _ => None,
+        }
+    }
+
+    /// The straight parts of every rope over a beam.
+    pub fn ropes(&self) -> Vec<[Vec3; 2]> {
+        let Some(Rig::Pulleys(pulleys)) = &self.rig else {
+            return Vec::new();
+        };
+        pulleys
+            .iter()
+            .flat_map(|pulley| {
+                let end = |side: usize| {
+                    let (at, turn) = self.world.pose(pulley.weights[side]);
+                    at + turn * pulley.knots[side]
+                };
+                let [left, right] = pulley.over;
+                [[end(0), left], [left, right], [right, end(1)]]
+            })
+            .collect()
     }
 
     pub fn contacts(&self) -> Vec<Vec3> {
@@ -260,7 +463,10 @@ impl Sim {
         self.bodies
             .iter()
             .enumerate()
-            .filter(|(_, body)| !body.fixed)
+            .filter(|(k, body)| {
+                // Nothing holds a walker but the ground.
+                !body.fixed && !matches!(self.rig, Some(Rig::Walker(walker)) if walker == *k)
+            })
             .filter_map(|(k, body)| {
                 let (at, turn) = self.world.pose(k);
                 let back = turn.inverse();
@@ -284,7 +490,16 @@ impl Sim {
             .filter(|(_, distance)| body.is_none_or(|(_, body)| *distance < body));
         self.grab = match (body, soft) {
             (_, Some((clutch, _))) => self.world.held(&clutch).map(|at| (Held::Soft(clutch), at)),
-            (Some((k, _)), None) => Some((Held::Body(k), self.world.pose(k).0)),
+            (Some((k, _)), None) => {
+                // Any part of a machine moves the whole.
+                let lead = self.rig.as_ref().filter(|rig| rig.owns(k));
+                let k = lead.and_then(Rig::lead).unwrap_or(k);
+                let held = match self.rig {
+                    Some(Rig::Arm { .. }) if lead.is_some() => Held::Hand(k),
+                    _ => Held::Body(k),
+                };
+                Some((held, self.world.pose(k).0))
+            }
             (None, None) => None,
         }
         .map(|(held, at)| {
@@ -303,7 +518,11 @@ impl Sim {
         if let Some(grab) = &mut self.grab {
             grab.target = ray.from + ray.along * grab.distance;
             if self.engine.space() == Space::Solid {
-                grab.target.y = grab.target.y.max(0.3);
+                let floor = match self.rig {
+                    Some(Rig::Water(water)) => water.low.y,
+                    _ => 0.0,
+                };
+                grab.target.y = grab.target.y.max(floor + 0.3);
             }
         }
     }
@@ -316,7 +535,7 @@ impl Sim {
     pub fn grabbed(&self) -> Option<[Vec3; 2]> {
         let grab = self.grab.as_ref()?;
         let at = match &grab.held {
-            Held::Body(k) => self.world.pose(*k).0,
+            Held::Body(k) | Held::Hand(k) => self.world.pose(*k).0,
             Held::Soft(clutch) => self.world.held(clutch).unwrap_or(grab.at),
         };
         Some([at, grab.target])
@@ -376,8 +595,16 @@ impl Sim {
             Space::Solid => 16.0,
         };
         let strength = tap * (1.0 + 0.8 * charge);
+        if self.world.blast(center, reach, strength) {
+            return;
+        }
         for k in 0..self.bodies.len() {
-            if self.bodies[k].fixed {
+            let rig = self.rig.as_ref().filter(|rig| rig.owns(k));
+            // The parts of a machine follow the one that leads it.
+            let led = rig.is_some_and(|rig| {
+                matches!(rig, Rig::Walker(_) | Rig::Arm { .. }) || rig.lead() != Some(k)
+            });
+            if self.bodies[k].fixed || led {
                 continue;
             }
             let away = self.world.pose(k).0 - center;
@@ -389,7 +616,6 @@ impl Sim {
             let velocity = self.world.velocity(k) + out * (1.0 - distance / reach);
             self.world.push(k, velocity);
         }
-        self.world.blast(center, reach, strength);
     }
 }
 

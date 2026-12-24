@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
-use crate::settings::Space;
+use crate::settings::{Engine, Space};
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
 pub const FLAT_HALF_WIDTH: f32 = 5.0;
@@ -15,6 +15,11 @@ pub const FLAT_HALF_WIDTH: f32 = 5.0;
 pub const FLOOR_HALF: f32 = 11.0;
 /// How many palette colors moving bodies cycle through.
 pub const COLORS: u8 = 6;
+/// Palette colors that only parts of machines wear.
+pub const RUBBER: u8 = 17;
+pub const PALE: u8 = 18;
+/// What stands on the floor and never moves, so it stands out from it.
+pub const STONE: u8 = 19;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -26,6 +31,8 @@ pub enum Shape {
     Capsule(f32, f32),
     /// A regular polygon, by corners and radius. Flat scenes only.
     Polygon(u8, f32),
+    /// Half the width, then the radius. Its axle lies along x. 3D scenes only.
+    Wheel(f32, f32),
 }
 
 impl Shape {
@@ -35,6 +42,7 @@ impl Shape {
             Self::Ball(r) | Self::Polygon(_, r) => Vec3::splat(r),
             Self::Cuboid(half) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
+            Self::Wheel(half, r) => Vec3::new(half, r, r),
         }
     }
 
@@ -79,8 +87,20 @@ impl Body {
         }
     }
 
+    fn stone(shape: Shape, at: Vec3) -> Self {
+        Self {
+            color: STONE,
+            ..Self::wall(shape, at)
+        }
+    }
+
     fn color(mut self, k: usize) -> Self {
         self.color = (k % COLORS as usize) as u8;
+        self
+    }
+
+    fn density(mut self, density: f32) -> Self {
+        self.density = density;
         self
     }
 
@@ -131,6 +151,86 @@ pub struct Sheet {
     pub color: u8,
 }
 
+/// A box that rides on a body for show. Nothing collides with it.
+#[derive(Clone, Copy, Debug)]
+pub struct Trim {
+    pub body: usize,
+    /// From the body's middle.
+    pub at: Vec3,
+    pub half: Vec3,
+    pub color: u8,
+}
+
+/// Turns one link of an arm about an axis.
+#[derive(Clone, Copy, Debug)]
+pub struct Hinge {
+    /// Both in world space, where the bodies start.
+    pub anchor: Vec3,
+    pub axis: Vec3,
+}
+
+/// Two weights on one rope that runs over a beam.
+#[derive(Clone, Copy, Debug)]
+pub struct Pulley {
+    pub weights: [usize; 2],
+    /// Where the rope is tied to each weight, from its middle.
+    pub knots: [Vec3; 2],
+    /// Where it comes down from the beam, above each weight.
+    pub over: [Vec3; 2],
+    /// What hangs down on both sides together.
+    pub length: f32,
+}
+
+/// The box that water fills.
+#[derive(Clone, Copy, Debug)]
+pub struct Water {
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+/// What an engine drives or acts on by itself, beyond bodies and plain joints.
+#[derive(Clone, Debug)]
+pub enum Rig {
+    /// Faces z. The front wheels come first.
+    Car {
+        chassis: usize,
+        wheels: [usize; 4],
+    },
+    /// A capsule that stays upright and goes where it is told.
+    Walker(usize),
+    /// From the fixed foot to the hand. Each hinge joins a link to the next one.
+    Arm {
+        links: Vec<usize>,
+        hinges: Vec<Hinge>,
+    },
+    Pulleys(Vec<Pulley>),
+    Water(Water),
+    Wind,
+}
+
+impl Rig {
+    /// The body that stands for the whole machine: what a finger moves when it holds any
+    /// part, and what the eye follows.
+    pub fn lead(&self) -> Option<usize> {
+        match self {
+            Self::Car { chassis, .. } => Some(*chassis),
+            Self::Walker(body) => Some(*body),
+            Self::Arm { links, .. } => links.last().copied(),
+            Self::Pulleys(_) | Self::Water(_) | Self::Wind => None,
+        }
+    }
+
+    /// Whether `body` is a part of the machine.
+    pub fn owns(&self, body: usize) -> bool {
+        match self {
+            Self::Car { chassis, wheels } => *chassis == body || wheels.contains(&body),
+            Self::Walker(walker) => *walker == body,
+            Self::Arm { links, .. } => links.contains(&body),
+            Self::Pulleys(_) | Self::Water(_) | Self::Wind => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Recipe {
     pub bodies: Vec<Body>,
@@ -138,6 +238,8 @@ pub struct Recipe {
     pub ties: Vec<Tie>,
     pub blobs: Vec<Blob>,
     pub sheets: Vec<Sheet>,
+    pub trims: Vec<Trim>,
+    pub rig: Option<Rig>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,40 +250,65 @@ pub enum Scene {
     Chains,
     Ragdolls,
     Jelly,
+    Tank,
+    Breeze,
     Heap,
+    Car,
+    Walker,
+    Arm,
+    Cloth,
+    Pool,
+    Flags,
+    Pulleys,
     Wrecking,
     Dominoes,
     Bridge,
-    Cloth,
 }
 
 impl Scene {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 19] = [
         Self::Pile,
         Self::Pyramid,
         Self::Galton,
         Self::Chains,
         Self::Ragdolls,
         Self::Jelly,
+        Self::Tank,
+        Self::Breeze,
         Self::Heap,
+        Self::Car,
+        Self::Walker,
+        Self::Arm,
+        Self::Cloth,
+        Self::Pool,
+        Self::Flags,
+        Self::Pulleys,
         Self::Wrecking,
         Self::Dominoes,
         Self::Bridge,
-        Self::Cloth,
     ];
 
-    pub fn space(self) -> Space {
+    /// The engines that run it. The others lack what it shows.
+    pub fn engines(self) -> &'static [Engine] {
+        use Engine::{Avian3d, Box2d, Box3d, Rapier2d, Rapier3d};
         match self {
-            Self::Pile
-            | Self::Pyramid
-            | Self::Galton
-            | Self::Chains
-            | Self::Ragdolls
-            | Self::Jelly => Space::Flat,
-            Self::Heap | Self::Wrecking | Self::Dominoes | Self::Bridge | Self::Cloth => {
-                Space::Solid
+            Self::Pile | Self::Pyramid | Self::Galton | Self::Chains | Self::Ragdolls => {
+                &[Rapier2d, Box2d]
             }
+            Self::Jelly => &[Rapier2d],
+            Self::Tank | Self::Breeze => &[Box2d],
+            Self::Heap | Self::Walker | Self::Wrecking | Self::Dominoes | Self::Bridge => {
+                &[Rapier3d, Box3d, Avian3d]
+            }
+            Self::Car => &[Rapier3d, Box3d],
+            Self::Arm | Self::Cloth => &[Rapier3d],
+            Self::Pool | Self::Flags => &[Box3d],
+            Self::Pulleys => &[Avian3d],
         }
+    }
+
+    pub fn space(self) -> Space {
+        self.engines()[0].space()
     }
 
     pub fn name(self) -> &'static str {
@@ -192,10 +319,16 @@ impl Scene {
             Self::Chains => "Chains",
             Self::Ragdolls => "Ragdolls",
             Self::Jelly => "Jelly",
+            Self::Tank | Self::Pool => "Water",
+            Self::Breeze | Self::Flags => "Wind",
+            Self::Car => "Car",
+            Self::Walker => "Walker",
+            Self::Arm => "Robot arm",
+            Self::Cloth => "Cloth",
+            Self::Pulleys => "Pulleys",
             Self::Wrecking => "Wrecking ball",
             Self::Dominoes => "Dominoes",
             Self::Bridge => "Bridge",
-            Self::Cloth => "Cloth",
         }
     }
 
@@ -205,7 +338,12 @@ impl Scene {
         let mut recipe = Recipe::default();
         match self.space() {
             Space::Flat => arena(&mut recipe, height, self == Self::Galton),
-            Space::Solid => floor(&mut recipe),
+            // It has a hole for the water.
+            Space::Solid if self == Self::Pool => {}
+            Space::Solid => floor(
+                &mut recipe,
+                if self == Self::Car { TRACK } else { FLOOR_HALF },
+            ),
         }
         let mut dice = Dice(0x9E37_79B9);
         match self {
@@ -254,6 +392,14 @@ impl Scene {
             Self::Dominoes => dominoes(&mut recipe, count),
             Self::Bridge => bridge(&mut recipe, count, &mut dice),
             Self::Cloth => cloth(&mut recipe, count, &mut dice),
+            Self::Tank => tank(&mut recipe, count, height, &mut dice),
+            Self::Breeze => breeze(&mut recipe, count, height, &mut dice),
+            Self::Car => car(&mut recipe, count),
+            Self::Walker => walker(&mut recipe, count, &mut dice),
+            Self::Arm => arm(&mut recipe, count),
+            Self::Pool => pool(&mut recipe, count, &mut dice),
+            Self::Flags => flags(&mut recipe, count, &mut dice),
+            Self::Pulleys => pulleys(&mut recipe, count, &mut dice),
         }
         recipe
     }
@@ -329,9 +475,9 @@ fn arena(recipe: &mut Recipe, height: f32, open: bool) {
     }
 }
 
-fn floor(recipe: &mut Recipe) {
+fn floor(recipe: &mut Recipe, half: f32) {
     recipe.bodies.push(Body::wall(
-        Shape::Cuboid(Vec3::new(FLOOR_HALF, 0.5, FLOOR_HALF)),
+        Shape::Cuboid(Vec3::new(half, 0.5, half)),
         Vec3::new(0.0, -0.5, 0.0),
     ));
 }
@@ -626,6 +772,371 @@ fn cloth(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
             column as f32 - 2.5,
             0.8 + (row / 3) as f32,
             side * (2.5 + (row % 3) as f32),
+        );
+        recipe.bodies.push(body);
+    }
+}
+
+/// How dense things in water are, against water itself, by color.
+const DENSITIES: [f32; COLORS as usize] = [1.6, 0.8, 0.3, 0.5, 1.15, 0.15];
+
+fn tank(recipe: &mut Recipe, count: usize, height: f32, dice: &mut Dice) {
+    recipe.rig = Some(Rig::Water(Water {
+        low: Vec3::new(-FLAT_HALF_WIDTH, 0.1, 0.0),
+        high: Vec3::new(FLAT_HALF_WIDTH, height * 0.4, 0.0),
+    }));
+    let raft = Shape::Cuboid(Vec3::new(1.5, 0.14, 1.0));
+    recipe.bodies.push(
+        Body::new(raft, Vec3::Y * height * 0.42)
+            .color(2)
+            .density(0.3),
+    );
+    for k in 0..count / 2 {
+        let body = flat_body(dice, k).at_grid(k, 9, 1.0, height * 0.5);
+        recipe
+            .bodies
+            .push(body.density(DENSITIES[k % DENSITIES.len()]));
+    }
+}
+
+/// Strings `count` plates out from `from` along x, each hinged to the one before, the first
+/// to body `pole`. In 3D, where the hinges stand upright, each has two points.
+fn flag(recipe: &mut Recipe, pole: usize, from: Vec3, count: usize, plate: Body, color: usize) {
+    let half = plate.shape.half_extents();
+    let edges: &[f32] = if half.z < 0.1 { &[-0.9, 0.9] } else { &[0.0] };
+    let pitch = half.x * 2.0 + 0.02;
+    let mut last = pole;
+    for k in 0..count {
+        let next = recipe.bodies.len();
+        let hinge = from + Vec3::X * pitch * k as f32;
+        let mut plate = plate.color(color);
+        plate.at = hinge + Vec3::X * pitch / 2.0;
+        recipe.bodies.push(plate);
+        for edge in edges {
+            recipe.joints.push(Joint {
+                a: last,
+                b: next,
+                anchor: hinge + Vec3::Y * half.y * *edge,
+                limits: None,
+            });
+        }
+        last = next;
+    }
+}
+
+fn breeze(recipe: &mut Recipe, count: usize, height: f32, dice: &mut Dice) {
+    recipe.rig = Some(Rig::Wind);
+    let plate = Body::new(Shape::Cuboid(Vec3::new(0.14, 0.04, 1.0)), Vec3::ZERO).density(8.0);
+    for (k, share) in [0.36, 0.52, 0.68].into_iter().enumerate() {
+        let x = (k as f32 - 1.0) * 3.0;
+        let top = height * share;
+        let post = Shape::Cuboid(Vec3::new(0.05, top / 2.0, 1.0));
+        let pole = recipe.bodies.len();
+        recipe
+            .bodies
+            .push(Body::wall(post, Vec3::new(x, top / 2.0, 0.0)));
+        let from = Vec3::new(x, top, 0.0);
+        flag(recipe, pole, from, 7, plate, k);
+    }
+    for k in 0..count / 4 {
+        let body = flat_body(dice, k).at_grid(k, 9, 1.0, height * 0.1);
+        recipe.bodies.push(body.density(0.4 + (k % 4) as f32 * 0.6));
+    }
+}
+
+/// Half the side of the car's floor, in meters.
+const TRACK: f32 = 20.0;
+
+fn car(recipe: &mut Recipe, count: usize) {
+    for side in [-1.0, 1.0] {
+        let edge = side * (TRACK - 0.2);
+        let long = Vec3::new(TRACK, 0.6, 0.2);
+        let bodies = [
+            (long, Vec3::new(0.0, 0.6, edge)),
+            (Vec3::new(0.2, 0.6, TRACK), Vec3::new(edge, 0.6, 0.0)),
+        ];
+        for (half, at) in bodies {
+            recipe.bodies.push(Body::wall(Shape::Cuboid(half), at));
+        }
+    }
+    // Ramps to jump, and a washboard for the suspension.
+    for (x, z, turn) in [(0.0, -3.0, 0.0), (10.0, 9.0, 1.9), (-11.0, 4.0, 3.6)] {
+        let mut ramp = Body::stone(
+            Shape::Cuboid(Vec3::new(1.8, 0.2, 2.6)),
+            Vec3::new(x, 0.32, z),
+        );
+        ramp.turn = Quat::from_rotation_y(turn) * Quat::from_rotation_x(-0.2);
+        recipe.bodies.push(ramp);
+    }
+    for k in 0..7 {
+        let at = Vec3::new(-9.0, -0.02, -14.0 + k as f32 * 1.3);
+        recipe
+            .bodies
+            .push(Body::stone(Shape::Capsule(2.0, 0.17), at).angle(FRAC_PI_2));
+    }
+    // Two walls of crates to drive through.
+    let half = Vec3::new(0.45, 0.35, 0.35);
+    for k in 0..count / 3 {
+        let (row, column) = (k / 12, k % 12);
+        let (side, column) = (column / 6, column % 6);
+        let x = (column as f32 - 2.5) * 0.93 + (row % 2) as f32 * 0.4 - 0.2;
+        let mut at = Vec3::new(x, half.y + row as f32 * 0.7, 8.0);
+        if side == 1 {
+            at += Vec3::new(8.0, 0.0, -14.0);
+        }
+        recipe
+            .bodies
+            .push(Body::new(Shape::Cuboid(half), at).color(row).density(0.3));
+    }
+    let start = Vec3::new(0.0, 0.0, -13.0);
+    let chassis = recipe.bodies.len();
+    let hull = Shape::Cuboid(Vec3::new(0.75, 0.22, 1.5));
+    recipe
+        .bodies
+        .push(Body::new(hull, start + Vec3::Y * 0.8).color(1).density(4.0));
+    recipe.trims.push(Trim {
+        body: chassis,
+        at: Vec3::new(0.0, 0.45, -0.3),
+        half: Vec3::new(0.6, 0.25, 0.75),
+        color: PALE,
+    });
+    let wheels = [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(x, z)| {
+        let wheel = recipe.bodies.len();
+        let at = start + Vec3::new(x * 0.95, 0.45, z * 1.0);
+        recipe.bodies.push(Body {
+            color: RUBBER,
+            ..Body::new(Shape::Wheel(0.15, 0.45), at).density(2.0)
+        });
+        // A spoke, to see it turn.
+        recipe.trims.push(Trim {
+            body: wheel,
+            at: Vec3::ZERO,
+            half: Vec3::new(0.17, 0.3, 0.07),
+            color: PALE,
+        });
+        wheel
+    });
+    recipe.rig = Some(Rig::Car { chassis, wheels });
+}
+
+fn walker(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    let deck = 2.0;
+    recipe.bodies.push(Body::stone(
+        Shape::Cuboid(Vec3::new(2.5, deck / 2.0, 2.0)),
+        Vec3::new(0.0, deck / 2.0, -3.5),
+    ));
+    // Taller than the round foot of a capsule can slide up.
+    let steps = 4;
+    let (rise, run) = (deck / (steps + 1) as f32, 0.55);
+    for k in 0..steps {
+        let height = rise * (steps - k) as f32;
+        recipe.bodies.push(Body::stone(
+            Shape::Cuboid(Vec3::new(1.5, height / 2.0, run / 2.0)),
+            Vec3::new(0.0, height / 2.0, -1.5 + run * (k as f32 + 0.5)),
+        ));
+    }
+    // A slope up the side, for those who cannot climb the steps.
+    let slope = 0.4_f32;
+    let length = deck / slope.sin();
+    let half = Vec3::new(length / 2.0, 0.15, 1.2);
+    let middle = Vec3::new(2.5 + length * slope.cos() / 2.0, deck / 2.0, -3.5);
+    let down = Quat::from_rotation_z(-slope);
+    let mut ramp = Body::stone(Shape::Cuboid(half), middle - down * Vec3::Y * half.y);
+    ramp.turn = down;
+    recipe.bodies.push(ramp);
+    for k in 0..count / 5 {
+        let size = 0.25 + dice.unit() * 0.15;
+        let turn = Vec2::from_angle(k as f32 * 0.7);
+        let at = turn * (5.5 + (k % 3) as f32 * 1.1) + Vec2::new(0.0, 1.0);
+        if at.y < 0.0 {
+            continue;
+        }
+        let mut crate_ = Body::new(
+            Shape::Cuboid(Vec3::splat(size)),
+            Vec3::new(at.x, size, at.y),
+        )
+        .color(k)
+        .density(0.4);
+        crate_.turn = Quat::from_rotation_y(dice.spread(1.0));
+        recipe.bodies.push(crate_);
+    }
+    let body = recipe.bodies.len();
+    recipe
+        .bodies
+        .push(Body::new(Shape::Capsule(0.45, 0.35), Vec3::new(0.0, 0.9, 3.6)).color(2));
+    // Eyes, to see which way it faces.
+    for x in [-0.13, 0.13] {
+        recipe.trims.push(Trim {
+            body,
+            at: Vec3::new(x, 0.5, 0.3),
+            half: Vec3::new(0.06, 0.09, 0.05),
+            color: RUBBER,
+        });
+    }
+    recipe.rig = Some(Rig::Walker(body));
+}
+
+fn arm(recipe: &mut Recipe, count: usize) {
+    let mut links = vec![recipe.bodies.len()];
+    recipe.bodies.push(Body::stone(
+        Shape::Cuboid(Vec3::new(0.8, 0.3, 0.8)),
+        Vec3::Y * 0.3,
+    ));
+    let mut hinges = Vec::new();
+    let mut at = Vec3::Y * 0.6;
+    let mut turn = Quat::IDENTITY;
+    // Each link: its half size, how far it bends from the last one, and about which axis.
+    let parts = [
+        (Vec3::new(0.5, 0.35, 0.5), Vec3::Y, 0.0, 4),
+        (Vec3::new(0.22, 1.3, 0.22), Vec3::X, 0.5, 1),
+        (Vec3::new(0.18, 1.15, 0.18), Vec3::X, 1.3, 2),
+        (Vec3::new(0.14, 0.4, 0.14), Vec3::X, 0.7, 1),
+    ];
+    for (half, axis, bend, color) in parts {
+        hinges.push(Hinge {
+            anchor: at,
+            axis: turn * axis,
+        });
+        turn *= Quat::from_axis_angle(axis, bend);
+        links.push(recipe.bodies.len());
+        let mut link = Body::new(Shape::Cuboid(half), at + turn * Vec3::Y * half.y).color(color);
+        link.turn = turn;
+        recipe.bodies.push(link);
+        at += turn * Vec3::Y * half.y * 2.0;
+    }
+    if let Some(&body) = links.last() {
+        recipe.trims.push(Trim {
+            body,
+            at: Vec3::Y * 0.4,
+            half: Vec3::new(0.3, 0.08, 0.2),
+            color: PALE,
+        });
+    }
+    recipe.rig = Some(Rig::Arm { links, hinges });
+    // Towers around it, to knock down.
+    let half = Vec3::new(0.3, 0.3, 0.3);
+    let towers = (count / 20).clamp(1, 14);
+    for k in 0..count / 4 {
+        let (tower, level) = (k % towers, k / towers);
+        let out = Vec2::from_angle((tower as f32 + 0.5) / towers as f32 * std::f32::consts::TAU);
+        let at = out * 3.6;
+        let at = Vec3::new(at.x, half.y + level as f32 * half.y * 2.0, at.y);
+        recipe
+            .bodies
+            .push(Body::new(Shape::Cuboid(half), at).color(tower).density(0.3));
+    }
+}
+
+fn pool(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    let (half, deep) = (5.5, 4.0);
+    let rim = (FLOOR_HALF - half) / 2.0;
+    let mid = half + rim;
+    let slabs = [
+        (
+            Vec3::new(FLOOR_HALF, deep / 2.0, rim),
+            Vec3::new(0.0, 0.0, mid),
+        ),
+        (
+            Vec3::new(FLOOR_HALF, deep / 2.0, rim),
+            Vec3::new(0.0, 0.0, -mid),
+        ),
+        (Vec3::new(rim, deep / 2.0, half), Vec3::new(mid, 0.0, 0.0)),
+        (Vec3::new(rim, deep / 2.0, half), Vec3::new(-mid, 0.0, 0.0)),
+    ];
+    for (size, at) in slabs {
+        let at = at - Vec3::Y * deep / 2.0;
+        recipe.bodies.push(Body::wall(Shape::Cuboid(size), at));
+    }
+    recipe.bodies.push(Body::wall(
+        Shape::Cuboid(Vec3::new(FLOOR_HALF, 0.25, FLOOR_HALF)),
+        Vec3::Y * (-deep - 0.25),
+    ));
+    recipe.rig = Some(Rig::Water(Water {
+        low: Vec3::new(-half, -deep, -half),
+        high: Vec3::new(half, -0.35, half),
+    }));
+    let raft = Shape::Cuboid(Vec3::new(1.6, 0.2, 1.1));
+    recipe.bodies.push(
+        Body::new(raft, Vec3::new(2.0, 0.2, 2.0))
+            .color(2)
+            .density(0.3),
+    );
+    for k in 0..count / 2 {
+        let mut body = solid_body(dice, k);
+        body.at.y += 1.0;
+        recipe
+            .bodies
+            .push(body.density(DENSITIES[k % DENSITIES.len()]));
+    }
+}
+
+fn flags(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    recipe.rig = Some(Rig::Wind);
+    let plate = Body::new(Shape::Cuboid(Vec3::new(0.24, 0.75, 0.03)), Vec3::ZERO).density(5.0);
+    for k in 0..3 {
+        let foot = Vec3::new(k as f32 * 4.5 - 6.0, 0.0, k as f32 * -2.5 + 2.0);
+        let half = 2.6 + k as f32 * 0.5;
+        let pole = recipe.bodies.len();
+        let post = Shape::Capsule(half, 0.09);
+        recipe.bodies.push(Body::wall(post, foot + Vec3::Y * half));
+        let from = foot + Vec3::new(0.12, half * 2.0 - 0.8, 0.0);
+        flag(recipe, pole, from, 6, plate, k);
+    }
+    for k in 0..count / 3 {
+        let mut body = solid_body(dice, k);
+        body.at.y = 0.5 + (k / 20) as f32;
+        body.at.x *= 2.0;
+        body.at.z *= 2.0;
+        recipe
+            .bodies
+            .push(body.density(0.15 + (k % 4) as f32 * 0.25));
+    }
+}
+
+fn pulleys(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
+    let (rail, reach) = (7.0, 5.4);
+    for x in [-1.0, 1.0] {
+        let post = Shape::Capsule(rail / 2.0, 0.14);
+        recipe
+            .bodies
+            .push(Body::wall(post, Vec3::new(x * reach, rail / 2.0, 0.0)));
+    }
+    let beam = Shape::Capsule(reach, 0.14);
+    recipe
+        .bodies
+        .push(Body::wall(beam, Vec3::Y * rail).angle(FRAC_PI_2));
+    let mut all = Vec::new();
+    for k in 0..4 {
+        let x = k as f32 * 2.5 - 3.75;
+        // Uneven pairs, so each starts to move at once.
+        let sizes = [0.42, 0.42 + (k % 2) as f32 * 0.08 + 0.03];
+        let heights = [2.2 + k as f32 * 0.4, 4.6 - k as f32 * 0.3];
+        let mut pulley = Pulley {
+            weights: [0; 2],
+            knots: [Vec3::ZERO; 2],
+            over: [Vec3::ZERO; 2],
+            length: 0.0,
+        };
+        for side in 0..2 {
+            let (half, y) = (sizes[side], heights[side]);
+            let at = Vec3::new(x + side as f32 * 1.2 - 0.6, y, 0.0);
+            pulley.weights[side] = recipe.bodies.len();
+            pulley.knots[side] = Vec3::Y * half;
+            pulley.over[side] = at.with_y(rail);
+            pulley.length += rail - y - half;
+            let body = Body::new(Shape::Cuboid(Vec3::splat(half)), at);
+            recipe.bodies.push(body.color(k * 2 + side));
+        }
+        all.push(pulley);
+    }
+    recipe.rig = Some(Rig::Pulleys(all));
+    for k in 0..count / 8 {
+        let mut body = solid_body(dice, k);
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+        body.at = Vec3::new(
+            (k / 2 % 6) as f32 * 1.4 - 3.5,
+            0.6 + (k / 36) as f32,
+            side * (2.4 + (k / 12 % 3) as f32 * 1.1),
         );
         recipe.bodies.push(body);
     }

@@ -1,9 +1,19 @@
 use bevy::math::{Mat3, Quat, Vec3};
-use rapier3d::prelude::*;
+use rapier3d::{
+    control::{
+        CharacterAutostep, CharacterLength, DynamicRayCastVehicleController,
+        KinematicCharacterController, WheelTuning,
+    },
+    math::DVector,
+    prelude::*,
+};
 
-use super::{Cloth, Clutch, Counts, World};
+use super::{
+    Cloth, Clutch, Counts, World,
+    rig::{self, Gait},
+};
 use crate::{
-    scene::{Body, Joint, Shape, Sheet},
+    scene::{Body, Joint, Rig, Shape, Sheet},
     settings::Tweaks,
     sim::Ray,
 };
@@ -22,12 +32,37 @@ const HANDFUL: f32 = 0.35;
 /// Where a piece of cloth that fell off the floor is forgotten.
 const ABYSS: f32 = -15.0;
 
+/// How hard the car's tires push it, in m/s², and how hard it brakes.
+const ENGINE: f32 = 11.0;
+const BRAKE: f32 = 0.05;
+/// How firmly an arm's motors hold it.
+const STIFFNESS: f32 = 220.0;
+const DAMPING: f32 = 26.0;
+/// How far an arm's hand aims ahead of where it is, in meters.
+const LUNGE: f32 = 1.2;
+
+/// A machine, and what it was last told.
+enum Machine {
+    Car {
+        car: DynamicRayCastVehicleController,
+        /// The bodies that show the wheels, which are only rays.
+        wheels: Vec<usize>,
+        to: Vec3,
+    },
+    Walker(Gait),
+    Arm {
+        hand: MultibodyJointHandle,
+        to: Option<Vec3>,
+    },
+}
+
 pub struct Rapier {
     world: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
     joints: Vec<ImpulseJointHandle>,
     /// The impulse each joint met at the start of the last step.
     jerks: Vec<f32>,
+    machine: Option<Machine>,
     tweaks: Tweaks,
 }
 
@@ -38,6 +73,7 @@ impl Rapier {
             bodies: Vec::new(),
             joints: Vec::new(),
             jerks: Vec::new(),
+            machine: None,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -95,6 +131,108 @@ impl Rapier {
     }
 }
 
+impl Rapier {
+    /// Moves the machine on before a step.
+    fn work(&mut self, dt: f32) {
+        let gravity = self.tweaks.gravity;
+        let world = &mut self.world;
+        match &mut self.machine {
+            None => {}
+            Some(Machine::Car { car, wheels, to }) => {
+                let chassis = &mut world.bodies[car.chassis];
+                if *to != Vec3::ZERO {
+                    chassis.wake_up(true);
+                }
+                let (lock, pedal) = rig::drive(chassis.position().rotation, *to);
+                let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
+                let mass = chassis.mass();
+                let short = (pedal * rig::DRIVE - speed).clamp(-1.0, 1.0);
+                for (k, wheel) in car.wheels_mut().iter_mut().enumerate() {
+                    wheel.engine_force = if pedal == 0.0 {
+                        0.0
+                    } else {
+                        short * ENGINE * mass / 4.0
+                    };
+                    wheel.brake = if pedal == 0.0 { BRAKE * mass } else { 0.0 };
+                    if k < 2 {
+                        wheel.steering += (lock - wheel.steering) * (dt * 10.0).min(1.0);
+                    }
+                }
+                let filter = QueryFilter::exclude_kinematic().exclude_rigid_body(car.chassis);
+                let queries = world.broad_phase.as_query_pipeline_mut(
+                    world.narrow_phase.query_dispatcher(),
+                    &mut world.bodies,
+                    &mut world.colliders,
+                    filter,
+                );
+                car.update_vehicle(dt, queries);
+                let turn = world.bodies[car.chassis].position().rotation;
+                let drift = world.bodies[car.chassis].linvel() * dt;
+                for (wheel, body) in car.wheels().iter().zip(wheels) {
+                    let turn = turn
+                        * Quat::from_rotation_y(wheel.steering)
+                        * Quat::from_rotation_x(wheel.rotation);
+                    world.bodies[self.bodies[*body]].set_next_kinematic_position(Pose::from_parts(
+                        wheel.center() + drift,
+                        turn,
+                    ));
+                }
+            }
+            Some(Machine::Walker(gait)) => {
+                let handle = self.bodies[gait.body];
+                let pose = *world.bodies[handle].position();
+                let stride = gait.stride(dt, gravity) * dt;
+                let shape = world.colliders[world.bodies[handle].colliders()[0]].shape();
+                let legs = KinematicCharacterController {
+                    offset: CharacterLength::Absolute(0.02),
+                    autostep: Some(CharacterAutostep {
+                        max_height: CharacterLength::Absolute(rig::STEP),
+                        min_width: CharacterLength::Absolute(0.2),
+                        include_dynamic_bodies: false,
+                    }),
+                    snap_to_ground: Some(CharacterLength::Absolute(0.3)),
+                    ..Default::default()
+                };
+                let queries = world.query_pipeline_with_filter(QueryFilter::only_fixed());
+                let moved = legs.move_shape(dt, &queries, shape, &pose, stride, |_| {});
+                if moved.grounded {
+                    gait.fall = 0.0;
+                }
+                let next = Pose::from_parts(pose.translation + moved.translation, gait.turn);
+                world.bodies[handle].set_next_kinematic_position(next);
+            }
+            Some(Machine::Arm { hand, to }) => {
+                let Some(to) = *to else { return };
+                let Some((arm, link)) = world.multibody_joints.get_mut(*hand) else {
+                    return;
+                };
+                let Some(tip) = arm.link(link).map(|link| *link.local_to_world()) else {
+                    return;
+                };
+                let to = tip.translation + (to - tip.translation).clamp_length_max(LUNGE);
+                let mut bends = DVector::zeros(arm.ndofs());
+                let options = InverseKinematicsOption {
+                    damping: 0.6,
+                    constrained_axes: JointAxesMask::LIN_AXES,
+                    ..Default::default()
+                };
+                let goal = Pose::from_parts(to, tip.rotation);
+                arm.inverse_kinematics(&world.bodies, link, &options, &goal, |_| true, &mut bends);
+                for k in 1..arm.num_links() {
+                    let Some(link) = arm.link_mut(k) else {
+                        continue;
+                    };
+                    world.bodies[link.rigid_body_handle()].wake_up(true);
+                    let bend = link.joint.coords()[3] + bends[link.assembly_id()];
+                    link.joint
+                        .data
+                        .set_motor_position(JointAxis::AngX, bend, STIFFNESS, DAMPING);
+                }
+            }
+        }
+    }
+}
+
 /// How far along a ray it meets a triangle, from either side.
 fn meets(ray: Ray, [a, b, c]: [Vec3; 3]) -> Option<f32> {
     let (ab, ac) = (b - a, c - a);
@@ -121,6 +259,9 @@ impl World for Rapier {
             Shape::Ball(r) | Shape::Polygon(_, r) => ColliderBuilder::ball(r),
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
+            Shape::Wheel(half, r) => {
+                ColliderBuilder::cylinder(half, r).rotation(Vec3::Z * std::f32::consts::FRAC_PI_2)
+            }
         };
         let (handle, _) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
@@ -196,7 +337,77 @@ impl World for Rapier {
         self.world.insert_soft_body(cloth);
     }
 
+    fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
+        self.machine = match rig {
+            Rig::Car { chassis, wheels } => {
+                let mut car = DynamicRayCastVehicleController::new(self.bodies[*chassis]);
+                (car.index_up_axis, car.index_forward_axis) = (1, 2);
+                let tuning = WheelTuning {
+                    suspension_stiffness: 60.0,
+                    suspension_compression: 6.0,
+                    suspension_damping: 8.0,
+                    max_suspension_travel: 0.3,
+                    friction_slip: 2.2,
+                    ..Default::default()
+                };
+                for &wheel in wheels {
+                    // The ray starts above the wheel, inside the chassis.
+                    let rest = 0.35;
+                    let from = bodies[wheel].at - bodies[*chassis].at + Vec3::Y * rest;
+                    let radius = bodies[wheel].shape.half_extents().y;
+                    car.add_wheel(from, Vec3::NEG_Y, Vec3::NEG_X, rest, radius, &tuning);
+                    let body = &mut self.world.bodies[self.bodies[wheel]];
+                    body.set_body_type(RigidBodyType::KinematicPositionBased, true);
+                    let collider = body.colliders()[0];
+                    self.world.remove_collider(collider);
+                }
+                Some(Machine::Car {
+                    car,
+                    wheels: wheels.to_vec(),
+                    to: Vec3::ZERO,
+                })
+            }
+            Rig::Walker(body) => {
+                self.world.bodies[self.bodies[*body]]
+                    .set_body_type(RigidBodyType::KinematicPositionBased, true);
+                Some(Machine::Walker(Gait::new(*body)))
+            }
+            Rig::Arm { links, hinges } => {
+                let mut hand = None;
+                for (pair, hinge) in links.windows(2).zip(hinges) {
+                    // A hinge turns about x of its own frame.
+                    let frame = Quat::from_rotation_arc(Vec3::X, hinge.axis);
+                    let local = |k: usize| {
+                        let back = bodies[k].turn.inverse();
+                        Pose::from_parts(back * (hinge.anchor - bodies[k].at), back * frame)
+                    };
+                    let joint = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
+                        .local_frame1(local(pair[0]))
+                        .local_frame2(local(pair[1]))
+                        .contacts_enabled(false);
+                    hand = self.world.insert_multibody_joint(
+                        self.bodies[pair[0]],
+                        self.bodies[pair[1]],
+                        joint,
+                    );
+                }
+                hand.map(|hand| Machine::Arm { hand, to: None })
+            }
+            Rig::Pulleys(_) | Rig::Water(_) | Rig::Wind => None,
+        };
+    }
+
+    fn steer(&mut self, to: Vec3) {
+        match &mut self.machine {
+            Some(Machine::Car { to: told, .. }) => *told = to,
+            Some(Machine::Walker(gait)) => gait.to = to,
+            Some(Machine::Arm { to: told, .. }) => *told = Some(to),
+            None => {}
+        }
+    }
+
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        self.work(dt);
         self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = tweaks.substeps as usize;
         self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
@@ -216,9 +427,9 @@ impl World for Rapier {
         self.world.bodies[self.bodies[body]].set_linvel(velocity, true);
     }
 
-    fn place(&mut self, body: usize, at: Vec3) {
+    fn place(&mut self, body: usize, at: Vec3, turn: Quat) {
         let body = &mut self.world.bodies[self.bodies[body]];
-        body.set_translation(at, true);
+        body.set_position(Pose::from_parts(at, turn), true);
         body.set_linvel(Vec3::ZERO, true);
         body.set_angvel(Vec3::ZERO, true);
     }
@@ -235,7 +446,7 @@ impl World for Rapier {
                 .contact_pairs()
                 .filter(|pair| pair.has_any_active_contact())
                 .count(),
-            joints: self.world.impulse_joints().count(),
+            joints: self.world.impulse_joints().count() + self.world.multibody_joints().count(),
             islands: None,
             memory: None,
         }
@@ -345,7 +556,7 @@ impl World for Rapier {
         }
     }
 
-    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) {
+    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) -> bool {
         for (_, body) in self.world.soft_bodies.iter_mut() {
             for k in 0..body.num_particles() {
                 let away = body.particle_position(k) - center;
@@ -359,6 +570,7 @@ impl World for Rapier {
             }
             body.wake_up();
         }
+        false
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

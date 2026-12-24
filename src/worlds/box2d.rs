@@ -1,12 +1,12 @@
 use bevy::math::{Quat, Vec3};
 use boxdd::{
-    BodyDef, BodyId, Capsule, Circle, JointId, Polygon, Position, RevoluteJointDef, Rot, ShapeDef,
-    ShapeId, Vec2, WorldDef,
+    BodyDef, BodyId, Capsule, Circle, ExplosionDef, JointId, Polygon, Position, RevoluteJointDef,
+    Rot, ShapeDef, ShapeId, Vec2, WorldDef,
 };
 
-use super::{Counts, World, angle};
+use super::{Counts, World, angle, rig};
 use crate::{
-    scene::{Body, Joint, Shape},
+    scene::{Body, Joint, Rig, Shape},
     settings::Tweaks,
 };
 
@@ -15,6 +15,9 @@ pub struct Box2d {
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
     joints: Vec<JointId>,
+    rig: Option<Rig>,
+    /// Seconds since the scene began.
+    time: f32,
     tweaks: Tweaks,
 }
 
@@ -31,6 +34,8 @@ impl Box2d {
             bodies: Vec::new(),
             shapes: Vec::new(),
             joints: Vec::new(),
+            rig: None,
+            time: 0.0,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -60,7 +65,7 @@ impl World for Box2d {
         );
         let surface = ShapeDef::default().density(body.density);
         let shape = match body.shape {
-            Shape::Ball(r) => {
+            Shape::Ball(r) | Shape::Wheel(_, r) => {
                 self.world
                     .create_circle_shape(id, surface, Circle::new(Vec2::ZERO, r))
             }
@@ -124,7 +129,36 @@ impl World for Box2d {
         self.world.destroy_joint(self.joints[joint]);
     }
 
+    fn rig(&mut self, rig: &Rig, _: &[Body]) {
+        self.rig = Some(rig.clone());
+    }
+
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        self.time += dt;
+        let wind = rig::breeze(self.time);
+        for &id in &self.shapes {
+            let Some(mut shape) = self.world.shape_mut(id) else {
+                continue;
+            };
+            match &self.rig {
+                Some(Rig::Water(water)) => {
+                    let still = Vec2::ZERO;
+                    shape.apply_buoyancy(
+                        Vec2::Y,
+                        position(water.high),
+                        1.0,
+                        still,
+                        2.5,
+                        1.0,
+                        false,
+                    );
+                }
+                Some(Rig::Wind) => {
+                    shape.apply_wind(Vec2::new(wind.x, 0.0), 1.0, 0.6, true);
+                }
+                _ => break,
+            }
+        }
         self.world.step(dt, tweaks.substeps as i32);
     }
 
@@ -148,9 +182,9 @@ impl World for Box2d {
         body.set_linear_velocity(Vec2::new(velocity.x, velocity.y));
     }
 
-    fn place(&mut self, body: usize, at: Vec3) {
+    fn place(&mut self, body: usize, at: Vec3, turn: Quat) {
         let mut body = self.body_mut(body);
-        body.set_transform(position(at), Rot::from_radians(0.0));
+        body.set_transform(position(at), Rot::from_radians(angle(turn)));
         body.set_linear_velocity(Vec2::ZERO);
         body.set_angular_velocity(0.0);
         body.set_awake(true);
@@ -194,6 +228,18 @@ impl World for Box2d {
                 }));
             }
         }
+    }
+
+    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) -> bool {
+        self.world.explode(ExplosionDef {
+            position: position(center),
+            radius: reach * 0.15,
+            falloff: reach * 0.85,
+            // Its push grows with a body's width, and the weight with its area.
+            impulse_per_length: strength * 0.4,
+            ..Default::default()
+        });
+        true
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

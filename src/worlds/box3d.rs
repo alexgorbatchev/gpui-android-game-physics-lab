@@ -1,16 +1,40 @@
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Mat3, Quat, Vec3};
 use boxddd::{
-    BodyId, BodyType, BoxHull, Capsule, Foundation, JointId, ShapeId, Sphere, SphericalJointDef,
-    Transform,
+    BodyId, BodyType, BoxHull, Capsule, CollisionPlane, ExplosionDef, Filter, Foundation, Hull,
+    JointId, QueryFilter, ShapeId, Sphere, SphericalJointDef, Transform, WheelJointDef,
+    WorldTransform, clip_vector, solve_planes,
 };
 
-use super::{Counts, World};
+use super::{
+    Counts, World,
+    rig::{self, Gait},
+    tape::{Player, Recording},
+};
 use crate::{
-    scene::{Body, Joint, Shape},
+    scene::{Body, Joint, Rig, Shape, Water},
     settings::Tweaks,
 };
 
 const ALIVE: &str = "Box3D owns the body";
+
+/// Marks the shapes that stand still, which are all a walker minds.
+const GROUND: u64 = 2;
+/// The most a wheel's motor turns with, in newton meters.
+const TORQUE: f32 = 18.0;
+/// Where bodies are kept that a recording has not come to yet.
+const NOWHERE: Vec3 = Vec3::new(0.0, -1000.0, 0.0);
+
+/// A machine, and what it was last told.
+enum Machine {
+    Car {
+        chassis: usize,
+        wheels: Vec<JointId>,
+        to: Vec3,
+    },
+    Walker(Gait, Capsule),
+    Water(Water),
+    Wind,
+}
 
 pub struct Box3d {
     foundation: &'static Foundation,
@@ -18,6 +42,11 @@ pub struct Box3d {
     bodies: Vec<BodyId>,
     shapes: Vec<ShapeId>,
     joints: Vec<JointId>,
+    machine: Option<Machine>,
+    /// Seconds since the scene began.
+    time: f32,
+    recording: Option<Recording>,
+    player: Option<Player>,
     tweaks: Tweaks,
 }
 
@@ -47,10 +76,110 @@ impl Box3d {
             bodies: Vec::new(),
             shapes: Vec::new(),
             joints: Vec::new(),
+            machine: None,
+            time: 0.0,
+            recording: None,
+            player: None,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
         this
+    }
+}
+
+impl Drop for Box3d {
+    fn drop(&mut self) {
+        if let Some(recording) = &self.recording {
+            recording.stop(&mut self.world);
+        }
+    }
+}
+
+impl Box3d {
+    /// Moves the machine on before a step.
+    fn work(&mut self, dt: f32) -> boxddd::Result<()> {
+        self.time += dt;
+        match &mut self.machine {
+            None => {}
+            Some(Machine::Car {
+                chassis,
+                wheels,
+                to,
+            }) => {
+                let id = self.bodies[*chassis];
+                let turn = self.world.body_rotation(id)?;
+                let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
+                let (lock, pedal) = rig::drive(turn, *to);
+                if pedal != 0.0 {
+                    self.world.set_body_awake(id, true)?;
+                }
+                for (k, &wheel) in wheels.iter().enumerate() {
+                    let radius = 0.45;
+                    self.world
+                        .set_wheel_joint_spin_motor_speed(wheel, pedal * rig::DRIVE / radius)?;
+                    if k < 2 {
+                        self.world
+                            .set_wheel_joint_target_steering_angle(wheel, lock)?;
+                    }
+                }
+            }
+            Some(Machine::Walker(gait, capsule)) => {
+                let id = self.bodies[gait.body];
+                let at = self.world.body_position(id)?;
+                let mut at = Vec3::new(at.x, at.y, at.z);
+                let stride = gait.stride(dt, self.tweaks.gravity);
+                let goal = at + stride * dt;
+                let filter = QueryFilter::new().mask_bits(GROUND);
+                let mut planes = Vec::new();
+                // The way Box3D's own mover goes: find what is in the way, solve for the
+                // nearest free spot, and sweep there.
+                for _ in 0..5 {
+                    planes = self
+                        .world
+                        .collide_mover(vector(at), capsule, filter)?
+                        .iter()
+                        .map(|found| CollisionPlane::new(found.plane, f32::MAX, true))
+                        .collect::<boxddd::Result<_>>()?;
+                    let mut by = goal - at;
+                    if !planes.is_empty() {
+                        let free = solve_planes(vector(by), &mut planes)?.delta;
+                        by = Vec3::new(free.x, free.y, free.z);
+                    }
+                    let share = self
+                        .world
+                        .cast_mover(vector(at), capsule, vector(by), filter)?;
+                    at += by * share;
+                    if by.length() < 0.001 {
+                        break;
+                    }
+                }
+                if !planes.is_empty() {
+                    gait.fall = clip_vector(vector(stride), &planes)?.y.min(0.0);
+                }
+                let target = WorldTransform::new(vector(at).into(), rotation(gait.turn));
+                self.world.set_body_target_transform(id, target, dt, true)?;
+            }
+            Some(Machine::Water(water)) => {
+                for (&id, &shape) in self.bodies.iter().zip(&self.shapes) {
+                    let at = self.world.body_position(id)?;
+                    let inside = (water.low.x..water.high.x).contains(&at.x)
+                        && (water.low.z..water.high.z).contains(&at.z);
+                    if inside && self.world.body_awake(id)? {
+                        let (up, still) = (vector(Vec3::Y), vector(Vec3::ZERO));
+                        let top = vector(water.high);
+                        self.world
+                            .apply_buoyancy(shape, up, top, 1.0, still, 2.5, 1.0, false)?;
+                    }
+                }
+            }
+            Some(Machine::Wind) => {
+                let wind = vector(rig::wind(self.time));
+                for &shape in &self.shapes {
+                    self.world.apply_shape_wind(shape, wind, 1.0, 0.5, true)?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -79,6 +208,10 @@ impl World for Box3d {
             .density(body.density)
             .friction(self.tweaks.friction)
             .restitution(self.tweaks.bounce)
+            .filter(Filter {
+                category_bits: if body.fixed { 1 | GROUND } else { 1 },
+                ..Default::default()
+            })
             .build();
         let shape = match body.shape {
             Shape::Ball(r) | Shape::Polygon(_, r) => {
@@ -96,6 +229,17 @@ impl World for Box3d {
                     r,
                 );
                 self.world.create_capsule_shape(id, &surface, &capsule)
+            }
+            Shape::Wheel(half, r) => {
+                let rim: Vec<boxddd::Vec3> = (0..48)
+                    .map(|k| {
+                        let (y, z) = (k as f32 / 24.0 * std::f32::consts::TAU).sin_cos();
+                        let side = if k < 24 { half } else { -half };
+                        boxddd::Vec3::new(side, y * r, z * r)
+                    })
+                    .collect();
+                let hull = Hull::from_points(rim, 48).expect("a wheel has size");
+                self.world.create_created_hull_shape(id, &surface, &hull)
             }
         }
         .expect("the shape is valid");
@@ -127,7 +271,91 @@ impl World for Box3d {
         }
     }
 
+    fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
+        self.machine = match rig {
+            Rig::Car { chassis, wheels } => {
+                // The suspension moves along x of this frame and the wheel spins about z.
+                let turn = Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X);
+                let turn = rotation(Quat::from_mat3(&turn));
+                let wheels =
+                    wheels
+                        .iter()
+                        .zip([true, true, false, false])
+                        .map(|(&wheel, front)| {
+                            let at = vector(bodies[wheel].at - bodies[*chassis].at);
+                            let joint =
+                                WheelJointDef::new(self.bodies[*chassis], self.bodies[wheel])
+                                    .local_frame_a(Transform::new(at, turn))
+                                    .local_frame_b(Transform::new(vector(Vec3::ZERO), turn))
+                                    .suspension(true, 4.0, 0.7)
+                                    .suspension_limit(true, -0.2, 0.2)
+                                    .spin_motor(true, 0.0, TORQUE)
+                                    .steering(front, 8.0, 1.0)
+                                    .steering_limit(front, -0.7, 0.7)
+                                    .target_steering(0.0, 200.0);
+                            self.world.create_joint(joint).expect("the joint is valid")
+                        });
+                let wheels = wheels.collect();
+                Some(Machine::Car {
+                    chassis: *chassis,
+                    wheels,
+                    to: Vec3::ZERO,
+                })
+            }
+            Rig::Walker(body) => {
+                self.world
+                    .set_body_type(self.bodies[*body], BodyType::Kinematic)
+                    .expect(ALIVE);
+                let Shape::Capsule(half, r) = bodies[*body].shape else {
+                    return;
+                };
+                let (low, high) = (vector(Vec3::NEG_Y * half), vector(Vec3::Y * half));
+                Some(Machine::Walker(
+                    Gait::new(*body),
+                    Capsule::new(low, high, r),
+                ))
+            }
+            Rig::Water(water) => Some(Machine::Water(*water)),
+            Rig::Wind => Some(Machine::Wind),
+            Rig::Arm { .. } | Rig::Pulleys(_) => None,
+        };
+    }
+
+    fn steer(&mut self, to: Vec3) {
+        match &mut self.machine {
+            Some(Machine::Car { to: told, .. }) => *told = to,
+            Some(Machine::Walker(gait, _)) => gait.to = to,
+            _ => {}
+        }
+    }
+
+    fn record(&mut self) {
+        self.recording = Recording::start(&mut self.world);
+    }
+
+    fn rewind(&mut self) -> Option<u32> {
+        let recording = self.recording.take()?;
+        recording.stop(&mut self.world);
+        let player = recording.play()?;
+        let steps = player.steps();
+        self.player = (steps > 0).then_some(player);
+        self.player.is_some().then_some(steps)
+    }
+
+    fn seek(&mut self, step: u32) {
+        if let Some(player) = &mut self.player {
+            player.seek(step);
+        }
+    }
+
+    fn resume(&mut self) {
+        self.player = None;
+    }
+
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        if let Err(error) = self.work(dt) {
+            log::error!("Box3D did not move the machine: {error}");
+        }
         if let Err(error) = self
             .world
             .step(dt, tweaks.substeps as i32)
@@ -138,6 +366,9 @@ impl World for Box3d {
     }
 
     fn pose(&self, body: usize) -> (Vec3, Quat) {
+        if let Some(player) = &self.player {
+            return player.pose(body).unwrap_or((NOWHERE, Quat::IDENTITY));
+        }
         let id = self.bodies[body];
         let at = self.world.body_position(id).expect(ALIVE);
         let turn = self.world.body_rotation(id).expect(ALIVE);
@@ -148,6 +379,9 @@ impl World for Box3d {
     }
 
     fn velocity(&self, body: usize) -> Vec3 {
+        if let Some(player) = &self.player {
+            return player.velocity(body);
+        }
         let velocity = self
             .world
             .body_linear_velocity(self.bodies[body])
@@ -163,10 +397,10 @@ impl World for Box3d {
             .expect(ALIVE);
     }
 
-    fn place(&mut self, body: usize, at: Vec3) {
+    fn place(&mut self, body: usize, at: Vec3, turn: Quat) {
         let id = self.bodies[body];
         self.world
-            .set_body_transform(id, vector(at), rotation(Quat::IDENTITY))
+            .set_body_transform(id, vector(at), rotation(turn))
             .and_then(|()| self.world.set_body_linear_velocity(id, vector(Vec3::ZERO)))
             .and_then(|()| self.world.set_body_angular_velocity(id, vector(Vec3::ZERO)))
             .and_then(|()| self.world.set_body_awake(id, true))
@@ -174,6 +408,9 @@ impl World for Box3d {
     }
 
     fn asleep(&self, body: usize) -> bool {
+        if let Some(player) = &self.player {
+            return player.asleep(body);
+        }
         !self.world.body_awake(self.bodies[body]).expect(ALIVE)
     }
 
@@ -189,6 +426,9 @@ impl World for Box3d {
     }
 
     fn contacts(&self, out: &mut Vec<Vec3>) {
+        if self.player.is_some() {
+            return;
+        }
         for &id in &self.bodies {
             let Ok(contacts) = self.world.body_contacts(id) else {
                 continue;
@@ -210,6 +450,21 @@ impl World for Box3d {
                 }));
             }
         }
+    }
+
+    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) -> bool {
+        let blast = ExplosionDef {
+            position: vector(center).into(),
+            radius: reach * 0.15,
+            falloff: reach * 0.85,
+            // Its push grows with the side a body shows, and the weight with its volume.
+            impulse_per_area: strength * 0.5,
+            ..Default::default()
+        };
+        if let Err(error) = self.world.explode(&blast) {
+            log::error!("Box3D did not explode: {error}");
+        }
+        true
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

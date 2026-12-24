@@ -1,7 +1,7 @@
 //! Colors shared by the 2D painter and the 3D materials.
 
 use crate::{
-    scene::COLORS,
+    scene::{Body, COLORS, STONE},
     settings::{Paint, Tweaks},
     sim::Sim,
 };
@@ -17,11 +17,13 @@ const BODIES: [u32; COLORS as usize] = [
 const HEAT: [u32; 8] = [
     0x2b_4a_9b, 0x2f_74_c0, 0x2f_a4_b8, 0x43_c0_8a, 0x9f_cf_4f, 0xf2_c1_3d, 0xf5_88_3a, 0xef_48_44,
 ];
+/// In the order of `scene::RUBBER`, `scene::PALE` and `scene::STONE`.
+const PARTS: [u32; 3] = [0x23_29_33, 0xe3_e8_ef, 0x62_72_8f];
 /// The speed that reads as hottest, in m/s.
 const FASTEST: f32 = 12.0;
 
 /// How many colors a body can take.
-pub const COUNT: usize = BODIES.len() + HEAT.len() + 3;
+pub const COUNT: usize = BODIES.len() + HEAT.len() + 3 + PARTS.len();
 
 /// The color numbered `slot`, as 0xRRGGBB.
 pub fn color(slot: usize) -> u32 {
@@ -32,18 +34,24 @@ pub fn color(slot: usize) -> u32 {
         k if k < rest => HEAT[k - heat],
         k if k == rest => FIXED,
         k if k == rest + 1 => ASLEEP,
-        _ => AWAKE,
+        k if k == rest + 2 => AWAKE,
+        k => PARTS[k - rest - 3],
     }
 }
 
 /// Which color `body` wears now.
 pub fn slot(sim: &Sim, body: usize, tweaks: &Tweaks) -> usize {
-    if sim.bodies[body].fixed {
-        return BODIES.len() + HEAT.len();
+    let Body { fixed, color, .. } = sim.bodies[body];
+    if fixed {
+        return if color == STONE {
+            STONE as usize
+        } else {
+            BODIES.len() + HEAT.len()
+        };
     }
     moving(
         tweaks.paint,
-        sim.bodies[body].color,
+        color,
         || sim.velocity(body).length(),
         || sim.asleep(body),
     )

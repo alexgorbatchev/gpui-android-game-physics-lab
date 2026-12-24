@@ -42,7 +42,7 @@ impl World for Rapier {
             RigidBodyBuilder::dynamic()
         };
         let collider = match body.shape {
-            Shape::Ball(r) => ColliderBuilder::ball(r),
+            Shape::Ball(r) | Shape::Wheel(_, r) => ColliderBuilder::ball(r),
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
             Shape::Polygon(sides, r) => ColliderBuilder::convex_hull(&Shape::corners(sides, r))
@@ -122,9 +122,9 @@ impl World for Rapier {
         self.world.bodies[self.bodies[body]].set_linvel(velocity.truncate(), true);
     }
 
-    fn place(&mut self, body: usize, at: Vec3) {
+    fn place(&mut self, body: usize, at: Vec3, turn: Quat) {
         let body = &mut self.world.bodies[self.bodies[body]];
-        body.set_translation(at.truncate(), true);
+        body.set_position(Pose::new(at.truncate(), angle(turn)), true);
         body.set_linvel(Vec2::ZERO, true);
         body.set_angvel(0.0, true);
     }
@@ -184,7 +184,7 @@ impl World for Rapier {
             .collect()
     }
 
-    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) {
+    fn blast(&mut self, center: Vec3, reach: f32, strength: f32) -> bool {
         let center = center.truncate();
         for (handle, _) in &self.soft {
             let Some(body) = self.world.soft_bodies.get_mut(*handle) else {
@@ -201,6 +201,7 @@ impl World for Rapier {
             }
             body.wake_up();
         }
+        false
     }
 
     fn clutch(&self, ray: Ray, slack: f32) -> Option<(Clutch, f32)> {

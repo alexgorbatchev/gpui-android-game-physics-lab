@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -25,6 +25,8 @@ rapier2d = "0.36.1"
 rapier3d = "0.36.1"
 boxdd = "0.8"
 boxddd = "0.5"
+# What `boxddd` runs on, for playing back recordings.
+boxddd-sys = "0.5"
 avian3d = { version = "0.8", default-features = false, features = ["3d", "parry-f32", "parallel", "xpbd_joints"] }
 bevy = { version = "0.20", default-features = false, features = ["bevy_pbr", "bevy_core_pipeline", "bevy_asset", "bevy_render", "multi_threaded"] }
 image = { version = "0.25", default-features = false }

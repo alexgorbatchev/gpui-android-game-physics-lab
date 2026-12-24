@@ -1,10 +1,7 @@
 //! The card that offers a new version of the app and follows it to the end.
 
 use ely_core::theme::{ActiveTheme, Radius, TextSize};
-use gpui::{
-    App, ClickEvent, DispatchPhase, Entity, IntoElement, MouseButton, TouchDragEvent, canvas, div,
-    prelude::*, px, relative,
-};
+use gpui::{App, ClickEvent, Entity, IntoElement, MouseButton, div, prelude::*, px, relative};
 use gpui_mobile_updater::{Reason, State};
 
 use crate::{
@@ -192,23 +189,7 @@ impl Updates {
                 .border_1()
                 .border_color(colors.border)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                // The scene takes hold of whatever a finger lands on, even below the card.
-                .child(
-                    canvas(
-                        |_, _, _| {},
-                        |bounds, (), window, _| {
-                            window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble
-                                    && bounds.contains(&event.start_position)
-                                {
-                                    cx.stop_propagation();
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .inset_0(),
-                )
+                .child(ui::shield())
                 .child(
                     div()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
