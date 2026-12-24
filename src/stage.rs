@@ -331,7 +331,9 @@ impl Stage {
         });
         let world = self.app.world_mut();
         let mut lamp = None;
+        let mut shown = 0;
         for (k, (place, color, round)) in parts.chain(ropes).enumerate() {
+            shown = k + 1;
             if color == GLOW as usize && round {
                 lamp = Some(place.translation);
             }
@@ -356,6 +358,9 @@ impl Stage {
                 place,
             ));
             self.boxes.push((part.id(), color));
+        }
+        for (part, _) in self.boxes.drain(shown..) {
+            world.despawn(part);
         }
         let shine = if lamp.is_some() { 1_500_000.0 } else { 0.0 };
         if let Some(mut light) = world.get_mut::<PointLight>(self.lamp)

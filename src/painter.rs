@@ -279,6 +279,17 @@ impl Painter<'_> {
             pull.paint(rgba(0xff_ff_ff_c0), window);
             self.dot(finger, 6.0, rgba(0xff_ff_ff_c0), window);
         }
+        if let Some(game) = &self.sim.game {
+            let dots = game.trace(self.tweaks.gravity);
+            let count = dots.len().max(1) as f32;
+            for (k, at) in dots.into_iter().enumerate() {
+                if let Some(at) = self.place(at) {
+                    let far = k as f32 / count;
+                    let color = hsla(0.0, 0.0, 1.0, 0.95 - 0.6 * far);
+                    self.dot(at, 3.6 - 1.6 * far, color, window);
+                }
+            }
+        }
         for shock in shocks {
             let (Some(at), Some(radius)) = (
                 self.place(shock.center),

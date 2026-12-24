@@ -17,14 +17,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 83,
+        "width": 150,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 105,
+        "x": 170,
         "y": 8,
-        "width": 295,
+        "width": 230,
         "height": 44
       },
       {
@@ -95,14 +95,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 83,
+        "width": 150,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 105,
+        "x": 170,
         "y": 8,
-        "width": 295,
+        "width": 230,
         "height": 44
       },
       {
@@ -410,6 +410,65 @@ export const screens = [
         "y": 600,
         "width": 388,
         "height": 219
+      }
+    ]
+  },
+  {
+    "name": "Aiming in a game",
+    "file": "aiming-in-a-game.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "P02",
+        "x": 24,
+        "y": 778,
+        "width": 364,
+        "height": 37
+      },
+      {
+        "code": "P05",
+        "x": 148,
+        "y": 280,
+        "width": 76,
+        "height": 290
+      }
+    ]
+  },
+  {
+    "name": "Golf, aiming",
+    "file": "golf-aiming.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "P04",
+        "x": 10,
+        "y": 840,
+        "width": 170,
+        "height": 44
+      }
+    ]
+  },
+  {
+    "name": "A level won",
+    "file": "a-level-won.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "P01",
+        "x": 6,
+        "y": 119,
+        "width": 400,
+        "height": 28
+      },
+      {
+        "code": "P03",
+        "x": 12,
+        "y": 652,
+        "width": 388,
+        "height": 167
       }
     ]
   }

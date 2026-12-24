@@ -1,28 +1,28 @@
 {
   "B01": {
-    "src/ui.rs#fn header(": "bb1a14501f79"
+    "src/ui.rs#fn header(": "5b8bf341035d"
   },
   "B02": {
-    "src/ui.rs#let spaces = segments(": "0c2678652a03"
+    "src/ui.rs#let spaces = segments(": "06ace1a27fb0"
   },
   "B03": {
     "src/ui.rs#let engines = segments(": "3a8018c02c0d"
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "c94af534bf1e"
+    "src/scene.rs#pub fn name(self)": "dae2c84c4ee7"
   },
   "B05": {
     "src/ui.rs#fn segments<": "ae301201df37"
   },
   "B06": {
-    "src/ui.rs#fn toolbar(": "bdc316b95f66"
+    "src/ui.rs#fn toolbar(": "1e0f97fdf1a9"
   },
   "B07": {
     "src/ui.rs#let picker = segments(": "54535f9f9486"
   },
   "B08": {
-    "src/ui.rs#let button = |id": "0f8093489b90",
+    "src/ui.rs#let button = |id": "76cbe3dbfd97",
     "src/ui.rs#.child(if self.paused {": "969797c56357",
     "src/ui.rs#IconName::StepForward": "186e49a221b8",
     "src/ui.rs#IconName::RotateCcw": "85fc24fbd83a"
@@ -31,26 +31,26 @@
     "src/ui.rs#.child(if self.paused {": "969797c56357"
   },
   "B10": {
-    "src/ui.rs#let button = |id": "0f8093489b90",
+    "src/ui.rs#let button = |id": "76cbe3dbfd97",
     "src/ui.rs#IconName::Activity": "5c93e30efbb6",
     "src/ui.rs#IconName::SlidersHorizontal": "d512b429909d"
   },
   "B11": {
-    "src/ui.rs#.tooltip(Tooltip::text(name))": "4d540d35a16f"
+    "src/ui.rs#.tooltip(Tooltip::text(name))": "bf859d98b176"
   },
   "B12": {
     "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "26acda216449",
+    "src/scene.rs#pub fn engines(self)": "48baa5eb157a",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "9a10ed8333f1",
+    "src/lab.rs#pub fn press(": "491472d47dc1",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "f171bff53141"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "9a10ed8333f1",
-    "src/lab.rs#pub fn drag(": "0801fe589367",
+    "src/lab.rs#pub fn press(": "491472d47dc1",
+    "src/lab.rs#pub fn drag(": "92e65cf955da",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "0801fe589367"
+    "src/lab.rs#pub fn drag(": "92e65cf955da"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -127,6 +127,24 @@
   "N05": {
     "src/ui.rs#fn figures(": "5873525f2865"
   },
+  "P01": {
+    "src/score.rs#pub fn score(": "e2b0c34f7675"
+  },
+  "P02": {
+    "src/score.rs#if let Some(hint) = hud.hint": "00f5fe95ed2f"
+  },
+  "P03": {
+    "src/score.rs#fn card(": "907063379b7a",
+    "src/records.rs#pub fn enter(": "9dc7f8e68e6c"
+  },
+  "P04": {
+    "src/score.rs#pub fn level_picker(": "07c2c6e520ab"
+  },
+  "P05": {
+    "src/painter.rs#game.trace(": "731468538a5f",
+    "src/games/siege.rs#fn trace(": "75b3ba12a118",
+    "src/games/golf.rs#fn trace(": "db215b657a74"
+  },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
   },
@@ -147,7 +165,7 @@
     "src/stage.rs#pub fn new(gpu": "4580b513d3d3",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
-    "src/sim.rs#pub fn view(": "158283c2c414",
+    "src/sim.rs#pub fn view(": "b566ea67c356",
     "src/scene.rs#fn floor(": "ec35e3bb2dfd"
   },
   "S03": {
@@ -216,7 +234,7 @@
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "457e8b5b7900",
+    "src/stage.rs#fn furnish(": "05a516c055ac",
     "src/worlds/box3d.rs#fn work(": "1ea31d8bd722"
   },
   "S21": {
@@ -226,20 +244,29 @@
   },
   "S22": {
     "src/scene.rs#fn pulleys(": "50b2fd87c989",
-    "src/sim.rs#pub fn ropes(": "fd3bece90541"
+    "src/sim.rs#pub fn ropes(": "0868242c3938"
   },
   "S23": {
     "src/scene/machine.rs": "353d49cdc439",
     "src/works.rs": "204584698c6b",
     "src/painter/props.rs": "731d1cc0b303",
-    "src/lab.rs#fn stow(": "79e94e698e3e"
+    "src/lab.rs#fn stow(": "9e81f9709213"
   },
   "S24": {
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
-    "src/stage.rs#fn furnish(": "457e8b5b7900",
+    "src/stage.rs#fn furnish(": "05a516c055ac",
     "src/stage.rs#fn gear(": "81edc66c057e",
-    "src/lab.rs#fn stow(": "79e94e698e3e"
+    "src/lab.rs#fn stow(": "9e81f9709213"
+  },
+  "S25": {
+    "src/games/siege.rs": "7fec3ddc2a32"
+  },
+  "S26": {
+    "src/games/golf.rs": "5112acc295e6"
+  },
+  "S27": {
+    "src/games/tower.rs": "b036d6b3e153"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"

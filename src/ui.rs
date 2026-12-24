@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use crate::{
-    lab::{Lab, Reach, Tool, supports},
+    lab::{Lab, Reach, Tab, Tool, supports},
     settings::{Engine, Paint, Route, Space, Tweaks},
     sim::Tape,
     stats::{Bar, GRAPH},
@@ -80,8 +80,11 @@ impl Render for Lab {
                                 .child(notice),
                         )
                     })
-                    .when(self.sim.records() && self.rendered.is_some(), |area| {
-                        area.child(self.recorder(cx))
+                    .when(self.rendered.is_some(), |area| {
+                        area.when(self.sim.records() && self.sim.game.is_none(), |area| {
+                            area.child(self.recorder(cx))
+                        })
+                        .children(self.score(cx))
                     })
                     .children(self.updates.view(&cx.entity(), cx)),
             )
@@ -103,8 +106,8 @@ impl Lab {
         let spaces = segments(
             &lab,
             "space",
-            [("2D", Space::Flat), ("3D", Space::Solid)],
-            space,
+            [("2D", Tab::Flat), ("3D", Tab::Solid), ("Games", Tab::Games)],
+            self.tab(),
             |_| false,
             Lab::enter,
             cx,
@@ -168,24 +171,8 @@ impl Lab {
             cx,
         );
         let colors = cx.theme().colors.clone();
-        let radius = cx.theme().radius(Radius::Md);
         let button = |id: &'static str, icon, name: &'static str, on: bool, act: fn(&mut Lab)| {
-            let press = update(&lab, move |lab, _: &gpui::ClickEvent| act(lab));
-            div()
-                .id(id)
-                .role(gpui::Role::Button)
-                .aria_label(name)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(TARGET))
-                .rounded(radius)
-                .cursor_pointer()
-                .when(on, |button| button.bg(colors.active))
-                .child(Icon::new(icon).size(IconSize::Md).color(colors.fg))
-                .tooltip(Tooltip::text(name))
-                .on_click(press)
+            icon_button(&lab, id, icon, name, on, act, cx)
         };
         div()
             .flex()
@@ -198,7 +185,10 @@ impl Lab {
             .bg(colors.surface)
             .border_t_1()
             .border_color(colors.active)
-            .child(div().min_w_0().child(picker))
+            .child(div().min_w_0().child(match &self.sim.game {
+                Some(_) => self.level_picker(cx).into_any_element(),
+                None => picker.into_any_element(),
+            }))
             .child(
                 div()
                     .flex()
@@ -777,6 +767,35 @@ pub fn button(
             button.border_1().border_color(colors.border)
         })
         .child(label)
+}
+
+/// A square button with an icon. `on` keeps it lit.
+pub fn icon_button(
+    lab: &Entity<Lab>,
+    id: &'static str,
+    icon: IconName,
+    name: &'static str,
+    on: bool,
+    act: fn(&mut Lab),
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let (fg, active) = (theme.colors.fg, theme.colors.active);
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(name)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(TARGET))
+        .rounded(theme.radius(Radius::Md))
+        .cursor_pointer()
+        .when(on, |button| button.bg(active))
+        .child(Icon::new(icon).size(IconSize::Md).color(fg))
+        .tooltip(Tooltip::text(name))
+        .on_click(update(lab, move |lab, _: &gpui::ClickEvent| act(lab)))
 }
 
 /// Keeps a finger on what lies over the scene from reaching the scene, which takes hold of

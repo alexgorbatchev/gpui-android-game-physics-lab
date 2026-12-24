@@ -28,7 +28,7 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 
-use super::{Counts, World, rig::Gait};
+use super::{AWAY, Counts, World, rig::Gait};
 use crate::{
     scene::{Body, Joint, Pulley, Rig, Shape},
     settings::Tweaks,
@@ -247,7 +247,7 @@ impl World for Avian {
             entity.insert(SleepingDisabled);
         }
         if body.grip != 1.0 {
-            entity.insert(Friction::new(self.tweaks.friction * body.grip));
+            entity.insert(friction(&self.tweaks, body.grip));
         }
         if let Some(bounce) = body.bounce {
             // The bouncier of two decides, rather than their average.
@@ -447,6 +447,14 @@ impl World for Avian {
         wake(world, entity);
     }
 
+    fn remove(&mut self, body: usize) {
+        self.place(body, AWAY, Quat::IDENTITY);
+        self.app
+            .world_mut()
+            .entity_mut(self.bodies[body])
+            .insert((RigidBodyDisabled, ColliderDisabled));
+    }
+
     fn asleep(&self, body: usize) -> bool {
         self.get::<Sleeping>(body).is_some()
     }
@@ -504,9 +512,7 @@ impl World for Avian {
         world.insert_resource(DefaultRestitution(Restitution::new(tweaks.bounce)));
         for (&body, &grip) in self.bodies.iter().zip(&self.grips) {
             if grip != 1.0 {
-                world
-                    .entity_mut(body)
-                    .insert(Friction::new(tweaks.friction * grip));
+                world.entity_mut(body).insert(friction(tweaks, grip));
             }
             if tweaks.sleeping {
                 world.entity_mut(body).remove::<SleepingDisabled>();
@@ -515,6 +521,16 @@ impl World for Avian {
             }
             wake(world, body);
         }
+    }
+}
+
+fn friction(tweaks: &Tweaks, grip: f32) -> Friction {
+    let friction = Friction::new(tweaks.friction * grip);
+    if grip == 0.0 {
+        // What has no grip slides on anything, rather than half as well as usual.
+        friction.with_combine_rule(CoefficientCombine::Min)
+    } else {
+        friction
     }
 }
 

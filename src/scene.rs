@@ -36,6 +36,12 @@ pub const RED: u8 = 23;
 pub const GLOW: u8 = 24;
 /// Seen through, in 3D only.
 pub const GLASS: u8 = 25;
+/// What games are played on.
+pub const GRASS: u8 = 26;
+pub const SAND: u8 = 27;
+pub const POND: u8 = 28;
+/// What goes off when it is knocked about.
+pub const KEG: u8 = 29;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -253,14 +259,14 @@ impl Body {
         }
     }
 
-    fn wall(shape: Shape, at: Vec3) -> Self {
+    pub fn wall(shape: Shape, at: Vec3) -> Self {
         Self {
             fixed: true,
             ..Self::new(shape, at)
         }
     }
 
-    fn stone(shape: Shape, at: Vec3) -> Self {
+    pub fn stone(shape: Shape, at: Vec3) -> Self {
         Self {
             color: STONE,
             ..Self::wall(shape, at)
@@ -345,7 +351,7 @@ pub struct Trim {
 }
 
 impl Trim {
-    fn new(body: usize, at: Vec3, half: Vec3, color: u8) -> Self {
+    pub fn new(body: usize, at: Vec3, half: Vec3, color: u8) -> Self {
         Self {
             body,
             at,
@@ -463,10 +469,13 @@ pub enum Scene {
     Wrecking,
     Dominoes,
     Bridge,
+    Siege,
+    Golf,
+    Tower,
 }
 
 impl Scene {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -488,6 +497,9 @@ impl Scene {
         Self::Wrecking,
         Self::Dominoes,
         Self::Bridge,
+        Self::Siege,
+        Self::Golf,
+        Self::Tower,
     ];
 
     /// The engines that run it. The others lack what it shows.
@@ -507,7 +519,10 @@ impl Scene {
             | Self::Walker
             | Self::Wrecking
             | Self::Dominoes
-            | Self::Bridge => &[Rapier3d, Box3d, Avian3d],
+            | Self::Bridge
+            | Self::Siege
+            | Self::Golf
+            | Self::Tower => &[Rapier3d, Box3d, Avian3d],
             Self::Car => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
@@ -538,12 +553,21 @@ impl Scene {
             Self::Wrecking => "Wrecking ball",
             Self::Dominoes => "Dominoes",
             Self::Bridge => "Bridge",
+            Self::Siege => "Siege",
+            Self::Golf => "Golf",
+            Self::Tower => "Tower",
         }
     }
 
-    /// Whether it is a machine that runs by itself and fills the screen.
-    pub fn runs(self) -> bool {
-        matches!(self, Self::Machine | Self::Contraption)
+    /// Whether it is played rather than watched.
+    pub fn game(self) -> bool {
+        matches!(self, Self::Siege | Self::Golf | Self::Tower)
+    }
+
+    /// Whether it needs the top of the screen, where the stats are: a machine that runs by
+    /// itself, or a game.
+    pub fn tall(self) -> bool {
+        matches!(self, Self::Machine | Self::Contraption) || self.game()
     }
 
     /// How many of its seconds pass in one on the screen.
@@ -638,6 +662,8 @@ impl Scene {
             Self::Pool => pool(&mut recipe, count, &mut dice),
             Self::Flags => flags(&mut recipe, count, &mut dice),
             Self::Pulleys => pulleys(&mut recipe, count, &mut dice),
+            // `games::build` lays these out.
+            Self::Siege | Self::Golf | Self::Tower => {}
         }
         recipe
     }

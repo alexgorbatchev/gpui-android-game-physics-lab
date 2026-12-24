@@ -6,7 +6,7 @@ use boxddd::{
 };
 
 use super::{
-    Counts, World,
+    AWAY, Counts, World,
     rig::{self, Gait},
     tape::{Player, Recording},
 };
@@ -521,6 +521,11 @@ impl World for Box3d {
             .and_then(|()| self.world.set_body_angular_velocity(id, vector(Vec3::ZERO)))
             .and_then(|()| self.world.set_body_awake(id, true))
             .expect(ALIVE);
+    }
+
+    fn remove(&mut self, body: usize) {
+        self.place(body, AWAY, Quat::IDENTITY);
+        self.world.disable_body(self.bodies[body]).expect(ALIVE);
     }
 
     fn asleep(&self, body: usize) -> bool {

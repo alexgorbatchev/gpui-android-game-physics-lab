@@ -11,8 +11,10 @@ use gpui_wgpu::{Underlay, set_underlay};
 
 use crate::{
     camera::{Camera, Orbit},
+    games::{self, Reach as Touch},
     gpu::{self, Gpu},
     painter::{Painter, Shock},
+    records::Records,
     scene::Scene,
     settings::{Engine, Route, Space, Tweaks},
     sim::{Sim, Tape, Tick},
@@ -35,6 +37,27 @@ const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
 /// How fast the 3D eye catches up with what it follows, a second.
 const CHASE: f32 = 5.0;
 
+/// How near a finger must land to the ball it plays, in points.
+const NEARBY: f32 = 90.0;
+
+/// The kinds of scene to pick from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Flat,
+    Solid,
+    Games,
+}
+
+impl Tab {
+    pub fn of(scene: Scene) -> Self {
+        match scene.space() {
+            Space::Flat => Self::Flat,
+            Space::Solid if scene.game() => Self::Games,
+            Space::Solid => Self::Solid,
+        }
+    }
+}
+
 /// What a touch on the scene does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -49,6 +72,8 @@ enum Hold {
     Nothing,
     Body,
     Orbit(Vec2),
+    /// Playing a game, from where it landed.
+    Play(Vec2),
     Pour(Vec2),
     /// A blast that grows until the finger lifts.
     Charge(Vec2, Instant),
@@ -73,7 +98,7 @@ pub struct Lab {
     pub tool: Tool,
     pub paused: bool,
     pub show_stats: bool,
-    /// The stats were put away to make room for a machine, and come back after it.
+    /// The stats were put away to make room for a machine or a game, and come back after it.
     stowed: bool,
     pub show_tweaks: bool,
     pub stats: Stats,
@@ -85,8 +110,13 @@ pub struct Lab {
     pub updates: Updates,
     /// How far the bar of scenes is scrolled.
     pub strip: ScrollHandle,
-    /// The scene each space last showed, to return to: flat, then solid.
-    last_seen: [(Engine, Scene); 2],
+    /// The scene each tab last showed, to return to.
+    last_seen: [(Engine, Scene); 3],
+    /// The level each game is at.
+    levels: Vec<(Scene, usize)>,
+    pub records: Records,
+    /// Whether the level that just ended set a record. `None` until one ends.
+    pub broke: Option<bool>,
     stage: Option<Stage>,
     /// Frames since 3D was asked for without a stage to show it.
     waiting: u32,
@@ -113,17 +143,16 @@ fn vec(at: Point<Pixels>) -> Vec2 {
 impl Lab {
     /// `now` is the time on the app's clock.
     pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks, now: Instant) -> Self {
-        let orbit = Orbit::default();
         let height = scene.least_height().max(16.0);
-        let sim = Sim::new(engine, scene, height, &tweaks);
-        let view = sim.view();
+        let sim = Sim::new(engine, scene, 0, height, &tweaks);
+        let (view, orbit) = (sim.view(), sim.orbit());
         Self {
             sim,
             view,
             tool: Tool::Grab,
             paused: false,
-            show_stats: !scene.runs(),
-            stowed: scene.runs(),
+            show_stats: !scene.tall(),
+            stowed: scene.tall(),
             show_tweaks: false,
             stats: Stats::new(now),
             counts: Counts::default(),
@@ -134,7 +163,11 @@ impl Lab {
             last_seen: [
                 (Engine::Rapier2d, Scene::Pile),
                 (Engine::Rapier3d, Scene::Heap),
+                (Engine::Rapier3d, Scene::Siege),
             ],
+            levels: Vec::new(),
+            records: Records::default(),
+            broke: None,
             stage: None,
             waiting: 0,
             warming: 0,
@@ -171,12 +204,16 @@ impl Lab {
             || self.rendered.is_some() && self.stage.as_ref().is_some_and(Stage::complete)
     }
 
+    pub fn tab(&self) -> Tab {
+        Tab::of(self.sim.scene)
+    }
+
     /// Every scene of this kind, whether or not the current engine can run it.
     pub fn scenes(&self) -> impl Iterator<Item = Scene> {
-        let space = self.space();
+        let tab = self.tab();
         Scene::ALL
             .into_iter()
-            .filter(move |scene| scene.space() == space)
+            .filter(move |scene| Tab::of(*scene) == tab)
     }
 
     /// Shows a scene in the current engine, or in one that can run it.
@@ -198,19 +235,18 @@ impl Lab {
                 Space::Solid => Scene::Heap,
             }
         };
-        let slot = |space| usize::from(space == Space::Solid);
-        self.last_seen[slot(self.space())] = (self.sim.engine, self.sim.scene);
+        self.last_seen[self.tab() as usize] = (self.sim.engine, self.sim.scene);
         self.stow(scene);
         self.build(engine, scene, self.sim.height());
         self.unveil();
     }
 
-    /// Hides the stats while a machine is on screen, because they cover its first parts.
+    /// Hides the stats while a machine or a game is on screen, because they cover its top.
     fn stow(&mut self, next: Scene) {
-        if self.sim.scene.runs() == next.runs() {
+        if self.sim.scene.tall() == next.tall() {
             return;
         }
-        if next.runs() {
+        if next.tall() {
             self.stowed = self.show_stats;
             self.show_stats = false;
         } else {
@@ -225,9 +261,9 @@ impl Lab {
         }
     }
 
-    pub fn enter(&mut self, space: Space) {
-        if space != self.space() {
-            let (engine, scene) = self.last_seen[usize::from(space == Space::Solid)];
+    pub fn enter(&mut self, tab: Tab) {
+        if tab != self.tab() {
+            let (engine, scene) = self.last_seen[tab as usize];
             self.strip.set_offset(Point::default());
             self.show(engine, scene);
         }
@@ -237,10 +273,36 @@ impl Lab {
         self.build(self.sim.engine, self.sim.scene, self.sim.height());
     }
 
+    /// The level of this game that is played next.
+    fn level(&self, game: Scene) -> usize {
+        let mut all = self.levels.iter();
+        all.find(|(scene, _)| *scene == game)
+            .map_or(0, |(_, level)| *level)
+    }
+
+    /// Goes `by` levels on, and around at either end.
+    pub fn turn_to(&mut self, by: isize) {
+        let game = self.sim.scene;
+        let count = games::levels(game).len();
+        if count > 0 {
+            let level = self.level(game).checked_add_signed(by);
+            let level = level.unwrap_or(count - 1) % count;
+            self.levels.retain(|(scene, _)| *scene != game);
+            self.levels.push((game, level));
+            self.reset();
+        }
+    }
+
     fn build(&mut self, engine: Engine, scene: Scene, height: f32) {
         let height = height.max(scene.least_height());
-        self.sim = Sim::new(engine, scene, height, &self.tweaks);
+        let same = (self.sim.scene, self.sim.level) == (scene, self.level(scene));
+        self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
         self.view = self.sim.view();
+        // Another try is seen as the last one was.
+        if !same && (scene.game() || self.sim.game.is_some()) {
+            self.orbit = self.sim.orbit();
+        }
+        self.broke = None;
         self.hold = Hold::Nothing;
         self.blasts.clear();
         self.stats.restart();
@@ -269,6 +331,14 @@ impl Lab {
         }
     }
 
+    /// Where on the screen a finger plays the game, if that is one place.
+    pub fn handle(&self) -> Option<Vec2> {
+        match self.sim.game.as_ref()?.reach() {
+            Touch::Near(ball) => self.camera.project(ball),
+            _ => None,
+        }
+    }
+
     pub fn press(&mut self, at: Vec2) {
         let ray = self.camera.ray(at);
         if self.sim.driven() && at.distance(self.stick()) < STICK * 1.25 {
@@ -278,6 +348,21 @@ impl Lab {
         if let Tape::Playing { .. } = self.sim.tape() {
             // What happened cannot be changed.
             self.hold = Hold::Orbit(at);
+            return;
+        }
+        let near = self.handle();
+        if let Some(game) = &mut self.sim.game {
+            let ours = match game.reach() {
+                Touch::Nowhere => false,
+                Touch::Anywhere => true,
+                Touch::Near(_) => near.is_some_and(|ball| ball.distance(at) < NEARBY),
+            };
+            self.hold = if ours {
+                game.press();
+                Hold::Play(at)
+            } else {
+                Hold::Orbit(at)
+            };
             return;
         }
         self.hold = match self.tool {
@@ -299,6 +384,11 @@ impl Lab {
             Hold::Orbit(from) => {
                 self.orbit.turn(at - from);
                 self.hold = Hold::Orbit(at);
+            }
+            Hold::Play(from) => {
+                if let Some(game) = &mut self.sim.game {
+                    game.aim(at - from, self.orbit.yaw);
+                }
             }
             Hold::Pour(from) => {
                 if at.distance(from) > 26.0 {
@@ -336,6 +426,10 @@ impl Lab {
 
     /// The finger lifted.
     pub fn release(&mut self) {
+        if let Hold::Play(_) = self.hold {
+            self.sim.play();
+            self.hold = Hold::Nothing;
+        }
         if let Some((center, charge)) = self.charge() {
             self.sim.blast(center, charge);
             self.blasts
@@ -346,6 +440,9 @@ impl Lab {
 
     /// The system took the finger away, which sets nothing off.
     pub fn cancel(&mut self) {
+        if let (Hold::Play(_), Some(game)) = (self.hold, &mut self.sim.game) {
+            game.cancel();
+        }
         self.sim.release();
         self.hold = Hold::Nothing;
     }
@@ -396,6 +493,10 @@ impl Lab {
             ..Costs::default()
         };
 
+        for (center, reach) in std::mem::take(&mut self.sim.bangs) {
+            self.blasts.push((center, reach, now));
+        }
+        self.judge();
         let age = |since: &Instant| now.duration_since(*since).as_secs_f32() / FLASH;
         self.blasts.retain(|(.., since)| age(since) < 1.0);
         let flashes = self.blasts.iter().map(|(center, reach, since)| Shock {
@@ -454,6 +555,20 @@ impl Lab {
             self.stats.restart();
         }
         cx.notify();
+    }
+
+    /// Enters a level that just ended into the records.
+    fn judge(&mut self) {
+        let verdict = self.sim.game.as_ref().and_then(|game| game.verdict());
+        if let Some(verdict) = verdict
+            && self.broke.is_none()
+        {
+            let score = verdict.score.filter(|_| games::fair(&self.tweaks));
+            self.broke =
+                Some(score.is_some_and(|score| {
+                    self.records.enter(self.sim.scene, self.sim.level, score)
+                }));
+        }
     }
 
     /// Keeps a flat arena the shape of the screen. The tweak panel shrinks the view, not

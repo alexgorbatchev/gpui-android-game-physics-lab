@@ -88,6 +88,9 @@ pub trait World {
     fn push(&mut self, body: usize, velocity: Vec3);
     /// Moves the body and stops it.
     fn place(&mut self, body: usize, at: Vec3, turn: Quat);
+    /// Takes a body out of the scene for good. It keeps its number, and what it was last like is
+    /// all that can be asked about it.
+    fn remove(&mut self, _body: usize) {}
     fn asleep(&self, body: usize) -> bool;
     fn counts(&self) -> Counts;
     /// Where bodies touch now.
@@ -135,6 +138,9 @@ pub trait World {
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }
+
+/// Where bodies are that were taken out of a scene.
+const AWAY: Vec3 = Vec3::new(0.0, -500.0, 0.0);
 
 pub fn create(engine: Engine, tweaks: &Tweaks) -> Box<dyn World> {
     match engine {

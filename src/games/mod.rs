@@ -1,0 +1,155 @@
+//! Games on top of the physics engines. A game lays out bodies, gives one a push when the
+//! player lets go, and watches what comes of it. The engine moves everything.
+
+mod golf;
+mod siege;
+mod tower;
+
+use bevy::math::{Vec2, Vec3};
+
+use crate::{
+    camera::Orbit,
+    scene::{Body, Recipe, Scene, Trim},
+    settings::Tweaks,
+    worlds::World,
+};
+
+/// What a game may see and touch.
+pub struct Field<'a> {
+    pub world: &'a mut dyn World,
+    pub bodies: &'a mut Vec<Body>,
+    pub trims: &'a mut Vec<Trim>,
+    /// Bangs to show: where, and how far they reach.
+    pub bangs: &'a mut Vec<(Vec3, f32)>,
+}
+
+impl Field<'_> {
+    fn add(&mut self, body: Body) -> usize {
+        self.world.add(&body);
+        self.bodies.push(body);
+        self.bodies.len() - 1
+    }
+
+    fn at(&self, body: usize) -> Vec3 {
+        self.world.pose(body).0
+    }
+
+    fn speed(&self, body: usize) -> f32 {
+        self.world.velocity(body).length()
+    }
+
+    /// Takes a body out of the game.
+    fn remove(&mut self, body: usize) {
+        self.world.remove(body);
+    }
+}
+
+/// What the player reads while playing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hud {
+    /// Figures, each with its name.
+    pub facts: Vec<(&'static str, String)>,
+    /// What to do, until the player has done it, or what just happened.
+    pub hint: Option<String>,
+}
+
+/// How a level ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    pub title: String,
+    pub text: String,
+    /// Up to 3, in games that give any.
+    pub stars: Option<u8>,
+    /// What counts as a record, if the level was finished.
+    pub score: Option<u32>,
+}
+
+/// Where a finger must land to play. Elsewhere it turns the eye.
+#[derive(Clone, Copy, Debug)]
+pub enum Reach {
+    Nowhere,
+    Anywhere,
+    Near(Vec3),
+}
+
+pub trait Game {
+    /// Watches what the last step of the engine did.
+    fn step(&mut self, field: &mut Field, dt: f32, gravity: f32);
+    fn reach(&self) -> Reach;
+    /// A finger landed.
+    fn press(&mut self) {}
+    /// It is `by` points from there now, to the right and down, seen by an eye turned by `yaw`.
+    fn aim(&mut self, _by: Vec2, _yaw: f32) {}
+    /// It lifted.
+    fn release(&mut self, _field: &mut Field) {}
+    /// The system took it away, which plays nothing.
+    fn cancel(&mut self) {}
+    /// Where the eye looks, and how near it stands as a share of the usual.
+    fn view(&self) -> (Vec3, f32);
+    /// From where the eye looks at first.
+    fn orbit(&self) -> Orbit;
+    /// Where a shot would go, as dots.
+    fn trace(&self, _gravity: f32) -> Vec<Vec3> {
+        Vec::new()
+    }
+    /// Cables, for show.
+    fn ropes(&self) -> Vec<[Vec3; 2]> {
+        Vec::new()
+    }
+    fn hud(&self) -> Hud;
+    fn verdict(&self) -> Option<&Verdict>;
+}
+
+/// The scene for a level, and the game that watches over it. `None` for a scene that is no
+/// game.
+pub fn build(scene: Scene, level: usize) -> Option<(Recipe, Box<dyn Game>)> {
+    match scene {
+        Scene::Siege => Some(siege::build(level)),
+        Scene::Golf => Some(golf::build(level)),
+        Scene::Tower => Some(tower::build()),
+        _ => None,
+    }
+}
+
+/// The names of a game's levels. One that goes on until the player fails has none.
+pub fn levels(scene: Scene) -> &'static [&'static str] {
+    match scene {
+        Scene::Siege => &siege::NAMES,
+        Scene::Golf => &golf::NAMES,
+        _ => &[],
+    }
+}
+
+/// What a game calls a level.
+pub fn unit(scene: Scene) -> &'static str {
+    match scene {
+        Scene::Golf => "Hole",
+        _ => "Level",
+    }
+}
+
+/// Whether `new` beats `old` as a record.
+pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
+    match scene {
+        Scene::Tower => new > old,
+        _ => new < old,
+    }
+}
+
+/// Whether the tweaks leave the world as the levels were made for, so that records compare.
+pub fn fair(tweaks: &Tweaks) -> bool {
+    let usual = Tweaks::default();
+    (
+        tweaks.gravity,
+        tweaks.wind,
+        tweaks.bounce,
+        tweaks.friction,
+        tweaks.speed,
+    ) == (
+        usual.gravity,
+        usual.wind,
+        usual.bounce,
+        usual.friction,
+        usual.speed,
+    )
+}

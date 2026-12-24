@@ -99,6 +99,43 @@ fn plain(steps: u32) -> impl Fn(Hand) -> anyhow::Result<()> {
     }
 }
 
+/// Pulls back from what a game plays by `by` points, and holds.
+fn aim(driver: Hand, by: Vec2) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        let ball = lab.handle().unwrap_or(Vec2::new(PHONE.x / 2.0, 420.0));
+        lab.press(ball);
+        lab.drag(ball + by);
+    })?;
+    play(driver, 2)?;
+    whole(driver)
+}
+
+/// Stacks `count` blocks, each let go close to the middle.
+fn stack(driver: Hand, count: u32) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        let mut last = f32::NAN;
+        let mut dropped = 0;
+        for _ in 0..count * 600 {
+            lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+            let Some([hook, _]) = lab.sim.ropes().first().copied() else {
+                last = f32::NAN;
+                continue;
+            };
+            let off = hook.x + hook.z - 0.25 * (dropped as f32 * 2.0).sin();
+            if off * last < 0.0 && dropped < count {
+                dropped += 1;
+                if let Some(game) = &mut lab.sim.game {
+                    game.press();
+                }
+            }
+            if dropped == count && !off.is_nan() && off > 1.0 {
+                break;
+            }
+            last = off;
+        }
+    })
+}
+
 /// Drives a car or a walker the way `to` says for `steps` steps.
 fn driven(driver: Hand, steps: u32, to: impl Fn(u32) -> Vec3) -> anyhow::Result<()> {
     with(driver, |lab| {
@@ -214,6 +251,25 @@ fn setups() -> Vec<Shot> {
         shot("pool", LOW, Box3d, Setup::Pool, plain(600)),
         shot("flags", LOW, Box3d, Setup::Flags, plain(110)),
         shot("pulleys", LOW, Avian3d, Setup::Pulleys, plain(60)),
+        shot("siege", PHONE, Rapier3d, Setup::Siege, |driver| {
+            plain(60)(driver)?;
+            aim(driver, Vec2::new(18.0, 95.0))
+        }),
+        shot("golf", PHONE, Rapier3d, Setup::Golf, |driver| {
+            with(driver, |lab| lab.turn_to(3))?;
+            plain(40)(driver)?;
+            aim(driver, Vec2::new(-14.0, 120.0))
+        }),
+        shot("tower", PHONE, Rapier3d, Setup::Tower, |driver| {
+            stack(driver, 9)?;
+            plain(110)(driver)
+        }),
+        shot("won", PHONE, Rapier3d, Setup::Siege, |driver| {
+            plain(60)(driver)?;
+            aim(driver, Vec2::new(0.0, 20.0))?;
+            with(driver, Lab::release)?;
+            plain(300)(driver)
+        }),
         shot("stick", PHONE, Box3d, Setup::Car, |driver| {
             driven(driver, 250, |_| Vec3::Z)?;
             with(driver, |lab| {
@@ -517,6 +573,48 @@ fn clips() -> Vec<Shot> {
             |driver| {
                 with(driver, Lab::reset)?;
                 film(driver, "contraption", 21.0, |_, _| {})
+            },
+        ),
+        shot("powder", PHONE, Engine::Rapier3d, Setup::Siege, |driver| {
+            with(driver, |lab| lab.turn_to(4))?;
+            plain(60)(driver)?;
+            film(driver, "powder", 7.0, |lab, t| {
+                let from = Vec2::new(206.0, 400.0);
+                match t {
+                    t if t < 0.5 => {}
+                    t if t < 1.8 => hold(lab, from, from + Vec2::Y * 15.0 * (t - 0.5).min(1.0)),
+                    _ => lab.release(),
+                }
+            })
+        }),
+        shot("putt", PHONE, Engine::Rapier3d, Setup::Golf, |driver| {
+            with(driver, |lab| lab.turn_to(2))?;
+            plain(60)(driver)?;
+            let ball = driver.read_view(|lab, _| lab.handle())?.unwrap_or_default();
+            film(driver, "putt", 8.0, move |lab, t| match t {
+                t if t < 0.5 => {}
+                t if t < 1.9 => hold(lab, ball, ball + Vec2::Y * 112.0 * (t - 0.5).min(1.0)),
+                _ => lab.release(),
+            })
+        }),
+        shot(
+            "stacking",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Tower,
+            |driver| {
+                plain(10)(driver)?;
+                let last = std::cell::Cell::new(f32::NAN);
+                film(driver, "stacking", 16.0, |lab, _| {
+                    let hook = lab.sim.ropes().first().map(|[hook, _]| hook.x + hook.z);
+                    let off = hook.unwrap_or(f32::NAN);
+                    if off * last.get() < 0.0 {
+                        let at = Vec2::new(206.0, 400.0);
+                        lab.press(at);
+                        lab.release();
+                    }
+                    last.set(off);
+                })
             },
         ),
     ]

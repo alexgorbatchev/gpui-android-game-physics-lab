@@ -9,7 +9,7 @@ use rapier3d::{
 };
 
 use super::{
-    Cloth, Clutch, Counts, World,
+    AWAY, Cloth, Clutch, Counts, World,
     rig::{self, Gait},
 };
 use crate::{
@@ -292,6 +292,11 @@ impl World for Rapier {
             Some(_) => collider.restitution_combine_rule(CoefficientCombineRule::Max),
             None => collider,
         };
+        // What has no grip slides on anything, rather than half as well as usual.
+        let collider = match body.grip {
+            0.0 => collider.friction_combine_rule(CoefficientCombineRule::Min),
+            _ => collider,
+        };
         let (handle, collider) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
                 .linvel(body.velocity)
@@ -516,6 +521,11 @@ impl World for Rapier {
         body.set_position(Pose::from_parts(at, turn), true);
         body.set_linvel(Vec3::ZERO, true);
         body.set_angvel(Vec3::ZERO, true);
+    }
+
+    fn remove(&mut self, body: usize) {
+        self.place(body, AWAY, Quat::IDENTITY);
+        self.world.bodies[self.bodies[body]].set_enabled(false);
     }
 
     fn asleep(&self, body: usize) -> bool {

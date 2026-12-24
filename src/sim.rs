@@ -5,6 +5,8 @@ use std::time::Instant;
 use bevy::math::{Quat, Vec3};
 
 use crate::{
+    camera::Orbit,
+    games::{self, Field, Game},
     scene::{self, Body, Dice, FLAT_HALF_WIDTH, Layer, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
     works::Works,
@@ -78,11 +80,17 @@ struct Grab {
 pub struct Sim {
     pub engine: Engine,
     pub scene: Scene,
+    /// Which level of a game this is, from 0.
+    pub level: usize,
     pub bodies: Vec<Body>,
     pub trims: Vec<Trim>,
     rig: Option<Rig>,
     /// The machine that runs by itself, if the scene has one.
     pub works: Option<Works>,
+    /// What makes the scene a game, if it is one.
+    pub game: Option<Box<dyn Game>>,
+    /// Bangs that nothing showed yet: where, and how far they reach.
+    pub bangs: Vec<(Vec3, f32)>,
     tape: Tape,
     /// Seconds of the scene since it began.
     clock: f32,
@@ -101,7 +109,11 @@ pub struct Sim {
 
 impl Sim {
     /// `height` is a flat arena's, in meters.
-    pub fn new(engine: Engine, scene: Scene, height: f32, tweaks: &Tweaks) -> Self {
+    pub fn new(engine: Engine, scene: Scene, level: usize, height: f32, tweaks: &Tweaks) -> Self {
+        let (recipe, game) = match games::build(scene, level) {
+            Some((recipe, game)) => (recipe, Some(game)),
+            None => (scene.build(tweaks.bodies, height), None),
+        };
         let Recipe {
             bodies,
             joints,
@@ -111,7 +123,7 @@ impl Sim {
             trims,
             rig,
             works,
-        } = scene.build(tweaks.bodies, height);
+        } = recipe;
         let mut world = worlds::create(engine, tweaks);
         for body in &bodies {
             world.add(body);
@@ -140,10 +152,13 @@ impl Sim {
         Self {
             engine,
             scene,
+            level,
             bodies,
             trims,
             rig,
             works,
+            game,
+            bangs: Vec::new(),
             tape: Tape::Off,
             clock: 0.0,
             rolled: 0.0,
@@ -208,7 +223,17 @@ impl Sim {
         if let Some(works) = &mut self.works {
             works.step(self.world.as_mut(), dt);
         }
-        self.recycle();
+        if let Some(game) = &mut self.game {
+            let field = &mut Field {
+                world: self.world.as_mut(),
+                bodies: &mut self.bodies,
+                trims: &mut self.trims,
+                bangs: &mut self.bangs,
+            };
+            game.step(field, dt, tweaks.gravity);
+        } else {
+            self.recycle();
+        }
         self.right(dt);
         if let Tape::Recording(seconds) = &mut self.tape {
             *seconds += dt / self.scene.pace();
@@ -425,6 +450,9 @@ impl Sim {
     pub fn view(&self) -> (Vec3, f32) {
         // Above the middle, so that scenes sit in the lower half of the screen, clear of the
         // stats.
+        if let Some(game) = &self.game {
+            return game.view();
+        }
         let still = (Vec3::Y * 5.0, 1.0);
         if self.scene == Scene::Contraption {
             return (Vec3::Y * 7.6, 0.75);
@@ -440,6 +468,24 @@ impl Sim {
         }
     }
 
+    /// From where the eye looks at the scene at first.
+    pub fn orbit(&self) -> Orbit {
+        let game = self.game.as_ref();
+        game.map_or(Orbit::default(), |game| game.orbit())
+    }
+
+    /// The finger that plays the game lifted.
+    pub fn play(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.release(&mut Field {
+                world: self.world.as_mut(),
+                bodies: &mut self.bodies,
+                trims: &mut self.trims,
+                bangs: &mut self.bangs,
+            });
+        }
+    }
+
     pub fn water(&self) -> Option<Water> {
         match self.rig {
             Some(Rig::Water(water)) => Some(water),
@@ -447,8 +493,11 @@ impl Sim {
         }
     }
 
-    /// The straight parts of every rope over a beam.
+    /// The straight parts of every rope over a beam, or what a game hangs things from.
     pub fn ropes(&self) -> Vec<[Vec3; 2]> {
+        if let Some(game) = &self.game {
+            return game.ropes();
+        }
         let Some(Rig::Pulleys(pulleys)) = &self.rig else {
             return Vec::new();
         };

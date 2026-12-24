@@ -11,7 +11,9 @@ use gpui::AppContext as _;
 use gpui_mobile::android::{host, jni};
 use gpui_mobile_updater::Updater;
 
-use crate::{lab::Lab, scene::Scene, settings::Engine, settings::Tweaks, ui, update::Ask};
+use crate::{
+    lab::Lab, records::Records, scene::Scene, settings::Engine, settings::Tweaks, ui, update::Ask,
+};
 
 /// The least time between checks for a new version on return to the app.
 const RECHECK: Duration = Duration::from_secs(15 * 60);
@@ -56,6 +58,9 @@ fn android_main(app: AndroidApp) {
             log::warn!("no renderer marker: {error}");
         }
     }
+    let records = app
+        .internal_data_path()
+        .map(|directory| directory.join("records"));
     jni::init_platform(&app);
     let (send, states) = async_channel::unbounded();
     // SAFETY: android-activity keeps both pointers valid while the app runs.
@@ -96,6 +101,9 @@ fn android_main(app: AndroidApp) {
                     .detach();
                     let now = cx.background_executor().now();
                     let mut lab = Lab::new(Engine::Rapier2d, Scene::Pile, Tweaks::default(), now);
+                    if let Some(file) = records {
+                        lab.records = Records::open(file);
+                    }
                     lab.updates.drive = updater.map(|updater| {
                         // On every launch, and on return after a while away.
                         updater.check_every(RECHECK);

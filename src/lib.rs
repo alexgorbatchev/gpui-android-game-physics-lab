@@ -1,11 +1,14 @@
 #[cfg(target_os = "android")]
 mod android;
 pub mod camera;
+pub mod games;
 pub mod gpu;
 pub mod lab;
 pub mod painter;
 pub mod palette;
+pub mod records;
 pub mod scene;
+pub mod score;
 pub mod settings;
 pub mod sim;
 pub mod stage;

@@ -13,6 +13,7 @@ export const groups = {
   S: "Scenes",
   G: "Gestures",
   M: "Marks",
+  P: "Play",
   R: "Recording",
   N: "Nerd stats",
   T: "Tweaks",
@@ -29,7 +30,7 @@ export const entries = [
     code: "B01",
     name: "Header",
     description:
-      "The two rows above the scene. The first picks 2D or 3D and the engine, the second picks the scene. On a phone it starts below the status bar.",
+      "The two rows above the scene. The first picks 2D, 3D or the games, and the engine. The second picks the scene or game. On a phone it starts below the status bar.",
     adjustments: [["Rows", "Two; dimension and engine could share one with the scenes to leave the scene more height."]],
     keywords: "top bar navigation menu",
   },
@@ -37,15 +38,15 @@ export const entries = [
     code: "B02",
     name: "Dimension switch",
     description:
-      "2D and 3D side by side at the top left. Switching returns to the engine and scene last used in that dimension.",
+      "2D, 3D and Games side by side at the top left. Switching returns to the engine and scene last used there.",
     adjustments: [["Memory", "Each side returns to its last scene; it could keep the same kind of scene instead."]],
-    keywords: "2d 3d space toggle mode flat solid",
+    keywords: "2d 3d games tab space toggle mode flat solid",
   },
   {
     code: "B03",
     name: "Engine picker",
     description:
-      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
+      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D and in the games. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
     adjustments: [
       ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
       ["Switching", "Restarts the scene; it could wait for a reset."],
@@ -56,7 +57,7 @@ export const entries = [
     code: "B04",
     name: "Scene picker",
     description:
-      "Every scene of the current dimension. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
+      "Every scene of the current dimension, or every game. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
     adjustments: [
       ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
       ["Layout", "One strip; it could be a menu or a second row."],
@@ -425,6 +426,45 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S25",
+    name: "Siege",
+    description:
+      "A game of eight levels. Pull back anywhere to turn the cannon, let go to fire, and knock every pawn off its feet before the shots run out. Kegs that are knocked hard go off and throw what is near them. Fewer shots earn more stars. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Shots", "Three more than a good player needs; fewer would make it harder."],
+      ["Kegs", "Go off one after another within half a second; they could burn longer first."],
+      ["Fallen pawns", "Turn gray and stay where they fall; they could disappear."],
+    ],
+    keywords: "game cannon ball shoot castle blocks knock down powder keg explosion angry birds catapult 3d",
+    clip: true,
+  },
+  {
+    code: "S26",
+    name: "Golf",
+    description:
+      "Mini golf on nine holes with ramps, sand, water, bumpers and gates that slide. Pull back from the ball and let go to play it. The eye follows the ball. Water costs a stroke, and five strokes over par end the hole. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Eye", "Follows the ball and keeps the hole in view where it can; it could stay still."],
+      ["Longest stroke", "Crosses a whole course; a shorter one would be easier to judge."],
+      ["Hole", "Square, because every engine has boxes; a round one would need a finer shape."],
+    ],
+    keywords: "game mini golf putt ball hole flag course par stroke ramp water sand bunker gate bumper 3d",
+    clip: true,
+  },
+  {
+    code: "S27",
+    name: "Tower",
+    description:
+      "A game without an end. A block swings from a crane, and a tap anywhere lets it go. Each block that stays on the tower is a point, or two if it lands in the middle. What hangs over makes the next one smaller, and the third block that falls ends the game. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Swing", "Gets faster with every few blocks; it could get wider instead."],
+      ["Middle", "Within 14 centimeters counts; more would be kinder."],
+      ["Lives", "Three; one would be stricter."],
+    ],
+    keywords: "game stack blocks crane swing drop tap perfect height balance 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -584,6 +624,54 @@ export const entries = [
     adjustments: [["Turning", "Each box turns with its body; an upright box would show what the engine compares first."]],
     keywords: "bounds outline frame box wireframe debug",
     note: short,
+  },
+  {
+    code: "P01",
+    name: "Game figures",
+    description:
+      "The line over a game: the level's name at the left, and what counts at the right, with the best result so far once there is one. The nerd stats take its place while they are open.",
+    adjustments: [
+      ["Background", "None; a dark one would help over a bright scene."],
+      ["Best", "Shown for the current level only; a list could show all levels."],
+    ],
+    keywords: "score hud pawns shots par strokes points lives best record level name",
+  },
+  {
+    code: "P02",
+    name: "Game hint",
+    description:
+      "A dark strip near the bottom of a game that says how to play, until the first shot, or what just happened, such as a splash.",
+    adjustments: [["Stays", "Until the first shot; it could fade after a few seconds."]],
+    keywords: "help instruction message toast how to play tip",
+  },
+  {
+    code: "P03",
+    name: "End card",
+    description:
+      "What appears when a level is won or lost: how it went, up to three stars, whether it was the best yet, and buttons to play again or go on. Results count as a record only while gravity, sideways pull, bounce, friction and time scale are at their defaults.",
+    adjustments: [
+      ["Place", "At the bottom, so that the scene stays in view; it could sit in the middle."],
+      ["Stars", "Appear at once; they could come one by one."],
+    ],
+    keywords: "result win lose stars score next level play again record best game over dialog",
+  },
+  {
+    code: "P04",
+    name: "Level picker",
+    description: "Arrows around the number of the level, in place of the tools. Every level is open from the start.",
+    adjustments: [["Choice", "One level at a time; a list could show all of them with their stars."]],
+    keywords: "level hole previous next arrows select",
+  },
+  {
+    code: "P05",
+    name: "Aim dots",
+    description:
+      "Dots that show where a shot will go while the finger is down. In Siege they follow the first part of the ball's path, and in Golf a longer row means a harder stroke.",
+    adjustments: [
+      ["Length", "Shows only the first part of the path; all of it would make aiming easy."],
+      ["Finger", "Pulling away from the target aims, as with a slingshot; pushing toward it could aim instead."],
+    ],
+    keywords: "trajectory preview path dotted line aim power direction",
   },
   {
     code: "R01",

@@ -7,6 +7,7 @@ const code = (path, ...lines) => lines.map((line) => `src/${path}.rs#${line}`);
 const ui = (...lines) => code("ui", ...lines);
 const setup = (...lines) => code("scene", ...lines);
 const painter = (...lines) => code("painter", ...lines);
+const score = (...lines) => code("score", ...lines);
 const updates = (...lines) => code("update", "pub fn view(", ...lines);
 
 // The area between the bars in a window 560 and one 422 points high.
@@ -17,7 +18,8 @@ const phone = { target: box(0, 113, 412, 718), padding: 0 };
 // The lower part of a phone's screen, with the update card.
 const card = box(12, 600, 388, 219);
 
-const engines = box(105, 8, 295, 44);
+const spaces = box(12, 8, 150, 44);
+const engines = box(170, 8, 230, 44);
 
 export default {
   root: new URL("..", import.meta.url),
@@ -32,7 +34,7 @@ export default {
     "2D scene": { scene: scene("pile"), parts: { B03: engines, B05: box(14, 62, 46, 40), B10: box(318, 841, 82, 40) } },
     "3D scene": {
       scene: scene("solid"),
-      parts: { B02: box(12, 8, 83, 44), B04: box(12, 60, 388, 44), S10: box(98, 248, 232, 376) },
+      parts: { B02: spaces, B04: box(12, 60, 388, 44), S10: box(98, 248, 232, 376) },
     },
     "Grabbing a body": { scene: scene("pull") },
     "Holding a blast": { scene: scene("ring"), parts: { M02: box(64, 242, 284, 257) } },
@@ -49,11 +51,14 @@ export default {
     Paused: { scene: scene("paused") },
     "First start of 3D": { scene: scene("starting") },
     "Update offered": { scene: scene("update") },
+    "Aiming in a game": { scene: scene("siege") },
+    "Golf, aiming": { scene: scene("golf") },
+    "A level won": { scene: scene("won") },
   },
 
   captures: {
     B01: { source: ui("fn header("), scene: scene("pile"), target: box(8, 8, 396, 97), spotlight: true },
-    B02: { source: ui("let spaces = segments("), scene: scene("pile"), target: box(12, 8, 83, 44), spotlight: true },
+    B02: { source: ui("let spaces = segments("), scene: scene("pile"), target: spaces, spotlight: true },
     B03: { source: ui("let engines = segments("), scene: scene("solid"), target: engines, spotlight: true },
     B04: {
       source: [...ui("let scenes = segments("), ...setup("pub fn name(self)")],
@@ -177,6 +182,9 @@ export default {
       seconds: 21,
       poster: 0.53,
     },
+    S25: { source: ["src/games/siege.rs"], scene: scene("powder"), ...phone, seconds: 7, poster: 0.31 },
+    S26: { source: ["src/games/golf.rs"], scene: scene("putt"), ...phone, seconds: 8, poster: 0.28 },
+    S27: { source: ["src/games/tower.rs"], scene: scene("stacking"), ...phone, seconds: 16, poster: 0.9 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
@@ -257,6 +265,17 @@ export default {
       scene: scene("bounds"),
       target: box(0, 251, 412, 248),
       padding: 0,
+    },
+
+    P01: { source: score("pub fn score("), scene: scene("won"), target: box(6, 119, 400, 28), spotlight: true },
+    P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
+    P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
+    P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
+    P05: {
+      source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace(")],
+      scene: scene("siege"),
+      target: box(148, 280, 76, 290),
+      spotlight: true,
     },
 
     R01: { source: ui("Tape::Off => bar.child("), scene: scene("record"), target: box(12, 779, 82, 40), spotlight: true },
