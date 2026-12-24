@@ -505,7 +505,7 @@ fn clips() -> Vec<Shot> {
             Setup::Machine,
             |driver| {
                 with(driver, Lab::reset)?;
-                film(driver, "machine", 36.0, |_, _| {})
+                film(driver, "machine", 37.0, |_, _| {})
             },
         ),
     ]

@@ -281,6 +281,8 @@ impl World for Rapier {
         let (handle, _) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
                 .linvel(body.velocity)
+                .linear_damping(body.drag)
+                .angular_damping(body.drag)
                 .can_sleep(self.tweaks.sleeping),
             collider
                 .friction(self.tweaks.friction)

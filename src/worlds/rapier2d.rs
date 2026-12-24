@@ -101,6 +101,8 @@ impl World for Rapier {
             kind.translation(body.at.truncate())
                 .rotation(angle(body.turn))
                 .linvel(body.velocity.truncate())
+                .linear_damping(body.drag)
+                .angular_damping(body.drag)
                 .can_sleep(self.tweaks.sleeping),
         );
         for (collider, depth) in colliders {

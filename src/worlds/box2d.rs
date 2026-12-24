@@ -87,7 +87,9 @@ impl World for Box2d {
         let id = self.world.create_body(
             kind.position(position(body.at))
                 .rotation(Rot::from_radians(angle(body.turn)))
-                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y)),
+                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y))
+                .linear_damping(body.drag)
+                .angular_damping(body.drag),
         );
         let surface = |depth| {
             let surface = ShapeDef::default().density(body.density);

@@ -161,7 +161,7 @@
     "src/scene.rs#fn galton(": "cdf7a96c358f"
   },
   "S06": {
-    "src/scene.rs#fn chains(": "4f7451a9c408"
+    "src/scene.rs#fn chains(": "84879cd96829"
   },
   "S07": {
     "src/scene.rs#fn ragdoll(": "9d4428fbd822"
@@ -175,7 +175,7 @@
     "src/scene.rs#pub fn solid_body(": "09980ac92d9e"
   },
   "S10": {
-    "src/scene.rs#fn wrecking(": "8b9b4ff1a0e5"
+    "src/scene.rs#fn wrecking(": "acfe94f1ea03"
   },
   "S11": {
     "src/scene.rs#fn dominoes(": "cfa0cf6d69d7"
@@ -229,7 +229,7 @@
     "src/sim.rs#pub fn ropes(": "fd3bece90541"
   },
   "S23": {
-    "src/scene/machine.rs": "33a11723b4ef",
+    "src/scene/machine.rs": "ab47fdde3aff",
     "src/works.rs": "15ee3dc73f1b",
     "src/painter/props.rs": "731d1cc0b303",
     "src/lab.rs#fn stow(": "44080610e461"

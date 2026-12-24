@@ -230,6 +230,8 @@ impl World for Avian {
             Position(body.at),
             Rotation(body.turn),
             LinearVelocity(body.velocity),
+            LinearDamping(body.drag),
+            AngularDamping(body.drag),
             LIMITS,
         ));
         if !self.tweaks.sleeping {

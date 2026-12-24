@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::{Quat, Vec2, Vec3};
 
-use super::{BRASS, Body, Joint, Layer, PALE, RUBBER, Recipe, STEEL, STONE, Shape, WOOD};
+use super::{BRASS, Body, DRAG, Joint, Layer, PALE, RUBBER, Recipe, STEEL, STONE, Shape, WOOD};
 use crate::works::{Does, Gadget, Look, Prop, Wire, Works};
 
 /// How much room it takes, in meters.
@@ -190,6 +190,7 @@ impl Maker<'_> {
             link.turn = Quat::from_rotation_z((b - a).to_angle() - FRAC_PI_2);
             link.layer = Layer::Back;
             link.density = 1.5;
+            link.drag = DRAG;
             let link = self.add(link);
             self.hinge(last, link, a);
             last = link;
@@ -234,9 +235,13 @@ fn topple(make: &mut Maker) {
     let mut rod = make.body(shape, pivot + out * length / 2.0, STEEL);
     rod.turn = Quat::from_rotation_z(out.to_angle() - FRAC_PI_2);
     rod.layer = Layer::Ghost;
+    rod.drag = DRAG;
     let rod = make.add(rod);
     let head = make.body(Shape::Ball(0.27), pivot + out * length, STEEL);
-    let head = make.add(head.density(4.0));
+    let head = make.add(Body {
+        drag: DRAG,
+        ..head.density(4.0)
+    });
     make.hinge(pin, rod, pivot);
     make.hinge(rod, head, pivot + out * length);
     make.hinge(pin, head, pivot);
@@ -265,7 +270,10 @@ const GATE: f32 = 0.2;
 fn hoist(make: &mut Maker) {
     let (at, drop) = (v(3.42, 12.55), 0.75);
     let cup = make.body(Shape::Cup(0.45, 0.36), at, BRASS);
-    let bucket = make.add(cup.density(1.0));
+    let bucket = make.add(Body {
+        drag: DRAG,
+        ..cup.density(1.0)
+    });
     make.prop(Look::Handle(0.45, drop), Some(bucket), Vec2::ZERO, None);
     let half = 0.35;
     let plate = v(GATE, 11.98 + half);
@@ -501,7 +509,10 @@ fn stairs(make: &mut Maker, plate: usize) {
         &[v(3.97, 3.35), v(3.97, top + 0.1), v(left, top + 0.1)],
     );
     let ball = make.body(Shape::Ball(0.17), v(4.55, top + 0.23), 4);
-    make.add(ball.density(8.0));
+    make.add(Body {
+        drag: 0.15,
+        ..ball.density(8.0)
+    });
     for k in 0..14 {
         let y = 12.7 - k as f32 * 0.82;
         if k % 2 == 0 {

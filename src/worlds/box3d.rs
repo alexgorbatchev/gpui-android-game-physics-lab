@@ -218,6 +218,8 @@ impl World for Box3d {
                     .position(vector(body.at))
                     .rotation(rotation(body.turn))
                     .linear_velocity(vector(body.velocity))
+                    .linear_damping(body.drag)
+                    .angular_damping(body.drag)
                     .build(),
             )
             .expect("the body is valid");

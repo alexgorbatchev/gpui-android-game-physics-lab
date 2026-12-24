@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-android-game-physics-lab"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "android-activity",
  "anyhow",

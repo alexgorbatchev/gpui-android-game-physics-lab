@@ -167,6 +167,9 @@ pub struct Body {
     /// How far below its middle it balances, in meters. For boxes only.
     pub ballast: f32,
     pub velocity: Vec3,
+    /// The share of its speed that the air takes, per second. What hangs never comes to rest
+    /// without it, because joints have no friction.
+    pub drag: f32,
     /// The rest are for flat scenes only.
     pub layer: Layer,
     /// How much it bounces, if not as the tweaks say.
@@ -185,6 +188,7 @@ impl Body {
             grip: 1.0,
             ballast: 0.0,
             velocity: Vec3::ZERO,
+            drag: 0.0,
             layer: Layer::Front,
             bounce: None,
         }
@@ -676,6 +680,9 @@ fn tie(recipe: &mut Recipe, rope: usize, strength: f32, joints: &[(usize, usize,
     });
 }
 
+/// The drag on what hangs, so that it settles in about half a minute.
+const DRAG: f32 = 0.5;
+
 fn chains(recipe: &mut Recipe, count: usize, height: f32) {
     let (half, radius) = (0.16, 0.07);
     let pitch = half * 2.0 + radius;
@@ -699,6 +706,7 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
             let shape = Shape::Capsule(half, radius);
             let mut link = Body::new(shape, top + along * pitch * (k as f32 + 0.5)).color(rope);
             link.turn = hang;
+            link.drag = DRAG;
             recipe.bodies.push(link);
             tie(
                 recipe,
@@ -710,9 +718,9 @@ fn chains(recipe: &mut Recipe, count: usize, height: f32) {
         }
         let next = recipe.bodies.len();
         let at = top + along * length;
-        recipe
-            .bodies
-            .push(Body::new(Shape::Ball(weight), at).color(rope));
+        let mut ball = Body::new(Shape::Ball(weight), at).color(rope);
+        ball.drag = DRAG;
+        recipe.bodies.push(ball);
         let end = top + along * pitch * links as f32;
         tie(recipe, rope, CHAIN, &[(last, next, end)]);
     }
@@ -781,6 +789,7 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
     recipe.bodies.push(Body::wall(Shape::Ball(0.2), pivot));
     let mut ball = Body::new(Shape::Ball(1.1), Vec3::new(0.0, 8.0, 9.7)).color(2);
     ball.density = 5.0;
+    ball.drag = 0.3;
     let load = ball.at;
     recipe.bodies.push(ball);
     // The cable ends just inside the ball.
@@ -793,6 +802,7 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
     .color(2);
     cable.turn = Quat::from_rotation_arc(Vec3::Y, along);
     cable.density = 5.0;
+    cable.drag = 0.3;
     recipe.bodies.push(cable);
     // The ball hangs from the pivot itself: a heavy load on a light cable's joints would
     // stretch them. When it breaks loose, it leaves the cable behind.
