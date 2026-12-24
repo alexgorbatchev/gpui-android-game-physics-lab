@@ -1,19 +1,37 @@
 use bevy::math::{Quat, Vec3};
 use boxdd::{
-    BodyDef, BodyId, Capsule, Circle, ExplosionDef, JointId, Polygon, Position, RevoluteJointDef,
-    Rot, ShapeDef, ShapeId, Vec2, WorldDef,
+    BodyDef, BodyId, Capsule, Circle, ExplosionDef, Filter, JointId, Polygon, Position,
+    PrismaticJointDef, RevoluteJointDef, Rot, ShapeDef, ShapeId, Vec2, WorldDef,
 };
 
 use super::{Counts, World, angle, rig};
 use crate::{
-    scene::{Body, Joint, Rig, Shape},
+    scene::{Body, Joint, Layer, Piece, Rig, Shape},
     settings::Tweaks,
 };
+
+/// A shape, how many times the usual friction it has, and how much it bounces, if not as the
+/// tweaks say.
+type Surface = (ShapeId, f32, Option<f32>);
+
+fn layer(layer: Layer) -> Filter {
+    let bits = match layer {
+        Layer::Front => 1,
+        Layer::Back => 2,
+        Layer::Ghost => 0,
+    };
+    Filter::new(bits, bits, 0)
+}
+
+fn hull(corners: &[bevy::math::Vec2]) -> Polygon {
+    let corners: Vec<Vec2> = corners.iter().map(|at| Vec2::new(at.x, at.y)).collect();
+    Polygon::from_points(&corners, 0.0).expect("the corners are those of a convex shape")
+}
 
 pub struct Box2d {
     world: boxdd::World,
     bodies: Vec<BodyId>,
-    shapes: Vec<ShapeId>,
+    shapes: Vec<Surface>,
     joints: Vec<JointId>,
     rig: Option<Rig>,
     /// Seconds since the scene began.
@@ -46,6 +64,14 @@ impl Box2d {
         self.world.body(self.bodies[k]).expect("bodies stay")
     }
 
+    fn wake(&mut self) {
+        for &id in &self.bodies {
+            if let Some(mut body) = self.world.body_mut(id) {
+                body.set_awake(true);
+            }
+        }
+    }
+
     fn body_mut(&mut self, k: usize) -> boxdd::BodyMut<'_> {
         self.world.body_mut(self.bodies[k]).expect("bodies stay")
     }
@@ -61,46 +87,74 @@ impl World for Box2d {
         let id = self.world.create_body(
             kind.position(position(body.at))
                 .rotation(Rot::from_radians(angle(body.turn)))
-                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y)),
+                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y))
+                .gravity_scale(body.weight)
+                .linear_damping(body.drag),
         );
-        let surface = ShapeDef::default().density(body.density);
-        let shape = match body.shape {
+        let surface = |depth| {
+            let surface = ShapeDef::default().density(body.density);
+            surface.filter(layer(depth))
+        };
+        let own = surface(body.layer);
+        let shapes = match body.shape {
             Shape::Ball(r) | Shape::Wheel(_, r) => {
-                self.world
-                    .create_circle_shape(id, surface, Circle::new(Vec2::ZERO, r))
+                let ball = Circle::new(Vec2::ZERO, r);
+                vec![self.world.create_circle_shape(id, own, ball)]
             }
-            Shape::Cuboid(half) => self.world.create_polygon_shape(
-                id,
-                surface,
-                Polygon::try_box(half.x, half.y).expect("a box has size"),
-            ),
-            Shape::Capsule(half, r) => self.world.create_capsule_shape(
-                id,
-                surface,
-                Capsule::new(Vec2::new(0.0, -half), Vec2::new(0.0, half), r),
-            ),
+            Shape::Cuboid(half) => {
+                let block = Polygon::try_box(half.x, half.y).expect("a box has size");
+                vec![self.world.create_polygon_shape(id, own, block)]
+            }
+            Shape::Capsule(half, r) => {
+                let bar = Capsule::new(Vec2::new(0.0, -half), Vec2::new(0.0, half), r);
+                vec![self.world.create_capsule_shape(id, own, bar)]
+            }
             Shape::Polygon(sides, r) => {
-                let corners: Vec<Vec2> = Shape::corners(sides, r)
-                    .iter()
-                    .map(|corner| Vec2::new(corner.x, corner.y))
-                    .collect();
-                self.world.create_polygon_shape(
-                    id,
-                    surface,
-                    Polygon::from_points(&corners, 0.0).expect("a regular polygon is convex"),
-                )
+                let block = hull(&Shape::corners(sides, r));
+                vec![self.world.create_polygon_shape(id, own, block)]
             }
+            Shape::Gear(..) | Shape::Cup(..) => {
+                let pieces = body.shape.pieces().into_iter();
+                let pieces = pieces.map(|(piece, depth)| match piece {
+                    Piece::Disk(r) => {
+                        let ball = Circle::new(Vec2::ZERO, r);
+                        self.world.create_circle_shape(id, surface(depth), ball)
+                    }
+                    Piece::Hull(corners) => {
+                        self.world
+                            .create_polygon_shape(id, surface(depth), hull(&corners))
+                    }
+                });
+                pieces.collect()
+            }
+        };
+        for shape in shapes {
+            let shape = shape.expect("the shape is valid");
+            if let Some(mut shape) = self.world.shape_mut(shape) {
+                shape.set_friction(self.tweaks.friction * body.grip);
+                shape.set_restitution(body.bounce.unwrap_or(self.tweaks.bounce));
+            }
+            self.shapes.push((shape, body.grip, body.bounce));
         }
-        .expect("the shape is valid");
-        if let Some(mut shape) = self.world.shape_mut(shape) {
-            shape.set_friction(self.tweaks.friction);
-            shape.set_restitution(self.tweaks.bounce);
-        }
-        self.shapes.push(shape);
         self.bodies.push(id);
     }
 
     fn join(&mut self, joint: &Joint, _: &[Body]) {
+        if let (Some(axis), Some((low, high))) = (joint.slide, joint.limits) {
+            let slide = PrismaticJointDef::from_world_anchor_and_axis(
+                &self.world,
+                self.bodies[joint.a],
+                self.bodies[joint.b],
+                position(joint.anchor),
+                Vec2::new(axis.x, axis.y),
+            )
+            .expect("both bodies exist")
+            .enable_limit(true)
+            .limits(low, high);
+            let slide = self.world.create_prismatic_joint(slide);
+            self.joints.push(slide.expect("the joint is valid"));
+            return;
+        }
         let mut hinge = RevoluteJointDef::from_world_anchor(
             &self.world,
             self.bodies[joint.a],
@@ -110,6 +164,9 @@ impl World for Box2d {
         .expect("both bodies exist");
         if let Some((low, high)) = joint.limits {
             hinge = hinge.enable_limit(true).limits(low, high);
+        }
+        if joint.hold > 0.0 {
+            hinge = hinge.enable_motor(true).max_motor_torque(joint.hold);
         }
         let hinge = self
             .world
@@ -129,6 +186,30 @@ impl World for Box2d {
         self.world.destroy_joint(self.joints[joint]);
     }
 
+    fn hold(&mut self, joint: usize, torque: f32) {
+        if let Ok(mut hinge) = self.world.revolute_joint_mut(self.joints[joint]) {
+            hinge.set_max_motor_torque(torque);
+            hinge.wake_bodies();
+        }
+    }
+
+    fn run(&mut self, body: usize, speed: f32) {
+        let belt = self.bodies[body];
+        for (shape, ..) in &self.shapes {
+            if let Some(mut shape) = self.world.shape_mut(*shape)
+                && shape.body_id() == belt
+            {
+                let surface = shape.surface_material().tangent_speed(speed);
+                shape.set_surface_material(surface);
+            }
+        }
+        self.wake();
+    }
+
+    fn show(&mut self, body: usize, shown: bool) {
+        self.body_mut(body).set_enabled(shown);
+    }
+
     fn rig(&mut self, rig: &Rig, _: &[Body]) {
         self.rig = Some(rig.clone());
     }
@@ -136,7 +217,7 @@ impl World for Box2d {
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         self.time += dt;
         let wind = rig::breeze(self.time);
-        for &id in &self.shapes {
+        for &(id, ..) in &self.shapes {
             let Some(mut shape) = self.world.shape_mut(id) else {
                 continue;
             };
@@ -247,16 +328,12 @@ impl World for Box2d {
         self.world
             .set_gravity(Vec2::new(tweaks.wind, -tweaks.gravity));
         self.world.enable_sleeping(tweaks.sleeping);
-        for &id in &self.shapes {
+        for &(id, grip, bounce) in &self.shapes {
             if let Some(mut shape) = self.world.shape_mut(id) {
-                shape.set_friction(tweaks.friction);
-                shape.set_restitution(tweaks.bounce);
+                shape.set_friction(tweaks.friction * grip);
+                shape.set_restitution(bounce.unwrap_or(tweaks.bounce));
             }
         }
-        for &id in &self.bodies {
-            if let Some(mut body) = self.world.body_mut(id) {
-                body.set_awake(true);
-            }
-        }
+        self.wake();
     }
 }

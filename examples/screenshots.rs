@@ -497,6 +497,17 @@ fn clips() -> Vec<Shot> {
             with(driver, Lab::reset)?;
             film(driver, "swing", 4.0, |_, _| {})
         }),
+        // Long enough for the last rocket.
+        shot(
+            "machine",
+            PHONE,
+            Engine::Rapier2d,
+            Setup::Machine,
+            |driver| {
+                with(driver, Lab::reset)?;
+                film(driver, "machine", 32.0, |_, _| {})
+            },
+        ),
     ]
 }
 

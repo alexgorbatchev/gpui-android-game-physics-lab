@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "923457bd3545"
+    "src/scene.rs#pub fn name(self)": "7b9d843e3c10"
   },
   "B05": {
     "src/ui.rs#fn segments<": "ae301201df37"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "03d2fafd996b",
+    "src/scene.rs#pub fn engines(self)": "e3b2f6ec4aea",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -57,7 +57,7 @@
     "src/lab.rs#const CHARGE": "c225639cc6ca",
     "src/lab.rs#fn charge(": "61a5d089c961",
     "src/sim.rs#pub fn reach(": "b1c8d10232a3",
-    "src/sim.rs#pub fn blast(": "13d12533eddf"
+    "src/sim.rs#pub fn blast(": "ed9091fbc741"
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
@@ -102,10 +102,10 @@
     "src/painter.rs#if self.tweaks.contacts {": "65009a5b5d98"
   },
   "M07": {
-    "src/painter.rs#if self.tweaks.velocities {": "9433137757c3"
+    "src/painter.rs#if self.tweaks.velocities {": "f0d81a36cf98"
   },
   "M08": {
-    "src/painter.rs#if self.tweaks.bounds {": "7cc80cbd3b51",
+    "src/painter.rs#if self.tweaks.bounds {": "befa6a79764a",
     "src/painter.rs#fn frame(": "2fb2f541d407"
   },
   "N01": {
@@ -138,7 +138,7 @@
     "src/ui.rs#Tape::Playing { at, steps, dt } => {": "d18eea85bf3e"
   },
   "S01": {
-    "src/painter.rs#pub fn scene(": "cfe280ce7fc9",
+    "src/painter.rs#pub fn scene(": "42be44a6f0eb",
     "src/scene.rs#fn arena(": "72accf37c79d",
     "src/palette.rs#const BODIES": "c3f0f850d069",
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
@@ -164,7 +164,7 @@
     "src/scene.rs#fn chains(": "4f7451a9c408"
   },
   "S07": {
-    "src/scene.rs#fn ragdoll(": "db918ae1d5b4"
+    "src/scene.rs#fn ragdoll(": "9d4428fbd822"
   },
   "S08": {
     "src/scene.rs#Self::Jelly => {": "afcc451ec95a",
@@ -175,13 +175,13 @@
     "src/scene.rs#pub fn solid_body(": "09980ac92d9e"
   },
   "S10": {
-    "src/scene.rs#fn wrecking(": "d646f0c37323"
+    "src/scene.rs#fn wrecking(": "8b9b4ff1a0e5"
   },
   "S11": {
     "src/scene.rs#fn dominoes(": "cfa0cf6d69d7"
   },
   "S12": {
-    "src/scene.rs#fn bridge(": "f62d708ff09b"
+    "src/scene.rs#fn bridge(": "f5dc1a30b8eb"
   },
   "S13": {
     "src/ui.rs#fn notice(": "b14648b8915d"
@@ -194,11 +194,11 @@
   "S15": {
     "src/scene.rs#fn tank(": "d90b62006ce4",
     "src/painter.rs#if let Some(water) = self.sim.water()": "ad20d66d51d1",
-    "src/worlds/box2d.rs#fn step(": "c7be78c012f2"
+    "src/worlds/box2d.rs#fn step(": "5938d94da164"
   },
   "S16": {
     "src/scene.rs#fn breeze(": "cfa334a38293",
-    "src/scene.rs#fn flag(": "8fdfb001b5f3",
+    "src/scene.rs#fn flag(": "be2bca7f04d3",
     "src/worlds/rig.rs#pub fn breeze(": "72a912206843"
   },
   "S17": {
@@ -221,12 +221,18 @@
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",
-    "src/scene.rs#fn flag(": "8fdfb001b5f3",
+    "src/scene.rs#fn flag(": "be2bca7f04d3",
     "src/worlds/rig.rs#pub fn wind(": "f2be698a18ce"
   },
   "S22": {
     "src/scene.rs#fn pulleys(": "50b2fd87c989",
     "src/sim.rs#pub fn ropes(": "fd3bece90541"
+  },
+  "S23": {
+    "src/scene/machine.rs": "7e62c7e690da",
+    "src/works.rs": "219b49203397",
+    "src/painter/props.rs": "5d43f145fea3",
+    "src/lab.rs#fn stow(": "44080610e461"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"

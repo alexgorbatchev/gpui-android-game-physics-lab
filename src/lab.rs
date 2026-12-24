@@ -73,6 +73,8 @@ pub struct Lab {
     pub tool: Tool,
     pub paused: bool,
     pub show_stats: bool,
+    /// The stats were put away to make room for the machine, and come back after it.
+    stowed: bool,
     pub show_tweaks: bool,
     pub stats: Stats,
     pub counts: Counts,
@@ -112,7 +114,7 @@ impl Lab {
     /// `now` is the time on the app's clock.
     pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks, now: Instant) -> Self {
         let orbit = Orbit::default();
-        let height = 16.0;
+        let height = scene.least_height().max(16.0);
         let sim = Sim::new(engine, scene, height, &tweaks);
         let view = sim.view();
         Self {
@@ -120,7 +122,8 @@ impl Lab {
             view,
             tool: Tool::Grab,
             paused: false,
-            show_stats: true,
+            show_stats: scene != Scene::Machine,
+            stowed: scene == Scene::Machine,
             show_tweaks: false,
             stats: Stats::new(now),
             counts: Counts::default(),
@@ -197,8 +200,22 @@ impl Lab {
         };
         let slot = |space| usize::from(space == Space::Solid);
         self.last_seen[slot(self.space())] = (self.sim.engine, self.sim.scene);
+        self.stow(scene);
         self.build(engine, scene, self.sim.height());
         self.unveil();
+    }
+
+    /// Hides the stats while the machine is on screen, because they cover its first parts.
+    fn stow(&mut self, next: Scene) {
+        if (self.sim.scene == Scene::Machine) == (next == Scene::Machine) {
+            return;
+        }
+        if next == Scene::Machine {
+            self.stowed = self.show_stats;
+            self.show_stats = false;
+        } else {
+            self.show_stats |= self.stowed;
+        }
     }
 
     /// Scrolls the bar of scenes to the one on screen.
@@ -221,6 +238,7 @@ impl Lab {
     }
 
     fn build(&mut self, engine: Engine, scene: Scene, height: f32) {
+        let height = height.max(scene.least_height());
         self.sim = Sim::new(engine, scene, height, &self.tweaks);
         self.view = self.sim.view();
         self.hold = Hold::Nothing;
@@ -441,7 +459,9 @@ impl Lab {
     /// Keeps a flat arena the shape of the screen. The tweak panel shrinks the view, not
     /// the arena, so opening it disturbs nothing.
     fn fit(&mut self, area: Vec2) {
-        let height = (area.y / area.x * 10.0).clamp(5.0, 26.0);
+        let height = (area.y / area.x * 10.0)
+            .clamp(5.0, 26.0)
+            .max(self.sim.scene.least_height());
         let off = (height - self.sim.height()).abs() > 0.01;
         if off && !self.show_tweaks {
             if self.space() == Space::Flat {

@@ -60,6 +60,13 @@ pub trait World {
     fn pull(&self, joint: usize) -> f32;
     /// Removes a joint. Once only.
     fn cut(&mut self, joint: usize);
+    /// Sets the torque of the motor that holds a hinge still, in a flat scene.
+    fn hold(&mut self, _joint: usize, _torque: f32) {}
+    /// Makes the surface of a body move at `speed` to the right on its top side, as a belt
+    /// does, in a flat scene.
+    fn run(&mut self, _body: usize, _speed: f32) {}
+    /// Takes a body out of a flat scene, or puts it back where it was.
+    fn show(&mut self, _body: usize, _shown: bool) {}
     /// Adds a soft body, in an engine that has them.
     fn soften(&mut self, _blob: &Blob) {}
     /// Adds a cloth, in an engine that has them.

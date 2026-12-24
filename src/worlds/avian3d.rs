@@ -213,7 +213,11 @@ impl World for Avian {
             RigidBody::Dynamic
         };
         let collider = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Wheel(_, r) => Collider::sphere(r),
+            Shape::Ball(r)
+            | Shape::Polygon(_, r)
+            | Shape::Wheel(_, r)
+            | Shape::Gear(_, _, r)
+            | Shape::Cup(r, _) => Collider::sphere(r),
             Shape::Cuboid(half) => Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
         };

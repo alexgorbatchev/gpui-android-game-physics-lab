@@ -261,7 +261,9 @@ impl World for Rapier {
             RigidBodyBuilder::dynamic()
         };
         let collider = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) => ColliderBuilder::ball(r),
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
+                ColliderBuilder::ball(r)
+            }
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
             Shape::Wheel(half, r) => {

@@ -61,7 +61,7 @@ export const entries = [
       ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
       ["Layout", "One strip; it could be a menu or a second row."],
     ],
-    keywords: "tabs strip pile pyramid galton chains ragdolls jelly water wind car walker robot arm demo list",
+    keywords: "tabs strip pile machine pyramid galton chains ragdolls jelly water wind car walker robot arm demo list",
   },
   {
     code: "B05",
@@ -395,6 +395,20 @@ export const entries = [
     ],
     keywords: "custom constraint joint rope weight elevator seesaw 3d",
     note: short,
+  },
+  {
+    code: "S23",
+    name: "Machine",
+    description:
+      "A contraption that runs by itself, each part setting off the next: a hammer, dominoes, a bucket on pulleys, marbles on a mill, gears, a belt, a trampoline, a cannon, balloons, dynamite and rockets. A run takes about half a minute. Opening it hides the stats, which cover its top, until you leave. Rapier and Box2D have it.",
+    adjustments: [
+      ["Repeat", "It stops after the rockets until Reset; it could start over by itself."],
+      ["Marbles", "The Bodies tweak sets how many wait at the top, from 14 to 48."],
+      ["Stats", "Hidden here at first; they could move to a corner that is free."],
+    ],
+    keywords:
+      "incredible contraption rube goldberg chain reaction gears belt cannon marbles dominoes balloons rockets fireworks 2d",
+    clip: true,
   },
   {
     code: "G01",

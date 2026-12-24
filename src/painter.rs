@@ -1,5 +1,7 @@
 //! Draws flat scenes, and the marks laid over scenes of either kind, with GPUI alone.
 
+mod props;
+
 use bevy::math::{Vec2, Vec3};
 use gpui::{
     Background, BorderStyle, Bounds, Path, Pixels, Point, Window, fill, hsla, point, px, quad, rgb,
@@ -9,7 +11,7 @@ use gpui::{
 use crate::{
     camera::Camera,
     palette,
-    scene::Shape,
+    scene::{Layer, Piece, STEEL, Shape, WOOD},
     settings::{Space, Tweaks},
     sim::Sim,
 };
@@ -29,10 +31,17 @@ impl Batch {
     }
 
     fn disk(&mut self, at: Point<Pixels>, radius: f32) {
-        let corners = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|k| {
-            let (y, x) = (k as f32 * std::f32::consts::TAU / 12.0).sin_cos();
-            at + point(px(x * radius), px(y * radius))
-        });
+        self.round(at, radius, 12);
+    }
+
+    fn round(&mut self, at: Point<Pixels>, radius: f32, corners: u8) {
+        let corners: Vec<_> = (0..corners)
+            .map(|k| {
+                let turn = f32::from(k) / f32::from(corners) * std::f32::consts::TAU;
+                let (y, x) = turn.sin_cos();
+                at + point(px(x * radius), px(y * radius))
+            })
+            .collect();
         self.convex(&corners);
     }
 
@@ -91,17 +100,54 @@ impl Painter<'_> {
 
     pub fn scene(&self, window: &mut Window) {
         window.paint_quad(fill(self.bounds, rgb(palette::BACKDROP)));
+        match &self.sim.works {
+            Some(works) => {
+                self.bodies(&[Layer::Back], window);
+                self.lines(works, window);
+                self.props(works, false, window);
+                self.bodies(&[Layer::Ghost, Layer::Front], window);
+                self.props(works, true, window);
+                self.sparks(works, window);
+            }
+            None => self.bodies(&[Layer::Front], window),
+        }
+        if let Some(water) = self.sim.water() {
+            let (top, bottom) = (
+                self.flat(water.high.truncate()),
+                self.flat(water.low.truncate()),
+            );
+            let left = bottom.x.min(top.x);
+            let area = size((top.x - bottom.x).abs(), bottom.y - top.y);
+            let at = Bounds::new(point(left, top.y), area);
+            window.paint_quad(fill(at, rgba(0x3f_a0_f0_50)));
+            let surface = Bounds::new(at.origin, size(area.width, px(2.0)));
+            window.paint_quad(fill(surface, rgba(0xb8_e2_ff_c0)));
+        }
+    }
+
+    /// The bodies in these layers. Some have parts in several.
+    fn bodies(&self, layers: &[Layer], window: &mut Window) {
         let scale = self.camera.scale();
         let mut batches: Vec<Batch> = (0..palette::COUNT).map(|_| Batch(None)).collect();
         let mut spokes = Batch(None);
         for (k, body) in self.sim.bodies.iter().enumerate() {
+            let own = layers.contains(&body.layer);
+            let built = matches!(body.shape, Shape::Gear(..) | Shape::Cup(..));
+            if !(own || built) || !self.sim.shown(k) {
+                continue;
+            }
             let (at, turn) = self.sim.pose(k);
             let slot = palette::slot(self.sim, k, self.tweaks);
             let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
             match body.shape {
                 Shape::Ball(r) | Shape::Wheel(_, r) => {
                     let center = self.flat(at.truncate());
-                    self.dot(center, r * scale, rgb(palette::color(slot)), window);
+                    if self.sim.works.is_some() {
+                        // Dots between shapes would cost the GPU another pass over the screen.
+                        batches[slot].round(center, r * scale, 24);
+                    } else {
+                        self.dot(center, r * scale, rgb(palette::color(slot)), window);
+                    }
                     if !body.fixed {
                         spokes.line(center, corner(r * 0.9, 0.0), 1.5);
                     }
@@ -131,6 +177,25 @@ impl Painter<'_> {
                         .collect();
                     batches[slot].convex(&ring);
                 }
+                Shape::Gear(..) | Shape::Cup(..) => {
+                    for (piece, layer) in body.shape.pieces() {
+                        if !layers.contains(&layer) {
+                            continue;
+                        }
+                        let ring: Vec<_> = match piece {
+                            Piece::Disk(r) => (0..32)
+                                .map(|k| Vec2::from_angle(k as f32 / 32.0 * std::f32::consts::TAU))
+                                .map(|out| corner(out.x * r, out.y * r))
+                                .collect(),
+                            Piece::Hull(corners) => {
+                                corners.iter().map(|at| corner(at.x, at.y)).collect()
+                            }
+                        };
+                        // Paddles of wood stand out from a wheel of steel.
+                        let bar = layer == Layer::Front && slot == STEEL as usize;
+                        batches[if bar { WOOD as usize } else { slot }].convex(&ring);
+                    }
+                }
             }
         }
         for outline in self.sim.outlines() {
@@ -148,21 +213,12 @@ impl Painter<'_> {
             }
         }
         for (slot, batch) in batches.into_iter().enumerate() {
-            batch.paint(rgb(palette::color(slot)), window);
+            let color = palette::color(slot);
+            // Darker, so that what passes in front of a gear looks like it does.
+            let far = layers == [Layer::Back];
+            batch.paint(rgb(if far { palette::dim(color) } else { color }), window);
         }
         spokes.paint(hsla(0.0, 0.0, 0.0, 0.45), window);
-        if let Some(water) = self.sim.water() {
-            let (top, bottom) = (
-                self.flat(water.high.truncate()),
-                self.flat(water.low.truncate()),
-            );
-            let left = bottom.x.min(top.x);
-            let area = size((top.x - bottom.x).abs(), bottom.y - top.y);
-            let at = Bounds::new(point(left, top.y), area);
-            window.paint_quad(fill(at, rgba(0x3f_a0_f0_50)));
-            let surface = Bounds::new(at.origin, size(area.width, px(2.0)));
-            window.paint_quad(fill(surface, rgba(0xb8_e2_ff_c0)));
-        }
     }
 
     /// Something to steer with, where a thumb rests. `lean` is how far the knob is pushed, up
@@ -188,7 +244,7 @@ impl Painter<'_> {
         if self.tweaks.bounds {
             let mut boxes = Batch(None);
             for (k, body) in self.sim.bodies.iter().enumerate() {
-                if !body.fixed {
+                if !body.fixed && self.sim.shown(k) {
                     self.frame(k, body.shape.half_extents(), &mut boxes);
                 }
             }
@@ -198,7 +254,7 @@ impl Painter<'_> {
             let mut arrows = Batch(None);
             for (k, body) in self.sim.bodies.iter().enumerate() {
                 let velocity = self.sim.velocity(k);
-                if body.fixed || velocity.length_squared() < 0.02 {
+                if body.fixed || !self.sim.shown(k) || velocity.length_squared() < 0.02 {
                     continue;
                 }
                 let at = self.sim.pose(k).0;

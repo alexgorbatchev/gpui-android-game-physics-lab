@@ -438,7 +438,9 @@ impl Stage {
 
     fn dress(&mut self, sim: &Sim, body: usize) {
         let (mesh, scale) = match sim.bodies[body].shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) => (self.sphere.clone(), Vec3::splat(r)),
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
+                (self.sphere.clone(), Vec3::splat(r))
+            }
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),

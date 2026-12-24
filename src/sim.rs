@@ -5,8 +5,9 @@ use std::time::Instant;
 use bevy::math::{Quat, Vec3};
 
 use crate::{
-    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Recipe, Rig, Scene, Tie, Trim, Water},
+    scene::{self, Body, Dice, FLAT_HALF_WIDTH, Layer, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
+    works::Works,
     worlds::{self, Cloth, Clutch, Counts, Outline, World},
 };
 
@@ -80,6 +81,8 @@ pub struct Sim {
     pub bodies: Vec<Body>,
     pub trims: Vec<Trim>,
     rig: Option<Rig>,
+    /// The machine that runs by itself, if the scene has one.
+    pub works: Option<Works>,
     tape: Tape,
     /// Seconds of the scene since it began.
     clock: f32,
@@ -107,6 +110,7 @@ impl Sim {
             sheets,
             trims,
             rig,
+            works,
         } = scene.build(tweaks.bodies, height);
         let mut world = worlds::create(engine, tweaks);
         for body in &bodies {
@@ -124,6 +128,9 @@ impl Sim {
         if let Some(rig) = &rig {
             world.rig(rig, &bodies);
         }
+        for &body in works.iter().flat_map(|works| &works.gone) {
+            world.show(body, false);
+        }
         let soft = blobs.len() + sheets.len();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
@@ -139,6 +146,7 @@ impl Sim {
             bodies,
             trims,
             rig,
+            works,
             tape: Tape::Off,
             clock: 0.0,
             rolled: 0.0,
@@ -198,6 +206,11 @@ impl Sim {
         self.world.step(dt, tweaks);
         if tweaks.tearing {
             self.snap(dt);
+        }
+        if let Some(works) = &mut self.works {
+            for boom in works.step(self.world.as_mut(), &self.bodies, dt, tweaks.gravity) {
+                self.blast(boom.at, boom.charge);
+            }
         }
         self.recycle();
         self.right(dt);
@@ -278,7 +291,7 @@ impl Sim {
     fn recycle(&mut self) {
         let flat = self.engine.space() == Space::Flat;
         for k in 0..self.bodies.len() {
-            if self.bodies[k].fixed {
+            if self.bodies[k].fixed || !self.shown(k) {
                 continue;
             }
             let at = self.world.pose(k).0;
@@ -341,6 +354,11 @@ impl Sim {
 
     pub fn pose(&self, body: usize) -> (Vec3, Quat) {
         self.world.pose(body)
+    }
+
+    /// Whether a body is in the scene now. A machine takes some out, or brings them later.
+    pub fn shown(&self, body: usize) -> bool {
+        self.works.as_ref().is_none_or(|works| works.shown(body))
     }
 
     pub fn velocity(&self, body: usize) -> Vec3 {
@@ -475,7 +493,10 @@ impl Sim {
             .enumerate()
             .filter(|(k, body)| {
                 // Nothing holds a walker but the ground.
-                !body.fixed && !matches!(self.rig, Some(Rig::Walker(walker)) if walker == *k)
+                !body.fixed
+                    && body.layer != Layer::Ghost
+                    && self.shown(*k)
+                    && !matches!(self.rig, Some(Rig::Walker(walker)) if walker == *k)
             })
             .filter_map(|(k, body)| {
                 let (at, turn) = self.world.pose(k);
@@ -614,7 +635,8 @@ impl Sim {
             let led = rig.is_some_and(|rig| {
                 matches!(rig, Rig::Walker(_) | Rig::Arm { .. }) || rig.lead() != Some(k)
             });
-            if self.bodies[k].fixed || led {
+            let ghost = self.bodies[k].layer == Layer::Ghost;
+            if self.bodies[k].fixed || led || ghost || !self.shown(k) {
                 continue;
             }
             let away = self.world.pose(k).0 - center;

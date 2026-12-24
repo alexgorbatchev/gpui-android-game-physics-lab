@@ -233,7 +233,7 @@ impl World for Box3d {
             })
             .build();
         let shape = match body.shape {
-            Shape::Ball(r) | Shape::Polygon(_, r) => {
+            Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Gear(_, _, r) | Shape::Cup(r, _) => {
                 let ball = Sphere::new(boxddd::Vec3::new(0.0, 0.0, 0.0), r);
                 self.world.create_sphere_shape(id, &surface, &ball)
             }

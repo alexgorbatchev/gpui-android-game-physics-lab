@@ -7,7 +7,12 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
-use crate::settings::{Engine, Space};
+use crate::{
+    settings::{Engine, Space},
+    works::Works,
+};
+
+mod machine;
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
 pub const FLAT_HALF_WIDTH: f32 = 5.0;
@@ -20,6 +25,10 @@ pub const RUBBER: u8 = 17;
 pub const PALE: u8 = 18;
 /// What stands on the floor and never moves, so it stands out from it.
 pub const STONE: u8 = 19;
+/// What the contraption is made of.
+pub const WOOD: u8 = 20;
+pub const BRASS: u8 = 21;
+pub const STEEL: u8 = 22;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -33,9 +42,82 @@ pub enum Shape {
     Polygon(u8, f32),
     /// Half the width, then the radius. Its axle lies along x. 3D scenes only.
     Wheel(f32, f32),
+    /// A gear by its number of teeth, which decides its size. In front of it, on the same
+    /// axle, are bars, by how many there are and how far they reach. Flat scenes only.
+    Gear(u8, u8, f32),
+    /// A cup open at the top, by half its width and height. Flat scenes only.
+    Cup(f32, f32),
+}
+
+/// A piece of a shape made of several, from its middle.
+#[derive(Clone, Debug)]
+pub enum Piece {
+    Disk(f32),
+    /// Its corners, counterclockwise.
+    Hull(Vec<Vec2>),
+}
+
+/// Gears whose teeth are this much of their distance across, in meters, mesh.
+const MODULE: f32 = 0.14;
+/// Half as thick as the walls of a cup, and as the bars on a gear.
+const THIN: f32 = 0.045;
+
+fn slab(low: Vec2, high: Vec2) -> Piece {
+    Piece::Hull(vec![
+        low,
+        Vec2::new(high.x, low.y),
+        high,
+        Vec2::new(low.x, high.y),
+    ])
 }
 
 impl Shape {
+    /// How far from its middle a gear meets the next one.
+    pub fn pitch(teeth: u8) -> f32 {
+        f32::from(teeth) * MODULE / 2.0
+    }
+
+    /// The pieces of a gear or a cup, and the layer of each. Nothing for simpler shapes.
+    pub fn pieces(self) -> Vec<(Piece, Layer)> {
+        match self {
+            Self::Gear(teeth, bars, reach) => {
+                let pitch = Self::pitch(teeth);
+                let root = pitch - MODULE;
+                let tooth = [
+                    (root - 0.04, 0.13),
+                    (pitch, 0.092),
+                    (pitch + MODULE * 0.8, 0.045),
+                ];
+                let round = std::f32::consts::TAU;
+                let teeth = (0..teeth).map(|k| {
+                    let turn = Vec2::from_angle(f32::from(k) / f32::from(teeth) * round);
+                    let low = tooth.iter().map(|&(x, y)| Vec2::new(x, -y));
+                    let high = tooth.iter().rev().map(|&(x, y)| Vec2::new(x, y));
+                    let corners = low.chain(high).map(|at| turn.rotate(at)).collect();
+                    (Piece::Hull(corners), Layer::Back)
+                });
+                let bars = (0..bars).map(|k| {
+                    let turn = Vec2::from_angle(f32::from(k) / f32::from(bars) * round);
+                    let corners = [(0.0, -THIN), (reach, -THIN), (reach, THIN), (0.0, THIN)]
+                        .map(|(x, y)| turn.rotate(Vec2::new(x, y)));
+                    (Piece::Hull(corners.to_vec()), Layer::Front)
+                });
+                std::iter::once((Piece::Disk(root), Layer::Back))
+                    .chain(teeth)
+                    .chain(bars)
+                    .collect()
+            }
+            Self::Cup(x, y) => [
+                slab(Vec2::new(-x, -y), Vec2::new(x, -y + THIN * 2.0)),
+                slab(Vec2::new(-x, -y), Vec2::new(-x + THIN * 2.0, y)),
+                slab(Vec2::new(x - THIN * 2.0, -y), Vec2::new(x, y)),
+            ]
+            .map(|piece| (piece, Layer::Front))
+            .to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The box around it before it turns.
     pub fn half_extents(self) -> Vec3 {
         match self {
@@ -43,6 +125,12 @@ impl Shape {
             Self::Cuboid(half) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
+            // Thin, so that a finger finds what is in front of a gear first.
+            Self::Gear(teeth, _, reach) => {
+                let r = Self::pitch(teeth).max(reach);
+                Vec3::new(r, r, 0.01)
+            }
+            Self::Cup(x, y) => Vec3::new(x, y, 0.1),
         }
     }
 
@@ -54,6 +142,16 @@ impl Shape {
             })
             .collect()
     }
+}
+
+/// What a body in a flat scene collides with: only what is in the same layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Front,
+    /// Behind the rest, for gears and ropes.
+    Back,
+    /// With nothing at all.
+    Ghost,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +167,14 @@ pub struct Body {
     /// How far below its middle it balances, in meters. For boxes only.
     pub ballast: f32,
     pub velocity: Vec3,
+    /// The rest are for flat scenes only.
+    pub layer: Layer,
+    /// How much it bounces, if not as the tweaks say.
+    pub bounce: Option<f32>,
+    /// How much of gravity it feels. Below 0 it rises.
+    pub weight: f32,
+    /// How fast it loses speed by itself, as a share a second.
+    pub drag: f32,
 }
 
 impl Body {
@@ -83,6 +189,10 @@ impl Body {
             grip: 1.0,
             ballast: 0.0,
             velocity: Vec3::ZERO,
+            layer: Layer::Front,
+            bounce: None,
+            weight: 1.0,
+            drag: 0.0,
         }
     }
 
@@ -125,6 +235,10 @@ pub struct Joint {
     pub anchor: Vec3,
     /// Least and greatest angle between the two, in flat scenes.
     pub limits: Option<(f32, f32)>,
+    /// In flat scenes, `b` slides along this instead of turning, within the limits.
+    pub slide: Option<Vec3>,
+    /// The torque of a motor that holds a hinge still, in newton meters, in flat scenes.
+    pub hold: f32,
 }
 
 /// Joints that give way together once the first of them is pulled hard enough.
@@ -246,11 +360,13 @@ pub struct Recipe {
     pub sheets: Vec<Sheet>,
     pub trims: Vec<Trim>,
     pub rig: Option<Rig>,
+    pub works: Option<Works>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scene {
     Pile,
+    Machine,
     Pyramid,
     Galton,
     Chains,
@@ -272,8 +388,9 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Pile,
+        Self::Machine,
         Self::Pyramid,
         Self::Galton,
         Self::Chains,
@@ -298,9 +415,12 @@ impl Scene {
     pub fn engines(self) -> &'static [Engine] {
         use Engine::{Avian3d, Box2d, Box3d, Rapier2d, Rapier3d};
         match self {
-            Self::Pile | Self::Pyramid | Self::Galton | Self::Chains | Self::Ragdolls => {
-                &[Rapier2d, Box2d]
-            }
+            Self::Pile
+            | Self::Machine
+            | Self::Pyramid
+            | Self::Galton
+            | Self::Chains
+            | Self::Ragdolls => &[Rapier2d, Box2d],
             Self::Jelly => &[Rapier2d],
             Self::Tank | Self::Breeze => &[Box2d],
             Self::Heap | Self::Walker | Self::Wrecking | Self::Dominoes | Self::Bridge => {
@@ -320,6 +440,7 @@ impl Scene {
     pub fn name(self) -> &'static str {
         match self {
             Self::Pile | Self::Heap => "Pile",
+            Self::Machine => "Machine",
             Self::Pyramid => "Pyramid",
             Self::Galton => "Galton",
             Self::Chains => "Chains",
@@ -335,6 +456,15 @@ impl Scene {
             Self::Wrecking => "Wrecking ball",
             Self::Dominoes => "Dominoes",
             Self::Bridge => "Bridge",
+        }
+    }
+
+    /// The least height of a flat arena that holds it, in meters.
+    pub fn least_height(self) -> f32 {
+        if self == Self::Machine {
+            machine::HEIGHT
+        } else {
+            0.0
         }
     }
 
@@ -359,6 +489,7 @@ impl Scene {
                     recipe.bodies.push(body);
                 }
             }
+            Self::Machine => machine::build(&mut recipe, count),
             Self::Pyramid => pyramid(&mut recipe, count),
             Self::Galton => galton(&mut recipe, count, height, &mut dice),
             Self::Chains => chains(&mut recipe, count, height),
@@ -425,6 +556,7 @@ impl Body {
 }
 
 /// A small repeatable source of variety, so every engine gets the same scene.
+#[derive(Clone, Debug)]
 pub struct Dice(pub u32);
 
 impl Dice {
@@ -539,6 +671,8 @@ fn tie(recipe: &mut Recipe, rope: usize, strength: f32, joints: &[(usize, usize,
             b,
             anchor,
             limits: None,
+            slide: None,
+            hold: 0.0,
         });
     }
     recipe.ties.push(Tie {
@@ -631,6 +765,8 @@ fn ragdoll(recipe: &mut Recipe, at: Vec2, lean: f32, k: usize) {
             b: first + b,
             anchor: place(x, y),
             limits: Some((-reach, reach)),
+            slide: None,
+            hold: 0.0,
         });
     }
 }
@@ -677,6 +813,8 @@ fn wrecking(recipe: &mut Recipe, count: usize) {
         b: anchor + 2,
         anchor: pivot,
         limits: None,
+        slide: None,
+        hold: 0.0,
     });
 }
 
@@ -739,6 +877,8 @@ fn bridge(recipe: &mut Recipe, count: usize, dice: &mut Dice) {
                 b: next,
                 anchor: Vec3::new(x, y, z),
                 limits: None,
+                slide: None,
+                hold: 0.0,
             });
         }
         last = next;
@@ -824,6 +964,8 @@ fn flag(recipe: &mut Recipe, pole: usize, from: Vec3, count: usize, plate: Body,
                 b: next,
                 anchor: hinge + Vec3::Y * half.y * *edge,
                 limits: None,
+                slide: None,
+                hold: 0.0,
             });
         }
         last = next;

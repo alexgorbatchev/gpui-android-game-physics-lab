@@ -12,4 +12,5 @@ pub mod stage;
 pub mod stats;
 pub mod ui;
 pub mod update;
+pub mod works;
 pub mod worlds;

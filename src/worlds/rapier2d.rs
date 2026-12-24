@@ -3,14 +3,51 @@ use rapier2d::prelude::*;
 
 use super::{Clutch, Counts, Outline, World, angle};
 use crate::{
-    scene::{Blob, Body, FLAT_HALF_WIDTH, Joint, Shape},
+    scene::{Blob, Body, FLAT_HALF_WIDTH, Joint, Layer, Piece, Shape},
     settings::Tweaks,
     sim::Ray,
 };
 
+/// The belts that run, and how fast.
+struct Belts(Vec<(RigidBodyHandle, f32)>);
+
+impl PhysicsHooks for Belts {
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        for (belt, speed) in &self.0 {
+            if ![context.rigid_body1, context.rigid_body2].contains(&Some(*belt)) {
+                continue;
+            }
+            let Some(contact) = context.rigid_mut() else {
+                continue;
+            };
+            // How the second body moves against the first. It comes out the same whichever of
+            // them is the belt, as the normal then points the other way.
+            let along = -contact.normal.perp() * *speed;
+            for point in contact.solver_contacts.iter_mut() {
+                point.tangent_velocity = along;
+            }
+        }
+    }
+}
+
+/// A collider, how many times the usual friction it has, and how much it bounces, if not as
+/// the tweaks say.
+type Surface = (ColliderHandle, f32, Option<f32>);
+
+fn layer(layer: Layer) -> InteractionGroups {
+    let group = match layer {
+        Layer::Front => Group::GROUP_1,
+        Layer::Back => Group::GROUP_2,
+        Layer::Ghost => Group::NONE,
+    };
+    InteractionGroups::new(group, group, InteractionTestMode::And)
+}
+
 pub struct Rapier {
     world: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
+    surfaces: Vec<Surface>,
+    belts: Belts,
     joints: Vec<ImpulseJointHandle>,
     soft: Vec<(SoftBodyHandle, u8)>,
     tweaks: Tweaks,
@@ -21,6 +58,8 @@ impl Rapier {
         let mut this = Self {
             world: PhysicsWorld::new(),
             bodies: Vec::new(),
+            surfaces: Vec::new(),
+            belts: Belts(Vec::new()),
             joints: Vec::new(),
             soft: Vec::new(),
             tweaks: tweaks.clone(),
@@ -41,35 +80,81 @@ impl World for Rapier {
         } else {
             RigidBodyBuilder::dynamic()
         };
-        let collider = match body.shape {
-            Shape::Ball(r) | Shape::Wheel(_, r) => ColliderBuilder::ball(r),
-            Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y),
-            Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
-            Shape::Polygon(sides, r) => ColliderBuilder::convex_hull(&Shape::corners(sides, r))
-                .expect("a regular polygon is convex"),
+        let hull = |corners: &[Vec2]| {
+            ColliderBuilder::convex_hull(corners).expect("the corners are those of a convex shape")
         };
-        let (handle, _) = self.world.insert(
+        let colliders = match body.shape {
+            Shape::Ball(r) | Shape::Wheel(_, r) => vec![(ColliderBuilder::ball(r), body.layer)],
+            Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
+            Shape::Capsule(half, r) => vec![(ColliderBuilder::capsule_y(half, r), body.layer)],
+            Shape::Polygon(sides, r) => vec![(hull(&Shape::corners(sides, r)), body.layer)],
+            Shape::Gear(..) | Shape::Cup(..) => {
+                let pieces = body.shape.pieces().into_iter();
+                let pieces = pieces.map(|(piece, layer)| match piece {
+                    Piece::Disk(r) => (ColliderBuilder::ball(r), layer),
+                    Piece::Hull(corners) => (hull(&corners), layer),
+                });
+                pieces.collect()
+            }
+        };
+        let handle = self.world.insert_body(
             kind.translation(body.at.truncate())
                 .rotation(angle(body.turn))
                 .linvel(body.velocity.truncate())
+                .gravity_scale(body.weight)
+                .linear_damping(body.drag)
                 .can_sleep(self.tweaks.sleeping),
-            collider
-                .density(body.density)
-                .friction(self.tweaks.friction)
-                .restitution(self.tweaks.bounce),
         );
+        for (collider, depth) in colliders {
+            let collider = collider
+                .density(body.density)
+                .friction(self.tweaks.friction * body.grip)
+                .restitution(body.bounce.unwrap_or(self.tweaks.bounce))
+                .collision_groups(layer(depth))
+                .solver_groups(layer(depth));
+            // The bouncier of two decides, as in Box2D, rather than their average.
+            let collider = match body.bounce {
+                Some(_) => collider.restitution_combine_rule(CoefficientCombineRule::Max),
+                None => collider,
+            };
+            let collider = if body.grip == 0.0 {
+                collider.friction_combine_rule(CoefficientCombineRule::Min)
+            } else {
+                collider
+            };
+            let collider = self.world.insert_collider(collider, Some(handle));
+            self.surfaces.push((collider, body.grip, body.bounce));
+        }
         self.bodies.push(handle);
     }
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
         let local =
             |k: usize| (bodies[k].turn.inverse() * (joint.anchor - bodies[k].at)).truncate();
+        if let (Some(axis), Some((low, high))) = (joint.slide, joint.limits) {
+            let back = |k: usize| (bodies[k].turn.inverse() * axis).truncate();
+            let slide = PrismaticJointBuilder::new(back(joint.a))
+                .local_axis2(back(joint.b))
+                .local_anchor1(local(joint.a))
+                .local_anchor2(local(joint.b))
+                .contacts_enabled(false)
+                .limits([low, high]);
+            self.joints.push(self.world.insert_impulse_joint(
+                self.bodies[joint.a],
+                self.bodies[joint.b],
+                slide,
+            ));
+            return;
+        }
         let mut hinge = RevoluteJointBuilder::new()
             .local_anchor1(local(joint.a))
             .local_anchor2(local(joint.b))
             .contacts_enabled(false);
         if let Some((low, high)) = joint.limits {
             hinge = hinge.limits([low, high]);
+        }
+        if joint.hold > 0.0 {
+            hinge = hinge.motor_velocity(0.0, 1e3).motor_max_force(joint.hold);
         }
         self.joints.push(self.world.insert_impulse_joint(
             self.bodies[joint.a],
@@ -93,6 +178,29 @@ impl World for Rapier {
         self.world.remove_impulse_joint(self.joints[joint]);
     }
 
+    fn hold(&mut self, joint: usize, torque: f32) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint.data.set_motor_max_force(JointAxis::AngX, torque);
+        }
+    }
+
+    fn run(&mut self, body: usize, speed: f32) {
+        let belt = self.bodies[body];
+        self.belts.0.retain(|(other, _)| *other != belt);
+        self.belts.0.push((belt, speed));
+        for &collider in self.world.bodies[belt].colliders() {
+            self.world.colliders[collider].set_active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+        }
+        self.world.wake_up_all(true);
+    }
+
+    fn show(&mut self, body: usize, shown: bool) {
+        let body = &mut self.world.bodies[self.bodies[body]];
+        body.set_enabled(shown);
+        // What appears is fired, fast enough to pass through a crate between two steps.
+        body.enable_ccd(shown);
+    }
+
     fn soften(&mut self, blob: &Blob) {
         let handle = self
             .world
@@ -103,7 +211,11 @@ impl World for Rapier {
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = tweaks.substeps as usize;
-        self.world.step();
+        if self.belts.0.is_empty() {
+            self.world.step();
+        } else {
+            self.world.step_with_events(&self.belts, &());
+        }
     }
 
     fn pose(&self, body: usize) -> (Vec3, Quat) {
@@ -288,6 +400,12 @@ impl World for Rapier {
         for (_, collider) in self.world.all_colliders_mut() {
             collider.set_friction(tweaks.friction);
             collider.set_restitution(tweaks.bounce);
+        }
+        for (collider, grip, bounce) in &self.surfaces {
+            if let Some(collider) = self.world.colliders.get_mut(*collider) {
+                collider.set_friction(tweaks.friction * grip);
+                collider.set_restitution(bounce.unwrap_or(tweaks.bounce));
+            }
         }
         for (_, body) in self.world.rigid_bodies_mut() {
             *body.activation_mut() = if tweaks.sleeping {

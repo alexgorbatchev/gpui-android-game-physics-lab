@@ -158,6 +158,13 @@ export default {
       ...low,
     },
     S22: { source: [...setup("fn pulleys("), ...code("sim", "pub fn ropes(")], scene: scene("pulleys"), ...low },
+    S23: {
+      source: ["src/scene/machine.rs", "src/works.rs", "src/painter/props.rs", ...code("lab", "fn stow(")],
+      scene: scene("machine"),
+      ...phone,
+      seconds: 32,
+      poster: 0.29,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

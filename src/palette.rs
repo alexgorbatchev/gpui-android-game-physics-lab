@@ -17,8 +17,10 @@ const BODIES: [u32; COLORS as usize] = [
 const HEAT: [u32; 8] = [
     0x2b_4a_9b, 0x2f_74_c0, 0x2f_a4_b8, 0x43_c0_8a, 0x9f_cf_4f, 0xf2_c1_3d, 0xf5_88_3a, 0xef_48_44,
 ];
-/// In the order of `scene::RUBBER`, `scene::PALE` and `scene::STONE`.
-const PARTS: [u32; 3] = [0x23_29_33, 0xe3_e8_ef, 0x62_72_8f];
+/// In the order of `scene::RUBBER` and those after it.
+const PARTS: [u32; 6] = [
+    0x23_29_33, 0xe3_e8_ef, 0x62_72_8f, 0xa9_7c_50, 0xc9_9a_3f, 0x8a_97_a8,
+];
 /// The speed that reads as hottest, in m/s.
 const FASTEST: f32 = 12.0;
 
@@ -39,12 +41,20 @@ pub fn color(slot: usize) -> u32 {
     }
 }
 
+/// A color seen from further away: about two thirds of it over the backdrop.
+pub fn dim(color: u32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |all, shift| {
+        let part = |color: u32| color >> shift & 0xff;
+        all | ((part(color) * 2 + part(BACKDROP)) / 3) << shift
+    })
+}
+
 /// Which color `body` wears now.
 pub fn slot(sim: &Sim, body: usize, tweaks: &Tweaks) -> usize {
     let Body { fixed, color, .. } = sim.bodies[body];
     if fixed {
-        return if color == STONE {
-            STONE as usize
+        return if color >= STONE {
+            color as usize
         } else {
             BODIES.len() + HEAT.len()
         };
