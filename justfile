@@ -49,12 +49,12 @@ release $notes:
 screenshots *args: _linkdeps
     cargo run --quiet --locked --example screenshots -- "$@"
 
-# Photograph the glossary's entries again, all of them or the given codes. Needs Node 22, ffmpeg, and cwebp where ffmpeg cannot write WebP.
+# Photograph the glossary's entries again, all of them or the given codes. Needs Node 22 and an ffmpeg with libwebp, which Homebrew has in `ffmpeg-full`.
 [positional-arguments]
 glossary *codes:
     node glossary/refresh.mjs "$@"
 
-# Check that the glossary's entries, captures and media agree.
+# Check that the glossary's entries, captures, code and media agree.
 glossary-check:
     node glossary/refresh.mjs --offline
 

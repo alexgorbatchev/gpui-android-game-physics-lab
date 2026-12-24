@@ -895,7 +895,7 @@ fn scene(lab: Entity<Lab>) -> impl IntoElement {
 }
 
 /// Recent frame times as bars, against the time one frame has at 60 a second. Each bar is
-/// the typical frame of its half second, with the slowest in a fainter shade above it.
+/// the typical frame of its second, with the slowest in a fainter shade above it.
 fn graph(bars: Vec<Bar>) -> impl IntoElement {
     canvas(
         |_, _, _| {},

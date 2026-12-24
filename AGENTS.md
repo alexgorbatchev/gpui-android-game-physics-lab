@@ -27,11 +27,7 @@ Verify a visual or touch change in the running app on Android as well as the des
 
 ## Interface glossary
 
-`glossary/` names the parts of the interface, and a code such as `N01` in a request refers to its entry in `glossary/site/entries.js`. A change to the interface updates the glossary in the same commit:
-
-- Changed part: refresh its media with `just glossary CODE...` and correct its text.
-- New part worth naming: add an entry and its capture under the next unused code.
-- Removed part: delete its entry, capture and media, and add its code to `retired`. Codes are permanent; never renumber or reuse one.
+Codes such as `N01` refer to entries in `glossary/site/entries.js`; `glossary/captures.mjs` names their source. In the same commit as an interface change, run `just glossary CODE...` for the changed parts, look at the new pictures and correct the text. Give a new part an entry and a capture. For a removed part, delete its entry, capture and media, and add its code to `retired`. Never renumber or reuse a code.
 
 How the pictures are made:
 

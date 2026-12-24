@@ -29,10 +29,7 @@ export const entries = [
     name: "Header",
     description:
       "The two rows above the scene. The first picks 2D or 3D and the engine, the second picks the scene. On a phone it starts below the status bar.",
-    adjustments: [
-      ["Spacing", "The gap between the rows and around them, and so how much height is left for the scene."],
-      ["Order", "Which choice sits in which row."],
-    ],
+    adjustments: [["Rows", "Two; dimension and engine could share one with the scenes to leave the scene more height."]],
     keywords: "top bar navigation menu",
   },
   {
@@ -40,10 +37,7 @@ export const entries = [
     name: "Dimension switch",
     description:
       "2D and 3D side by side at the top left. Switching returns to the engine and scene last used in that dimension.",
-    adjustments: [
-      ["Labels", "The words on the two choices."],
-      ["Remembered scene", "What each side opens on before it has been used."],
-    ],
+    adjustments: [["Memory", "Each side returns to its last scene; it could keep the same kind of scene instead."]],
     keywords: "2d 3d space toggle mode flat solid",
   },
   {
@@ -52,8 +46,8 @@ export const entries = [
     description:
       "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching starts the same scene on the chosen engine.",
     adjustments: [
-      ["Width", "Whether it fills the rest of the row or only fits its labels."],
-      ["Order", "Which engine comes first."],
+      ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
+      ["Switching", "Restarts the scene; it could wait for a reset."],
     ],
     keywords: "rapier box2d box3d avian physics backend",
   },
@@ -63,8 +57,8 @@ export const entries = [
     description:
       "The row of scenes that the current engine can run. It scrolls sideways when the names need more room than the screen has.",
     adjustments: [
-      ["Segment padding", "The space beside each name, and so how many fit without scrolling."],
-      ["Order", "Which scene comes first."],
+      ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
+      ["Layout", "One strip; it could be a menu or a second row."],
     ],
     keywords: "tabs strip pile pyramid galton chains ragdolls jelly demo list",
   },
@@ -74,9 +68,8 @@ export const entries = [
     description:
       "The lighter plate and bold text that mark the current choice in every strip of choices: dimension, engine, scene, tool and some tweaks.",
     adjustments: [
-      ["Plate color", "How strongly the choice stands out from the dark strip."],
-      ["Text weight", "How bold the chosen name is next to the others."],
-      ["Corner radius", "How round the plate is inside its strip."],
+      ["Contrast", "A plate slightly lighter than the strip; it could take the accent color."],
+      ["Shape", "Rounded inside the strip; it could be an underline."],
     ],
     keywords: "active tab highlight pill segmented control chosen",
   },
@@ -86,8 +79,8 @@ export const entries = [
     description:
       "The row below the scene, with the tool picker on the left and five icon buttons on the right. On a phone it ends above the navigation bar.",
     adjustments: [
-      ["Button size", "How large a target each icon is, 40 points now."],
-      ["Spacing", "The gap between the buttons and around the row."],
+      ["Arrangement", "Tools at the left and buttons at the right; it could be the other way round for a left thumb."],
+      ["Button size", "A fingertip each; larger ones would leave the tool names less room."],
     ],
     keywords: "bottom bar footer controls dock",
   },
@@ -97,8 +90,8 @@ export const entries = [
     description:
       "Grab, Spawn and Blast at the bottom left. It decides what a touch on the scene does.",
     adjustments: [
-      ["Labels", "The names of the tools, or icons in their place."],
-      ["First tool", "Which one is chosen when the app opens."],
+      ["Labels", "Words; icons would leave room for a fourth tool."],
+      ["First tool", "Grab when the app opens; it could remember the last one."],
     ],
     keywords: "grab spawn blast mode finger touch action",
   },
@@ -108,8 +101,8 @@ export const entries = [
     description:
       "Pause, step once and reset. Stepping pauses the scene and moves it by one physics step; reset builds it again from the start.",
     adjustments: [
-      ["Icons", "The picture on each button."],
-      ["Step size", "How many physics steps one press runs."],
+      ["Step size", "One physics step a press; holding the button could run on slowly."],
+      ["Set", "Three buttons; a slow-motion button could join them."],
     ],
     keywords: "pause play stop restart transport step reset",
   },
@@ -119,8 +112,8 @@ export const entries = [
     description:
       "While the scene stands still, the pause button turns into a run button. Nothing else on the screen says so.",
     adjustments: [
-      ["Emphasis", "How clearly the screen shows that the scene is paused."],
-      ["Icon", "What the button shows in place of the pause sign."],
+      ["Emphasis", "Only the icon changes; the scene could also dim or say Paused."],
+      ["Leaving", "Stays paused through a reset; a reset could start it running."],
     ],
     keywords: "run play frozen stopped resume",
   },
@@ -130,8 +123,8 @@ export const entries = [
     description:
       "The last two buttons of the toolbar open the nerd stats and the tweak panel. Each has a lighter plate while its panel is open.",
     adjustments: [
-      ["Lit color", "How strongly an open panel's button stands out."],
-      ["Icons", "The pulse and the sliders."],
+      ["Lit state", "A lighter plate, as on a selected segment; the icon could take a color instead."],
+      ["Panels", "Both can be open at once; opening one could close the other."],
     ],
     keywords: "stats tweaks toggle settings activity sliders on lit",
   },
@@ -140,10 +133,7 @@ export const entries = [
     name: "Button tooltip",
     description:
       "The name of an icon button, shown when a mouse rests on it. Touch screens never show it.",
-    adjustments: [
-      ["Wording", "The name each button gives."],
-      ["Delay", "How long the mouse rests before it appears."],
-    ],
+    adjustments: [["Reach", "Only a mouse brings it up; a long press could on a phone."]],
     keywords: "hint hover label help",
   },
   {
@@ -152,9 +142,8 @@ export const entries = [
     description:
       "A 2D scene as it fills the screen between the bars. The arena is always 10 meters wide and as tall as the screen allows.",
     adjustments: [
-      ["Palette", "The six colors that bodies take in turn."],
-      ["Backdrop", "The dark blue behind everything."],
-      ["Arena width", "How many meters fit across, and so how large bodies look."],
+      ["Scale", "The arena is as wide as the screen; a wider one would make bodies smaller."],
+      ["Bodies", "Flat colors without outlines; an outline would separate touching bodies of one color."],
     ],
     keywords: "2d pile view canvas stage arena area bodies",
   },
@@ -164,9 +153,9 @@ export const entries = [
     description:
       "A 3D scene as it fills the screen between the bars, with a gray platform, one light and shadows. The platform sits in the lower half, clear of the stats.",
     adjustments: [
-      ["Camera angle", "Where the view starts and how far away it is."],
-      ["Light", "The direction and strength of the light and the shadows."],
-      ["Platform", "The size and color of the ground."],
+      ["Starting view", "From above and to one side; it could start lower or closer."],
+      ["Light", "One light with shadows; a second could soften them."],
+      ["Ground", "A plain gray platform; it could have a grid to show distance."],
     ],
     keywords: "3d view canvas stage bevy platform ground floor camera",
   },
@@ -175,8 +164,8 @@ export const entries = [
     name: "Spoke",
     description: "The dark line from the middle of a 2D ball to its edge. It shows how the ball turns.",
     adjustments: [
-      ["Strength", "How dark the line is on the ball."],
-      ["Length", "How far it reaches from the middle."],
+      ["Length", "Almost to the edge; a short tick at the edge would show the same."],
+      ["Shapes", "Balls only; other shapes show their turn by their corners."],
     ],
     keywords: "ball circle radius line rotation spin",
   },
@@ -185,8 +174,8 @@ export const entries = [
     name: "Pyramid",
     description: "A wall of 2D bricks that narrows to one at the top, each row in one of six colors.",
     adjustments: [
-      ["Brick size", "How wide and tall each brick is."],
-      ["Rows", "How high it stands at a given body count, 17 rows at most."],
+      ["Height", "Grows with the Bodies tweak up to a limit; it could always fill the screen."],
+      ["Colors", "One for each row; each brick could have its own."],
     ],
     keywords: "bricks stack triangle 2d",
     note: short,
@@ -196,8 +185,8 @@ export const entries = [
     name: "Galton board",
     description: "Balls fall through rows of fixed pegs and gather in the bins below.",
     adjustments: [
-      ["Peg spacing", "How far apart the pegs are, and so how the balls spread."],
-      ["Bins", "How many there are and how tall their walls stand."],
+      ["Pegs", "Evenly spaced across the arena; closer ones would spread the balls more."],
+      ["Bins", "Open at the bottom, so balls fall out and start again; they could fill up instead."],
     ],
     keywords: "galton pegs bins pachinko plinko bean machine 2d",
   },
@@ -206,8 +195,8 @@ export const entries = [
     name: "Chains",
     description: "Ropes of linked capsules with a weight at the end. They start strung out sideways and swing down.",
     adjustments: [
-      ["Links", "How many each rope has and how thick they are."],
-      ["Weight", "The size of the ball at the end."],
+      ["Start", "Strung out sideways, so they swing; they could hang still until touched."],
+      ["Ends", "A ball on each; the ropes could end in different shapes."],
     ],
     keywords: "rope pendulum links swing 2d",
     note: short,
@@ -217,8 +206,8 @@ export const entries = [
     name: "Ragdolls",
     description: "Jointed figures, each in one color, that drop and fold on the floor.",
     adjustments: [
-      ["Proportions", "The size of the head, body and limbs."],
-      ["Joint limits", "How far the neck, arms and legs bend."],
+      ["Joints", "They bend only as far as limbs do; looser ones would flop more."],
+      ["Color", "One for each figure; head, body and limbs could differ."],
     ],
     keywords: "people figures dolls limbs joints 2d",
     note: short,
@@ -228,8 +217,8 @@ export const entries = [
     name: "Jelly",
     description: "Soft round bodies that squash under each other, with a few rigid ones among them. Only Rapier has it.",
     adjustments: [
-      ["Softness", "How far a blob gives way."],
-      ["Blob size", "How large the soft bodies are next to the rigid ones."],
+      ["Softness", "They sag under their own weight; stiffer ones would keep their shape."],
+      ["Mix", "Small rigid bodies lie between them; it could be soft ones only."],
     ],
     keywords: "soft body blob squishy slime 2d",
     note: short,
@@ -239,8 +228,8 @@ export const entries = [
     name: "3D pile",
     description: "Balls, boxes and capsules that pour onto the platform. The scene picker calls it Pile.",
     adjustments: [
-      ["Body size", "The four sizes that bodies come in."],
-      ["Column", "How wide the falling column is before it spreads."],
+      ["Shapes", "Balls, boxes and capsules in equal parts; it could add other solids."],
+      ["Pour", "One loose column over the middle; it could rain over the whole platform."],
     ],
     keywords: "heap pile balls boxes capsules",
     note: short,
@@ -250,9 +239,8 @@ export const entries = [
     name: "Wrecking ball",
     description: "A heavy yellow ball on a cable swings through a brick wall.",
     adjustments: [
-      ["Ball", "Its size and weight."],
-      ["Swing", "How far back it starts and how long the cable is."],
-      ["Wall", "The size of the bricks and how many stand in a row."],
+      ["Swing", "It starts far back on its own; it could wait for a push."],
+      ["Wall", "Straight and one brick thick; it could be a tower."],
     ],
     keywords: "demolition wall bricks cable pendulum 3d",
     clip: true,
@@ -263,8 +251,8 @@ export const entries = [
     name: "Dominoes",
     description: "A spiral of tiles that a rolling ball sets off from the inside.",
     adjustments: [
-      ["Tile spacing", "The gap between tiles, and so how fast the wave runs."],
-      ["Color bands", "How many tiles in a row share a color."],
+      ["Path", "A spiral from the middle outward; it could be a line or a branching track."],
+      ["Colors", "Bands of tiles in turn; one ramp would show how far the wave got."],
     ],
     keywords: "domino spiral tiles chain reaction 3d",
     note: short,
@@ -274,8 +262,8 @@ export const entries = [
     name: "Rope bridge",
     description: "Planks strung between two towers, with bodies falling onto them. The scene picker calls it Bridge.",
     adjustments: [
-      ["Planks", "How many there are and how wide."],
-      ["Load", "How many bodies fall on the bridge."],
+      ["Load", "Bodies fall on it at the start; it could stay empty until something is poured."],
+      ["Strength", "It never breaks; it could tear as chains and cloth do."],
     ],
     keywords: "bridge planks towers suspension 3d",
     note: short,
@@ -285,10 +273,7 @@ export const entries = [
     name: "Starting notice",
     description:
       "“Starting Bevy…” in the middle of an empty scene, the first time 3D opens. The same place says so when the device cannot render 3D.",
-    adjustments: [
-      ["Wording", "What it says while 3D loads."],
-      ["Style", "The size and color of the text, or a progress sign beside it."],
-    ],
+    adjustments: [["Progress", "Text alone; a spinner could show that it is still working."]],
     keywords: "loading bevy splash wait error no gpu",
   },
   {
@@ -297,9 +282,8 @@ export const entries = [
     description:
       "A red sheet that hangs from a frame, with bodies on both sides to throw at it. Only Rapier has it.",
     adjustments: [
-      ["Fabric", "How stiff it is and how far it stretches before it rips."],
-      ["Size", "How wide and long the sheet is."],
-      ["Color", "The color of the sheet, or a pattern on it."],
+      ["Hanging", "Held along its whole top edge; two corners would let it fold."],
+      ["Look", "One plain color; a pattern would show the stretch."],
     ],
     keywords: "sheet curtain fabric flag soft body 3d",
     note: short,
@@ -310,8 +294,8 @@ export const entries = [
     description:
       "With Grab, a body follows the finger and flies on when it lifts. In 3D it works the same way when the touch starts on a body.",
     adjustments: [
-      ["Pull", "How fast the body catches up with the finger."],
-      ["Reach", "How near to a body a touch still takes hold of it."],
+      ["Pull", "The body trails the finger; a stiffer pull would hold it right there."],
+      ["Reach", "A near miss still takes hold; it could need an exact touch."],
     ],
     keywords: "drag move pick up toss fling",
     clip: true,
@@ -323,8 +307,8 @@ export const entries = [
     description:
       "With Spawn, a touch drops a new body, and dragging leaves a trail of them. In 3D each one is thrown into the scene.",
     adjustments: [
-      ["Rate", "How far the finger moves between two bodies."],
-      ["Size", "How large the new bodies are."],
+      ["Trail", "A body each short stretch of the drag; it could also keep pouring while the finger rests."],
+      ["Shapes", "The same mix as in the pile; it could pour one chosen shape."],
     ],
     keywords: "spawn add create rain stream drag",
     clip: true,
@@ -336,8 +320,8 @@ export const entries = [
     description:
       "With Blast, a ring grows while the finger is down, for up to a second and a half. Lifting it throws everything inside outward.",
     adjustments: [
-      ["Growth", "How fast the ring grows and how large it gets."],
-      ["Force", "How hard the bodies are thrown."],
+      ["Charging", "Holding longer makes it wider and stronger up to a limit; it could go off at once at a fixed size."],
+      ["Direction", "It throws outward; it could also pull inward."],
     ],
     keywords: "explosion bomb charge hold shockwave",
     clip: true,
@@ -348,8 +332,8 @@ export const entries = [
     name: "Orbit",
     description: "With Grab, a drag that starts on empty space in 3D circles the camera around the scene.",
     adjustments: [
-      ["Speed", "How far the camera turns for a given drag."],
-      ["Tilt limits", "How low and how high the camera can go."],
+      ["Center", "Always around the middle of the scene; two fingers could move that point."],
+      ["Coasting", "It stops with the finger; it could turn on for a moment."],
     ],
     keywords: "camera rotate turn view 3d circle",
     clip: true,
@@ -361,8 +345,8 @@ export const entries = [
     description:
       "Cloth pulled hard with Grab tears where it stretches most, and the finger keeps the piece it holds. Blasts and thrown bodies tear it as well.",
     adjustments: [
-      ["Strength", "How hard a pull it takes."],
-      ["Scraps", "The smallest piece that comes off."],
+      ["Strength", "A firm pull rips it; a tougher sheet would need a throw or a blast."],
+      ["Scraps", "Very small pieces stay attached; they could come off too."],
     ],
     keywords: "tear cloth sheet shred hole",
     clip: true,
@@ -374,8 +358,8 @@ export const entries = [
     description:
       "A chain pulled or blasted hard enough breaks at one link and the rest falls. The wrecking ball comes off its cable the same way.",
     adjustments: [
-      ["Strength", "How hard a pull it takes."],
-      ["Break", "Where along the chain it gives."],
+      ["Strength", "A firm pull breaks it; a weaker chain would snap under its own swing."],
+      ["Break", "One link gives, wherever the pull is greatest; it could shatter whole."],
     ],
     keywords: "tear break rope chain cable link",
     clip: true,
@@ -385,10 +369,7 @@ export const entries = [
     code: "M01",
     name: "Pull line",
     description: "The white line from a held body to a dot under the finger. It shows how far the body lags behind.",
-    adjustments: [
-      ["Thickness", "How wide the line is."],
-      ["Dot size", "How large the end under the finger is."],
-    ],
+    adjustments: [["Line", "Straight and even; it could thicken with the pull."]],
     keywords: "grab rubber band string tether finger drag",
     note: short,
   },
@@ -397,8 +378,8 @@ export const entries = [
     name: "Blast ring",
     description: "The orange circle around a blast that is being held. Everything inside it will be thrown.",
     adjustments: [
-      ["Color", "The orange of the edge and the fainter fill."],
-      ["Edge", "How thick the outline is."],
+      ["Edge", "A hard outline with a faint fill; it could fade outward as the force does."],
+      ["Limit", "It stops growing silently at its largest; it could pulse there."],
     ],
     keywords: "explosion radius circle reach charge",
     note: short,
@@ -407,10 +388,7 @@ export const entries = [
     code: "M03",
     name: "Blast flash",
     description: "The ring again as the blast goes off: it starts small, spreads to its full reach and fades within a third of a second.",
-    adjustments: [
-      ["Duration", "How long it stays visible."],
-      ["Brightness", "How strong it is before it fades."],
-    ],
+    adjustments: [["Duration", "A brief flash; a longer one would be easier to follow."]],
     keywords: "explosion shockwave fade wave",
     note: short,
   },
@@ -419,8 +397,8 @@ export const entries = [
     name: "Speed colors",
     description: "Bodies colored by how fast they move, from dark blue at rest to red at 12 meters a second.",
     adjustments: [
-      ["Color ramp", "The eight colors from slow to fast."],
-      ["Top speed", "The speed that reads as red."],
+      ["Key", "No legend on the screen; a small scale could say what red means."],
+      ["Steps", "Eight separate colors; a smooth ramp would hide the jumps."],
     ],
     keywords: "heat map velocity color by speed",
     note: short,
@@ -429,7 +407,7 @@ export const entries = [
     code: "M05",
     name: "Sleep colors",
     description: "Bodies colored by whether the engine still works on them: orange while awake, gray once asleep.",
-    adjustments: [["Colors", "The orange and the gray, and how far apart they look."]],
+    adjustments: [["Contrast", "Orange awake and gray asleep; bodies about to sleep could have a shade between."]],
     keywords: "resting awake asleep idle color by sleep",
     note: short,
   },
@@ -437,10 +415,7 @@ export const entries = [
     code: "M06",
     name: "Contact points",
     description: "Small red dots where bodies touch each other, the walls or the floor.",
-    adjustments: [
-      ["Size", "How large each dot is."],
-      ["Color", "How well the dots stand out from the bodies."],
-    ],
+    adjustments: [["Size", "All alike; it could grow with the force of the contact."]],
     keywords: "collision touch dots debug",
     note: short,
   },
@@ -449,8 +424,8 @@ export const entries = [
     name: "Velocity lines",
     description: "White lines from the middle of each moving body toward where it is heading. Longer is faster.",
     adjustments: [
-      ["Length", "How long a line is for a given speed."],
-      ["Thickness", "How wide the lines are."],
+      ["Ends", "Plain lines; arrowheads would show which end leads."],
+      ["Length", "Grows with speed; a fixed length would show direction only."],
     ],
     keywords: "arrows vectors speed direction debug",
     note: short,
@@ -459,10 +434,7 @@ export const entries = [
     code: "M08",
     name: "Bounding boxes",
     description: "Thin green boxes around the bodies, turned with them.",
-    adjustments: [
-      ["Color", "The green and how transparent it is."],
-      ["Thickness", "How wide the outlines are."],
-    ],
+    adjustments: [["Turning", "Each box turns with its body; an upright box would show what the engine compares first."]],
     keywords: "bounds outline frame box wireframe debug",
     note: short,
   },
@@ -472,9 +444,9 @@ export const entries = [
     description:
       "The see-through panel over the top left of the scene, with a graph and rows of figures. The figures refresh once a second.",
     adjustments: [
-      ["Width", "How much of the scene it covers."],
-      ["Opacity", "How much of the scene shows through."],
-      ["Rows", "Which figures it lists and in what order."],
+      ["Place", "Over the top left; it could sit at the bottom or be dragged."],
+      ["Rows", "Every figure at once; only the first few could show until it is tapped."],
+      ["Backing", "Dark and see-through; a solid one would read better over busy scenes."],
     ],
     keywords: "nerd stats fps overlay hud performance figures debug",
   },
@@ -484,9 +456,8 @@ export const entries = [
     description:
       "The bars at the top of the stats panel, one for each second. The solid part is the typical frame and the faint part above it the slowest. Each is green, yellow or red by how long that frame took.",
     adjustments: [
-      ["Height", "How tall the graph is, and so how well small changes show."],
-      ["Colors", "The green, yellow and red, and the frame times where they change."],
-      ["Span", "How many bars it keeps, 60 now."],
+      ["Pace", "One bar a second; a bar for every frame would show each hitch but flicker."],
+      ["Fill", "Grows from the left until it is full, then moves on; it could start at the right."],
     ],
     keywords: "frame time chart bars histogram fps",
   },
@@ -495,10 +466,7 @@ export const entries = [
     name: "Frame budget line",
     description:
       "The pale line across the middle of the frame graph. Bars that stay at or below it keep up with 60 frames a second.",
-    adjustments: [
-      ["Strength", "How clearly it shows over the bars."],
-      ["Target", "The frame rate it stands for."],
-    ],
+    adjustments: [["Target", "60 frames a second; it could follow the screen's own rate."]],
     keywords: "60 fps threshold target 16.7 ms limit",
   },
   {
@@ -506,17 +474,14 @@ export const entries = [
     name: "Render rows",
     description:
       "Three more rows at the end of the stats panel in 3D: the GPU, the size 3D renders at with its antialiasing, and how each frame reaches the screen.",
-    adjustments: [
-      ["Detail", "What each row says about rendering."],
-      ["Wording", "The names of the rows, such as target and route."],
-    ],
+    adjustments: [["Place", "At the end of the panel; they could follow the draw times they explain."]],
     keywords: "gpu target resolution msaa route readback shared texture 3d",
   },
   {
     code: "N05",
     name: "Short stats",
     description: "The stats panel while the tweak panel is open. It keeps the graph and the first six rows, so the scene stays visible.",
-    adjustments: [["Rows", "Which figures stay when space is short."]],
+    adjustments: [["Rows", "The graph and the first six rows; the graph alone would free more of the scene."]],
     keywords: "compact collapsed small nerd stats",
   },
   {
@@ -525,8 +490,8 @@ export const entries = [
     description:
       "The panel that opens between the scene and the toolbar. It scrolls through the World, Solver and Picture sections, and 3D rendering in a 3D scene.",
     adjustments: [
-      ["Height", "How much of the screen it takes from the scene, 42% now."],
-      ["Density", "The gap between rows and between sections."],
+      ["Height", "Less than half of the screen; it could be dragged taller."],
+      ["Sections", "All in one long scroll; they could fold or become tabs."],
     ],
     keywords: "settings sheet drawer options parameters world solver",
   },
@@ -535,9 +500,8 @@ export const entries = [
     name: "Slider row",
     description: "A name, a slider and its current value. Most changes reach the running scene at once.",
     adjustments: [
-      ["Track color", "How well the track shows on the panel."],
-      ["Label width", "How much of the row the name takes from the slider."],
-      ["Range", "The lowest and highest value a slider allows."],
+      ["Value", "Shown after the slider and only to read; tapping it could take an exact number."],
+      ["Defaults", "Nothing marks them; a tick on the track could."],
     ],
     keywords: "gravity bodies bounce friction time scale knob value number",
   },
@@ -545,20 +509,14 @@ export const entries = [
     code: "T03",
     name: "Switch row",
     description: "A tweak that is on or off. The whole row takes the tap.",
-    adjustments: [
-      ["Switch color", "How on and off differ."],
-      ["Side", "Whether the switch stands before or after its name."],
-    ],
+    adjustments: [["Side", "The switch stands before its name; it could line up at the right edge with the values."]],
     keywords: "toggle checkbox contact points velocities bounding boxes shadows sleep ropes cloth tear",
   },
   {
     code: "T04",
     name: "Choice row",
     description: "A tweak with a few named values side by side, such as Color by and Antialiasing.",
-    adjustments: [
-      ["Labels", "The names of the values."],
-      ["Label width", "How much of the row the name takes from the choices."],
-    ],
+    adjustments: [["Width", "The choices stand together at the left; they could spread over the whole row."]],
     keywords: "segmented color by palette speed sleep options",
   },
   {
@@ -566,10 +524,7 @@ export const entries = [
     name: "3D rendering section",
     description:
       "Zoom, resolution, antialiasing and shadows, at the end of the tweak panel in 3D scenes only. The Android app adds a Frame route row here.",
-    adjustments: [
-      ["Rows", "Which rendering settings it offers."],
-      ["Position", "Where the section comes in the panel."],
-    ],
+    adjustments: [["Position", "Last in the panel; in 3D it could come first."]],
     keywords: "zoom resolution antialiasing msaa shadows frame route quality graphics",
     note: "Desktop version",
   },
@@ -578,8 +533,8 @@ export const entries = [
     name: "Restore defaults",
     description: "The outlined button after the last section. It returns every tweak to its default and restarts the scene.",
     adjustments: [
-      ["Prominence", "Whether it is outlined, filled or plain."],
-      ["Wording", "What the button says."],
+      ["Scope", "Every tweak at once; each section could have its own."],
+      ["Safety", "Acts at once; it could offer to undo."],
     ],
     keywords: "reset settings button undo",
   },
@@ -588,10 +543,7 @@ export const entries = [
     name: "Version line",
     description:
       "The version in use at the very end of the tweak panel, with what the last check for updates found below it. Only the Android app has the button.",
-    adjustments: [
-      ["Wording", "What it says after a check, such as Up to date."],
-      ["Position", "Where in the panel it stands."],
-    ],
+    adjustments: [["Place", "At the very end of the tweaks; it could sit in a menu of its own."]],
     keywords: "about check for updates up to date version number",
   },
   {
@@ -600,9 +552,8 @@ export const entries = [
     description:
       "The card over the lower edge of the scene when a new version is out. It shows the release notes and offers Update or Not now. Android only.",
     adjustments: [
-      ["Position", "Where the card sits over the scene."],
-      ["Notes height", "How much of the notes shows before they scroll."],
-      ["Buttons", "Their wording and which one stands out."],
+      ["Place", "Over the lower edge of the scene; it could be a line in the header until it is tapped."],
+      ["Notes", "Shown in full and scrolling when long; they could fold behind a link."],
     ],
     keywords: "new version available banner popup release notes changelog",
   },
@@ -610,7 +561,7 @@ export const entries = [
     code: "U02",
     name: "Permission request",
     description: "The update card when Android must first allow this app to install updates. It leads to the system's settings.",
-    adjustments: [["Wording", "How it explains what to turn on."]],
+    adjustments: [["Timing", "Asks after Update is chosen; it could ask when the app first opens."]],
     keywords: "allow from this source settings install unknown apps",
   },
   {
@@ -618,8 +569,8 @@ export const entries = [
     name: "Download progress",
     description: "The update card while the new version arrives, with a bar, the megabytes so far and a Cancel button.",
     adjustments: [
-      ["Bar", "Its height and color."],
-      ["Figures", "What the line under the bar says."],
+      ["Figures", "Megabytes so far; it could give the time left."],
+      ["Size", "The whole card; it could shrink to a bar while the scene is in use."],
     ],
     keywords: "downloading progress bar megabytes cancel",
   },
@@ -627,14 +578,14 @@ export const entries = [
     code: "U04",
     name: "Installing notice",
     description: "The update card while Android replaces the app. It has no buttons, because this step cannot be stopped.",
-    adjustments: [["Wording", "How it says that the app is about to close."]],
+    adjustments: [["Progress", "Text only; a moving bar could show that it is busy."]],
     keywords: "installing closes reopen",
   },
   {
     code: "U05",
     name: "Confirm request",
     description: "The update card while Android asks whether to install. Ask again brings the system's question back.",
-    adjustments: [["Wording", "What the title and the button say."]],
+    adjustments: [["Repeat", "The system's question returns only when asked; it could return on its own when the app opens."]],
     keywords: "confirm ask again system dialog",
   },
   {
@@ -642,22 +593,9 @@ export const entries = [
     name: "Update failure",
     description: "The update card when an update stopped. It gives the reason and offers to try again.",
     adjustments: [
-      ["Wording", "How each of the seven reasons reads."],
-      ["Emphasis", "How clearly it looks like a failure."],
+      ["Emphasis", "Looks like every other card; a warning color or icon could set it apart."],
+      ["Retry", "Waits for a tap; it could try again once the connection is back."],
     ],
     keywords: "error not updated failed retry try again connection",
   },
 ];
-
-export function matches(entry, query, group = "") {
-  if (!entry.code.startsWith(group)) return false;
-  const { code, name, description, adjustments, keywords = "" } = entry;
-  const text = normalize([code, groups[code[0]], name, description, ...adjustments.flat(), keywords].join(" "));
-  return normalize(query)
-    .split(/\s+/)
-    .every((word) => text.includes(word));
-}
-
-function normalize(text) {
-  return text.toLowerCase().replaceAll(/[#-]/g, " ").trim();
-}
