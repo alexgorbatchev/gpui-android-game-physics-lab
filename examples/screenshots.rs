@@ -515,7 +515,7 @@ fn clips() -> Vec<Shot> {
             Setup::Contraption,
             |driver| {
                 with(driver, Lab::reset)?;
-                film(driver, "contraption", 40.0, |_, _| {})
+                film(driver, "contraption", 21.0, |_, _| {})
             },
         ),
     ]

@@ -546,6 +546,19 @@ impl Scene {
         matches!(self, Self::Machine | Self::Contraption)
     }
 
+    /// How many of its seconds pass in one on the screen.
+    ///
+    /// What is far away and big falls slowly for its size. Most 3D scenes read as models on a
+    /// table, so they run as models a quarter of their size would. The car and the walker are
+    /// as big as they look.
+    pub fn pace(self) -> f32 {
+        match self {
+            Self::Car | Self::Walker => 1.0,
+            _ if self.space() == Space::Solid => 2.0,
+            _ => 1.0,
+        }
+    }
+
     /// The least height of a flat arena that holds it, in meters.
     pub fn least_height(self) -> f32 {
         if self == Self::Machine {

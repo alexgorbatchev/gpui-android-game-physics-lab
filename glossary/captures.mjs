@@ -174,7 +174,7 @@ export default {
       ],
       scene: scene("contraption"),
       ...phone,
-      seconds: 40,
+      seconds: 21,
       poster: 0.53,
     },
 

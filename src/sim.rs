@@ -11,8 +11,8 @@ use crate::{
     worlds::{self, Cloth, Clutch, Counts, Outline, World},
 };
 
-/// A slow device drops simulated time past this many steps a frame, rather than fall
-/// further behind with each one.
+/// A slow device drops simulated time past this many steps a frame, times the scene's pace,
+/// rather than fall further behind with each one.
 const MOST_STEPS: u32 = 6;
 
 /// A line from the eye through a point on the screen.
@@ -47,13 +47,13 @@ enum Held {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tape {
     Off,
-    /// Seconds of it so far.
+    /// Seconds of it so far, as watched.
     Recording(f32),
     Playing {
         /// Where it is and how long it is, in steps.
         at: f32,
         steps: u32,
-        /// Seconds a step.
+        /// Seconds a step, as watched.
         dt: f32,
     },
 }
@@ -177,10 +177,11 @@ impl Sim {
             };
         }
         let dt = 1.0 / tweaks.hertz as f32;
-        self.owed += elapsed * tweaks.speed;
+        let pace = self.scene.pace();
+        self.owed += elapsed * tweaks.speed * pace;
         let due = (self.owed / dt) as u32;
         self.owed -= due as f32 * dt;
-        let steps = due.min(MOST_STEPS);
+        let steps = due.min(MOST_STEPS * pace as u32);
         let start = Instant::now();
         for _ in 0..steps {
             self.step(dt, tweaks);
@@ -210,7 +211,7 @@ impl Sim {
         self.recycle();
         self.right(dt);
         if let Tape::Recording(seconds) = &mut self.tape {
-            *seconds += dt;
+            *seconds += dt / self.scene.pace();
             if *seconds >= TAPE {
                 self.rewind(dt);
             }
@@ -385,7 +386,11 @@ impl Sim {
     pub fn rewind(&mut self, dt: f32) {
         self.release();
         self.tape = match self.world.rewind() {
-            Some(steps) => Tape::Playing { at: 0.0, steps, dt },
+            Some(steps) => Tape::Playing {
+                at: 0.0,
+                steps,
+                dt: dt / self.scene.pace(),
+            },
             None => Tape::Off,
         };
     }

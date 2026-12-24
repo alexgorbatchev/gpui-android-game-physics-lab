@@ -414,7 +414,7 @@ export const entries = [
     code: "S24",
     name: "Machine in 3D",
     description:
-      "The second contraption, with the same rules: a hammer, dominoes on a winding stair, a ball down a spiral slide, a launcher and its target, marbles through a trapdoor onto a mill, gears that push a ball onto rails, a second launcher, crates, another slide and dominoes that grow, until the last one hits the box that lights the bulb. A run takes a little over half a minute. Glass shows the marbles and keeps them in. Rapier, Box3D and Avian have it.",
+      "The second contraption, with the same rules: a hammer, dominoes on a winding stair, a ball down a spiral slide, a launcher and its target, marbles through a trapdoor onto a mill, gears that push a ball onto rails, a second launcher, crates, another slide and dominoes that grow, until the last one hits the box that lights the bulb. A run takes a little under 20 seconds. Glass shows the marbles and keeps them in. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Eye", "It starts where all of the machine fits; it could follow what moves."],
       ["Marbles", "The Bodies tweak sets how many wait over the trapdoor, from 20 to 60."],
