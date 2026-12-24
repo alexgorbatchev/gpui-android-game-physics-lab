@@ -9,7 +9,7 @@
 - **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene.
 - **Shows nerd stats**: frame-time graph and percentiles, physics and render time, how busy the main thread is, contacts, joints, islands, dropped steps, memory, processor use, GPU and render size.
 - **Tweaks everything live**: body count, gravity, bounce, friction, time scale, substeps, step rate, sleeping, zoom, 3D resolution, antialiasing and shadows.
-- **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one.
+- **Updates itself**: the Android app offers new versions from GitHub Releases and installs them over the old one. Most updates download only what changed.
 - **Draws the engine's view**: contact points, velocities, bounding boxes, and colors by speed or sleep.
 
 # How It Works
@@ -28,6 +28,7 @@
 - Avian runs in a Bevy world of its own without a renderer, so its physics time excludes drawing.
 - The app stops drawing and simulating in the background.
 - The Android app fetches a small file from this repository's latest release when it opens, when you tap Check for updates at the end of the tweak panel, and when you return to it more than 15 minutes after the last check. That is its only network use. It downloads a new version only after you tap Update, and checks its size, checksum and signer before installing it.
+- An update from one of the last three versions downloads a patch of up to a few megabytes. If that fails, or for an older version, it downloads the whole app, about 26 MB. Patching needs about 240 MB of free space for a moment.
 - The first update asks for Android's permission to install apps. Installing closes the app, and it does not reopen by itself.
 - Jelly needs soft bodies, which only Rapier has here.
 

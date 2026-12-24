@@ -49,7 +49,7 @@ Installed copies offer whatever GitHub's latest release holds, so a release reac
 
 - Sign every release with the key that matches `android/release-cert.pem`; `android/release.sh` refuses any other. Another signer cannot replace an installed copy, and uninstalling to get around that needs the owner's approval.
 - Never commit a private key.
-- Attach the APK and `update.json` to the same release, and never edit a published APK: the manifest records its checksum.
+- Attach the APK, `update.json` and its patches to the same release, and never edit or remove a published APK: the manifest records its checksum, and the next releases make patches from it. `android/release.sh` makes patches from the last three releases.
 - Before releasing a change to the update card, the updater version or the manifest, install an older version signed with the release key and update it from a published release.
 
 ## Vendored renderer

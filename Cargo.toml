@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -19,7 +19,7 @@ log = "0.4"
 gpui = { package = "gpui-pre", version = "0.3", default-features = false }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "0.3" }
 # Its `State` draws the update card, which also builds on the desktop.
-gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "7d21580edada02c7c475196af6c3d384938bfba5" }
+gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "67cb9be7910c2967a8c5bcacbb8fb8daabcd90ae" }
 ely-core = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components", rev = "dd727f4dc3ff26c5aa0b233ac23cac7b5f41d6f6", default-features = false, features = ["fonts"] }
 rapier2d = "0.36.1"
 rapier3d = "0.36.1"
