@@ -1,11 +1,10 @@
-//! What a machine shows besides its bodies: wires, fuses, sparks and the looks of its parts.
+//! What a machine shows besides its bodies: wires and the looks of its parts.
 
 use bevy::math::Vec2;
 use gpui::{Pixels, Point, Window, rgba};
 
 use super::{Batch, Painter};
 use crate::{
-    palette,
     scene::{Layer, Shape},
     works::{Look, Prop, Works},
 };
@@ -34,7 +33,6 @@ impl Paints {
 
 const INK: u32 = 0x10_14_1c_ff;
 const SHADE: u32 = 0x00_00_00_50;
-const SHINE: u32 = 0xff_ff_ff_90;
 const PALE: u32 = 0xe3_e8_ef_ff;
 const STEEL: u32 = 0x8a_97_a8_ff;
 const DARK: u32 = 0x4a_55_66_ff;
@@ -44,26 +42,20 @@ const RED: u32 = 0xe8_4a_3a_ff;
 const GLOW: u32 = 0xff_e2_7a_ff;
 
 impl Painter<'_> {
-    /// Fuses and wires on the wall behind everything.
-    pub(super) fn lines(&self, works: &Works, window: &mut Window) {
+    /// Wires on the wall behind everything.
+    pub(super) fn wires(&self, works: &Works, window: &mut Window) {
         let mut paints = Paints::default();
-        for line in &works.lines {
-            let (done, left) = line.split(line.burnt.unwrap_or(0.0));
-            let mut draw = |points: &[Vec2], color: u32, width: f32| {
-                for pair in points.windows(2) {
+        for wire in &works.wires {
+            let lit = works.gadgets[wire.from].on;
+            let thin = if lit { GLOW } else { DARK };
+            let looks = [(0xff_c8_57_60, 6.0), (thin, 2.5)];
+            for (color, width) in looks.into_iter().skip(usize::from(!lit)) {
+                for pair in wire.points.windows(2) {
                     let (a, b) = (self.flat(pair[0]), self.flat(pair[1]));
                     paints.of(color).line(a, b, width);
                     // Rounds the corners.
                     paints.of(color).disk(b, width / 2.0);
                 }
-            };
-            if line.wire {
-                draw(&left, DARK, 2.5);
-                draw(&done, 0xff_c8_57_60, 6.0);
-                draw(&done, GLOW, 2.5);
-            } else {
-                draw(&left, 0xb8_a0_80_ff, 3.0);
-                draw(&done, 0x2a_30_3a_ff, 2.0);
             }
         }
         paints.paint(window);
@@ -73,15 +65,11 @@ impl Painter<'_> {
     pub(super) fn props(&self, works: &Works, front: bool, window: &mut Window) {
         let mut paints = Paints::default();
         for prop in &works.props {
-            if prop.body.is_some_and(|body| !self.sim.shown(body)) {
-                continue;
-            }
-            if front
-                == matches!(
-                    prop.look,
-                    Look::Handle(..) | Look::Rocket | Look::Springs(_)
-                )
-            {
+            let behind = matches!(
+                prop.look,
+                Look::Handle(..) | Look::Strap(..) | Look::Bulb(_)
+            );
+            if front == behind {
                 continue;
             }
             self.prop(prop, works, &mut paints);
@@ -130,119 +118,87 @@ impl Painter<'_> {
         };
         let slab =
             |x0: f32, y0: f32, x1: f32, y1: f32| ring(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
-        // From 0 to 1 over the first `seconds` after it was switched on.
-        let since = |seconds: f32| prop.on.map_or(0.0, |on| (on / seconds).min(1.0));
+        let gadget = prop.gadget.map(|gadget| &works.gadgets[gadget]);
+        let on = gadget.is_some_and(|gadget| gadget.on);
         match prop.look {
-            Look::Lamp => {
-                if prop.on.is_some() {
-                    for (r, color) in [(0.55, 0xff_e2_7a_18), (0.36, 0xff_e2_7a_38)] {
-                        paints.of(color).disk(spot(0.0, -0.2), r * scale);
+            Look::Bulb(r) => {
+                if on {
+                    for (wide, color) in [
+                        (3.4, 0xff_e2_7a_14),
+                        (2.4, 0xff_e2_7a_20),
+                        (1.6, 0xff_e2_7a_38),
+                    ] {
+                        paints.of(color).round(spot(0.0, 0.0), r * wide * scale, 40);
                     }
                 }
-                let glass = if prop.on.is_some() { GLOW } else { DARK };
-                paints.of(glass).disk(spot(0.0, -0.22), 0.13 * scale);
-                paints.of(STEEL).convex(&slab(-0.06, -0.13, 0.06, 0.02));
-            }
-            Look::Scissors => {
-                // Open until they are switched on.
-                let open = 0.55 * (1.0 - since(0.15));
-                for side in [-1.0, 1.0] {
-                    let way = Vec2::from_angle(std::f32::consts::PI + open * side);
-                    let place = |along: f32, off: f32| {
-                        let at = way * along + way.perp() * off;
-                        spot(at.x + 0.14, at.y)
-                    };
-                    paints.of(PALE).convex(&[
-                        place(-0.03, -0.035),
-                        place(0.42, 0.0),
-                        place(-0.03, 0.035),
-                    ]);
-                    paints
-                        .of(RED)
-                        .line(place(0.0, 0.0), place(-0.14, 0.0), 0.05 * scale);
-                    paints.of(RED).disk(place(-0.2, 0.0), 0.085 * scale);
-                    paints.of(INK).disk(place(-0.2, 0.0), 0.045 * scale);
-                }
-            }
-            Look::Button => {
-                let down = 0.07 * since(0.1);
-                paints.of(RED).convex(&slab(-0.2, 0.0, 0.2, 0.11 - down));
-                paints.of(DARK).convex(&slab(-0.27, 0.0, 0.27, 0.035));
-            }
-            Look::Cannon => {
-                // It jumps back and rolls forward again.
-                let back = prop
-                    .on
-                    .map_or(0.0, |on| 0.3 * (-on * 4.0).exp() * (on * 40.0).min(1.0));
-                let x = -back;
-                paints.of(IRON).convex(&ring(&[
-                    (x - 0.55, -0.24),
-                    (x + 0.75, -0.19),
-                    (x + 0.75, 0.19),
-                    (x - 0.55, 0.24),
+                let glass = if on { GLOW } else { DARK };
+                paints.of(glass).round(spot(0.0, 0.0), r * scale, 32);
+                paints.of(glass).convex(&ring(&[
+                    (-r * 0.8, -r * 0.6),
+                    (-r * 0.42, -r * 1.25),
+                    (r * 0.42, -r * 1.25),
+                    (r * 0.8, -r * 0.6),
                 ]));
-                paints.of(IRON).disk(spot(x - 0.55, 0.0), 0.24 * scale);
-                paints.of(IRON).disk(spot(x - 0.82, 0.0), 0.08 * scale);
+                let thread = if on { RED } else { STEEL };
+                let points = [
+                    (-0.35, -1.2),
+                    (-0.35, 0.1),
+                    (-0.12, -0.2),
+                    (0.12, 0.1),
+                    (0.35, -0.2),
+                    (0.35, -1.2),
+                ];
+                for pair in points.windows(2) {
+                    let [a, b] = [pair[0], pair[1]].map(|(x, y)| spot(x * r, y * r));
+                    paints.of(thread).line(a, b, 2.0);
+                }
                 paints
                     .of(BRASS)
-                    .convex(&slab(x + 0.66, -0.23, x + 0.78, 0.23));
+                    .convex(&slab(-r * 0.45, -r * 1.75, r * 0.45, -r * 1.25));
                 paints
-                    .of(BRASS)
-                    .convex(&slab(x - 0.2, -0.235, x - 0.1, 0.235));
-                let wheel = spot(x - 0.1, -0.3);
-                paints.of(0xa9_7c_50_ff).disk(wheel, 0.3 * scale);
-                paints.of(0x5d_42_2a_ff).disk(wheel, 0.2 * scale);
-                paints.of(BRASS).disk(wheel, 0.07 * scale);
+                    .of(IRON)
+                    .convex(&slab(-r * 0.7, -at.y, r * 0.7, -r * 1.75));
             }
-            Look::Bell => {
-                // It rings for a second and a half.
-                let sway = prop
-                    .on
-                    .map_or(0.0, |on| (on * 32.0).sin() * 0.35 * (-on * 2.2).exp());
-                let lean = Vec2::from_angle(sway);
-                let place = |x: f32, y: f32| {
-                    let at = lean.rotate(Vec2::new(x, y));
-                    spot(at.x - 0.42, at.y + 0.05)
-                };
-                paints.of(BRASS).convex(&[
-                    place(-0.26, -0.34),
-                    place(0.26, -0.34),
-                    place(0.17, -0.2),
-                    place(0.13, 0.0),
-                    place(-0.13, 0.0),
-                    place(-0.17, -0.2),
-                ]);
-                paints.of(BRASS).disk(place(0.0, 0.0), 0.13 * scale);
-                paints.of(PALE).disk(place(0.0, -0.37), 0.06 * scale);
-                if let Some(on) = prop.on.filter(|on| *on < 1.5) {
-                    let light = ((1.0 - on / 1.5) * 200.0) as u32;
-                    for k in 0..7 {
-                        let way = Vec2::from_angle(k as f32 / 7.0 * std::f32::consts::TAU);
-                        let near = 0.42 + (on * 3.0) % 0.25;
-                        let (a, b) = (way * near, way * (near + 0.14));
-                        let color = 0xff_e2_7a_00 | light;
-                        paints
-                            .of(color)
-                            .line(place(a.x, a.y - 0.15), place(b.x, b.y - 0.15), 2.0);
-                    }
+            Look::Strap(to, from, end) => {
+                let way = (to - at).normalize().perp();
+                for side in [-1.0, 1.0] {
+                    let (a, b) = (at + way * from * side, to + way * end * side);
+                    paints.of(IRON).line(self.flat(a), self.flat(b), 3.0);
+                }
+                paints.of(IRON).disk(self.flat(at), from * scale);
+            }
+            Look::Spring(home, back) => {
+                let out = (at - home).length();
+                let (start, end) = (-out - back, -0.1);
+                let mut last = spot(start, 0.0);
+                for k in 1..=8 {
+                    let side = [0.0, 0.16, 0.0, -0.16][k % 4];
+                    let next = spot(start + (end - start) * k as f32 / 8.0, side);
+                    paints.of(PALE).line(last, next, 2.0);
+                    last = next;
                 }
             }
-            Look::Spikes => {
-                for k in 0..5 {
-                    let x = (k as f32 - 2.0) * 0.15;
-                    paints.of(PALE).convex(&ring(&[
-                        (x - 0.07, 0.15),
-                        (x, -0.16),
-                        (x + 0.07, 0.15),
-                    ]));
+            Look::Target(x, y) => {
+                // Colors of their own, because colors paint in the order they first appear.
+                let (edge, face, eye) = if on {
+                    (0xff_ff_f0_ff, 0xff_c2_30_ff, 0xff_ff_f1_ff)
+                } else {
+                    (0xf4_f4_f5_ff, 0xe5_48_3a_ff, 0xf4_f4_f6_ff)
+                };
+                let line = x.min(y) * 0.2;
+                paints.of(edge).convex(&slab(-x, -y, x, y));
+                paints
+                    .of(face)
+                    .convex(&slab(-x + line, -y + line, x - line, y - line));
+                let r = x.min(y) * 0.5;
+                let count = (y / x / 3.0).floor().max(1.0);
+                for k in 0..count as u8 {
+                    let at = ((f32::from(k) + 0.5) / count * 2.0 - 1.0) * y;
+                    paints.of(eye).disk(spot(0.0, at), r * scale);
                 }
             }
             Look::Belt(half, r) => {
-                let run = works
-                    .belts
-                    .iter()
-                    .find(|(body, ..)| Some(*body) == prop.body)
-                    .map_or(0.0, |(_, speed, run)| speed * run);
+                let run = gadget.map_or(0.0, |gadget| gadget.run);
                 // Cleats, which go round with it.
                 let round = half * 4.0 + std::f32::consts::TAU * r;
                 for k in 0..22 {
@@ -265,55 +221,6 @@ impl Painter<'_> {
                         .line(spot(x * 0.95, 0.3), spot(0.0, up), 2.0);
                 }
             }
-            Look::Dynamite => {
-                for k in 0..3 {
-                    let x = (k as f32 - 1.0) * 0.2;
-                    paints
-                        .of(RED)
-                        .convex(&slab(x - 0.095, -0.2, x + 0.095, 0.24));
-                }
-                paints.of(PALE).convex(&slab(-0.3, -0.07, 0.3, 0.07));
-                paints.of(INK).line(spot(-0.2, 0.0), spot(0.2, 0.0), 2.0);
-            }
-            Look::Anvil => {
-                let iron = 0x6b_77_88_ff;
-                paints
-                    .of(iron)
-                    .convex(&ring(&[(-0.24, 0.13), (-0.42, 0.11), (-0.24, 0.0)]));
-                paints.of(DARK).convex(&slab(-0.24, -0.06, 0.24, -0.02));
-            }
-            Look::Plunger => {
-                let up = 0.26 * (1.0 - since(0.06));
-                paints.of(PALE).convex(&slab(-0.03, 0.0, 0.03, up + 0.04));
-                paints.of(RED).convex(&slab(-0.17, up, 0.17, up + 0.07));
-            }
-            Look::Balloon(r) => {
-                // Over the strings of those above it.
-                if let Some(body) = prop.body {
-                    let slot = palette::slot(self.sim, body, self.tweaks);
-                    let color = palette::color(slot) << 8 | 0xff;
-                    paints.of(color).disk(spot(0.0, 0.0), r * scale);
-                }
-            }
-            Look::Glint(r) => {
-                paints
-                    .of(SHINE)
-                    .disk(spot(-r * 0.35, r * 0.4), r * 0.2 * scale);
-            }
-            Look::Rocket => {
-                let fin = 0x5f_d4_f0_ff;
-                for side in [-1.0, 1.0] {
-                    paints.of(fin).convex(&ring(&[
-                        (side * 0.08, -0.05),
-                        (side * 0.24, -0.43),
-                        (side * 0.08, -0.32),
-                    ]));
-                }
-                paints
-                    .of(PALE)
-                    .convex(&ring(&[(-0.14, 0.24), (0.14, 0.24), (0.0, 0.55)]));
-                paints.of(DARK).convex(&slab(-0.07, -0.46, 0.07, -0.33));
-            }
             Look::Crate(half) => {
                 let (h, w) = (half - 0.04, 0.05 * scale);
                 paints.of(0x7d_58_35_ff).line(spot(-h, -h), spot(h, h), w);
@@ -329,38 +236,18 @@ impl Painter<'_> {
                 }
             }
             Look::Dots(count) => {
+                let size = match prop.body.map(|body| self.sim.bodies[body].shape) {
+                    Some(Shape::Cuboid(half)) => half.y / 0.4,
+                    _ => 1.0,
+                };
                 for k in 0..count {
                     let y = if k < count.div_ceil(2) { 0.1 } else { -0.3 } + f32::from(k % 3) * 0.1;
-                    paints.of(INK).disk(spot(0.0, y), 0.026 * scale);
+                    paints
+                        .of(INK)
+                        .disk(spot(0.0, y * size), 0.026 * size * scale);
                 }
-            }
-            Look::Springs(half) => {
-                for side in [-1.0, 1.0] {
-                    let mut last = spot(side * half * 0.75, -0.05);
-                    for k in 1..=6 {
-                        let x = side * half * 0.75 + if k % 2 == 0 { 0.06 } else { -0.06 };
-                        let next = spot(x, -0.05 - k as f32 * 0.06);
-                        paints.of(STEEL).line(last, next, 2.0);
-                        last = next;
-                    }
-                }
-                paints.of(IRON).convex(&slab(-half, -0.48, half, -0.4));
             }
         }
-    }
-
-    pub(super) fn sparks(&self, works: &Works, window: &mut Window) {
-        let scale = self.camera.scale();
-        // One layer saves GPUI from working out how hundreds of them overlap.
-        window.paint_layer(self.bounds, |window| {
-            for spark in &works.sparks {
-                let left = 1.0 - spark.age / spark.life;
-                let light = (left.sqrt() * 255.0) as u32;
-                let color = rgba(spark.color << 8 | light);
-                let size = spark.size * (0.4 + 0.6 * left) * scale;
-                self.dot(self.flat(spark.at), size, color, window);
-            }
-        });
     }
 }
 

@@ -1,11 +1,12 @@
-//! A contraption where each part sets off the next, from a swinging hammer down to fireworks.
+//! A contraption where each part sets off the next, from a swinging hammer to a box that lights
+//! a bulb. Everything moves by falling, rolling, pushing and being hit.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::{Quat, Vec2, Vec3};
 
 use super::{BRASS, Body, Joint, Layer, PALE, RUBBER, Recipe, STEEL, STONE, Shape, WOOD};
-use crate::works::{Act, Cue, Line, Look, Prop, Rocket, When, Works};
+use crate::works::{Does, Gadget, Look, Prop, Wire, Works};
 
 /// How much room it takes, in meters.
 pub const HEIGHT: f32 = 15.5;
@@ -18,9 +19,7 @@ const TAME: Option<f32> = Some(0.1);
 
 struct Maker<'a> {
     recipe: &'a mut Recipe,
-    cues: Vec<Cue>,
-    lines: Vec<Line>,
-    props: Vec<Prop>,
+    works: Works,
 }
 
 fn v(x: f32, y: f32) -> Vec2 {
@@ -97,35 +96,75 @@ impl Maker<'_> {
         wheel
     }
 
-    fn prop(&mut self, look: Look, body: Option<usize>, at: Vec2, angle: f32) -> usize {
-        self.props.push(Prop {
+    fn prop(&mut self, look: Look, body: Option<usize>, at: Vec2, gadget: Option<usize>) {
+        self.works.props.push(Prop {
             look,
             body,
             at,
-            angle,
-            on: None,
+            angle: 0.0,
+            gadget,
         });
-        self.props.len() - 1
     }
 
-    fn line(&mut self, points: &[Vec2], speed: f32, wire: bool) -> usize {
-        self.lines.push(Line {
-            points: points.to_vec(),
-            speed,
-            wire,
-            burnt: None,
-        });
-        self.lines.len() - 1
+    fn gadget(&mut self, does: Does, power: Option<usize>) -> usize {
+        self.works.gadgets.push(Gadget::new(does, power));
+        self.works.gadgets.len() - 1
     }
 
-    fn cue(&mut self, when: When, wait: f32, acts: &[Act]) -> usize {
-        self.cues.push(Cue {
-            when,
-            after: None,
-            wait,
-            acts: acts.to_vec(),
+    fn wire(&mut self, from: usize, points: &[Vec2]) {
+        let points = points.to_vec();
+        self.works.wires.push(Wire { points, from });
+    }
+
+    /// A barrel with a piston at its bottom that starts at `at` and shoots toward `angle`.
+    /// Its left side, looking that way, is open in front of the piston as far as `open` meters.
+    fn launcher(&mut self, at: Vec2, angle: f32, long: f32, open: f32, speed: f32) {
+        let way = Vec2::from_angle(angle);
+        let turn = Quat::from_rotation_z(angle);
+        let (half, stroke) = (v(0.1, 0.23), 0.6);
+        let bore = 0.26;
+        // The gap is in front of the piston, so that nothing falls in behind it.
+        for (side, from, to) in [(-1.0, -0.35, long), (1.0, -0.35, 0.12), (1.0, open, long)] {
+            let middle = at + way * (from + to) / 2.0 + way.perp() * side * (bore + SHELF);
+            let wall = self.fixed(block((to - from) / 2.0, SHELF), middle, STEEL);
+            self.recipe.bodies[wall].turn = turn;
+            self.recipe.bodies[wall].bounce = TAME;
+        }
+        let back = self.fixed(block(SHELF, bore + SHELF * 2.0), at - way * 0.41, STEEL);
+        self.recipe.bodies[back].turn = turn;
+        let piston = self.body(block(half.x, half.y), at, 1);
+        let density = 3.0;
+        let piston = self.add(Body {
+            turn,
+            grip: 0.0,
+            bounce: TAME,
+            ..piston.density(density)
         });
-        self.cues.len() - 1
+        let slide = self.hinge(back, piston, at);
+        // Enough for itself and a ball to be at full speed halfway.
+        let mass = half.x * half.y * 4.0 * density + 0.4;
+        let push = mass * speed * speed / stroke;
+        let joint = &mut self.recipe.joints[slide];
+        joint.slide = Some(way.extend(0.0));
+        joint.limits = Some((0.0, stroke));
+        joint.hold = push;
+        let gadget = self.gadget(
+            Does::Launcher {
+                piston,
+                slide,
+                way,
+                stroke,
+                speed,
+                push,
+            },
+            None,
+        );
+        self.prop(
+            Look::Spring(at, 0.35),
+            Some(piston),
+            Vec2::ZERO,
+            Some(gadget),
+        );
     }
 
     /// A rope of links along `path`, tied to a body at each end.
@@ -162,24 +201,20 @@ impl Maker<'_> {
 pub fn build(recipe: &mut Recipe, count: usize) {
     let mut make = Maker {
         recipe,
-        cues: Vec::new(),
-        lines: Vec::new(),
-        props: Vec::new(),
+        works: Works::default(),
     };
     topple(&mut make);
     hoist(&mut make);
     hopper(&mut make, (count / 5).clamp(14, 48));
-    let mill = gears(&mut make);
-    belt(&mut make, mill);
-    let fuse = basket(&mut make);
+    let last = gears(&mut make);
+    belt(&mut make, last);
+    ramps(&mut make);
     pegs(&mut make);
-    let target = cannon(&mut make, fuse);
-    let wire = balloons(&mut make, target);
-    let (rockets, gone) = finale(&mut make, wire);
-    let Maker {
-        cues, lines, props, ..
-    } = make;
-    recipe.works = Some(Works::new(cues, lines, props, rockets, gone));
+    let plate = crates(&mut make);
+    stairs(&mut make, plate);
+    finish(&mut make);
+    let works = make.works;
+    recipe.works = Some(works);
 }
 
 /// The top shelf, in meters above the floor.
@@ -202,21 +237,19 @@ fn topple(make: &mut Maker) {
     let rod = make.add(rod);
     let head = make.body(Shape::Ball(0.27), pivot + out * length, STEEL);
     let head = make.add(head.density(4.0));
-    let held = make.hinge(pin, rod, pivot);
-    make.recipe.joints[held].hold = 400.0;
+    make.hinge(pin, rod, pivot);
     make.hinge(rod, head, pivot + out * length);
     make.hinge(pin, head, pivot);
-    make.cue(When::Start, 0.8, &[Act::Release(held)]);
 
     let half = v(0.06, 0.4);
     for k in 0..12 {
         let at = v(-2.95 + k as f32 * 0.43, TOP + half.y);
         let tile = make.body(block(half.x, half.y), at, k % 6);
         let tile = make.add(Body {
-            grip: 0.5,
+            grip: 0.4,
             ..tile.density(5.0)
         });
-        make.prop(Look::Dots(k % 6 + 1), Some(tile), Vec2::ZERO, 0.0);
+        make.prop(Look::Dots(k % 6 + 1), Some(tile), Vec2::ZERO, None);
     }
     let ball = make.body(Shape::Ball(0.25), v(2.12, TOP + 0.25), 1);
     make.add(Body {
@@ -233,7 +266,7 @@ fn hoist(make: &mut Maker) {
     let (at, drop) = (v(3.42, 12.55), 0.75);
     let cup = make.body(Shape::Cup(0.45, 0.36), at, BRASS);
     let bucket = make.add(cup.density(1.0));
-    make.prop(Look::Handle(0.45, drop), Some(bucket), Vec2::ZERO, 0.0);
+    make.prop(Look::Handle(0.45, drop), Some(bucket), Vec2::ZERO, None);
     let half = 0.35;
     let plate = v(GATE, 11.98 + half);
     let gate = make.body(block(0.07, half), plate, STEEL);
@@ -293,7 +326,7 @@ fn hopper(make: &mut Maker, count: usize) {
     }
 }
 
-/// The marbles turn a mill, which turns a row of gears.
+/// The marbles turn a mill, which turns a row of gears. Gives the last one.
 fn gears(make: &mut Maker) -> usize {
     let mill = v(1.6, 10.2);
     let first = 9;
@@ -306,7 +339,7 @@ fn gears(make: &mut Maker) -> usize {
     ];
     let shape = Shape::Gear(first, 8, 0.95);
     let wheel = make.body(shape, mill, STEEL);
-    let wheel = make.axle(Body {
+    let mut wheel = make.axle(Body {
         grip: 0.3,
         ..wheel.density(0.4)
     });
@@ -328,7 +361,7 @@ fn gears(make: &mut Maker) -> usize {
         let shape = Shape::Gear(next, if last { 2 } else { 0 }, if last { 0.8 } else { 0.0 });
         let mut gear = make.body(shape, at, color).density(0.4);
         gear.turn = Quat::from_rotation_z(turn);
-        make.axle(gear);
+        wheel = make.axle(gear);
     }
     // The ball it kicks, on a shelf of its own.
     let shelf = at.y - 0.98;
@@ -341,47 +374,36 @@ fn gears(make: &mut Maker) -> usize {
 /// How high the upper side of the belt is.
 const BELT: f32 = 7.75;
 
-/// A generator on the mill runs a belt, which drops the ball on a trampoline.
-fn belt(make: &mut Maker, mill: usize) {
+/// The last gear drives a belt, which drops the ball into a launcher.
+fn belt(make: &mut Maker, gear: usize) {
     let (left, right, r) = (-4.45, -2.25, 0.17);
     let half = (right - left) / 2.0 - r;
     let middle = v((left + right) / 2.0, BELT - r);
     let belt = make.fixed(Shape::Capsule(half, r), middle, RUBBER);
-    make.recipe.bodies[belt].turn = Quat::from_rotation_z(FRAC_PI_2);
-    make.recipe.bodies[belt].grip = 1.6;
-    make.recipe.bodies[belt].bounce = TAME;
-    make.prop(Look::Belt(half, r), Some(belt), Vec2::ZERO, -FRAC_PI_2);
+    let body = &mut make.recipe.bodies[belt];
+    body.turn = Quat::from_rotation_z(FRAC_PI_2);
+    body.grip = 1.6;
+    body.bounce = TAME;
+    let reach = 0.5;
+    let gadget = make.gadget(Does::Belt { belt, gear, reach }, None);
+    make.prop(Look::Belt(half, r), Some(belt), Vec2::ZERO, Some(gadget));
+    let last = make.works.props.len() - 1;
+    make.works.props[last].angle = -FRAC_PI_2;
+    let hub = make.recipe.bodies[gear].at.truncate();
+    let strap = Look::Strap(v(left + r, BELT - r), 0.22, 0.13);
+    make.prop(strap, None, hub, None);
 
-    let path = [
-        v(1.6, 10.2),
-        v(1.6, 9.12),
-        v(-1.0, 9.12),
-        v(-1.0, 8.55),
-        v(-1.9, 8.55),
-        v(-1.9, BELT - r),
-        v(right - r, BELT - r),
-    ];
-    let wire = make.line(&path, 7.0, true);
-    let lamp = make.prop(Look::Lamp, None, v(-1.45, 8.55), 0.0);
-    make.cue(When::Turns(mill, 0.5), 0.0, &[Act::Light(wire)]);
-    make.cue(
-        When::Burnt(wire),
-        0.0,
-        &[Act::Run(belt, 1.5), Act::Switch(lamp)],
-    );
-
-    let mat = make.fixed(block(MAT.1, SHELF), MAT.0, 1);
-    make.recipe.bodies[mat].turn = Quat::from_rotation_z(0.3);
-    make.prop(Look::Springs(MAT.1), Some(mat), Vec2::ZERO, 0.0);
+    make.launcher(v(-1.2, 4.75), FRAC_PI_2 + 0.262, 0.8, 0.0, 5.6);
+    // A funnel for what falls off the belt.
+    make.shelf(v(-1.98, 5.8), v(-1.72, 5.5), WOOD);
+    make.shelf(v(-1.08, 5.6), v(-0.66, 6.0), WOOD);
 }
 
 /// The middle of the rim of the basket.
 const BASKET: Vec2 = Vec2::new(-2.75, 6.25);
-/// Where the trampoline is, and half its length.
-const MAT: (Vec2, f32) = (Vec2::new(-1.22, 5.1), 0.44);
 
-/// The ball lands in a basket, rolls down two ramps, and presses a button that lights a fuse.
-fn basket(make: &mut Maker) -> usize {
+/// The ball lands in a basket and rolls down three ramps into another launcher.
+fn ramps(make: &mut Maker) {
     let x = BASKET.x;
     make.shelf(v(x - 0.8, BASKET.y), v(x - 0.3, BASKET.y - 0.6), WOOD);
     make.shelf(
@@ -392,46 +414,28 @@ fn basket(make: &mut Maker) -> usize {
     make.shelf(v(-4.15, 4.8), v(-2.0, 5.06), WOOD);
     make.wall(-2.0, 5.06, BASKET.y - 0.45, WOOD);
     make.shelf(v(-4.98, 4.25), v(-2.75, 3.95), WOOD);
-    let (x, low) = (-2.35, 3.55);
-    make.shelf(v(x - 0.4, low), v(x + 0.4, low), WOOD);
-    make.wall(x + 0.4, low - SHELF * 2.0, low + 0.7, WOOD);
-    make.wall(x - 0.4, low - SHELF * 2.0, low + 0.2, WOOD);
-    let button = make.prop(Look::Button, None, v(x, low), 0.0);
-    let path = [
-        v(x, low - 0.12),
-        v(x, 3.25),
-        v(-4.6, 3.25),
-        v(-4.6, 2.95),
-        v(-4.35, 2.8),
-    ];
-    let fuse = make.line(&path, 1.5, false);
-    let ball = make.recipe.bodies.len();
-    let kicked = v(-3.6, 8.59 + 0.23);
-    let toy = make.body(Shape::Ball(0.2), kicked, 2);
+    make.wall(-1.94, 3.2, 4.4, WOOD);
+    make.shelf(v(-3.65, 3.0), v(-2.0, 3.28), WOOD);
+    make.shelf(v(-4.98, 1.75), v(-1.44, 1.75), STONE);
+    make.wall(-4.64, 1.75, 3.2, STONE);
+    for (x, high) in [(-3.9, 1.85), (-2.7, 2.1)] {
+        make.wall(x, 1.75, high, STONE);
+    }
+    // Steers the ball in front of the piston.
+    make.shelf(v(-4.6, 3.1), v(-4.13, 2.62), WOOD);
+    make.launcher(v(-4.25, 2.2), 0.2, 1.9, 0.75, 12.0);
+    let ball = make.body(Shape::Ball(0.2), v(-3.6, 8.59 + 0.23), 2);
     make.add(Body {
         bounce: TAME,
         grip: 0.5,
-        ..toy.density(1.0)
+        ..ball.density(3.0)
     });
-    // The springs throw it further than it would bounce.
-    let over = [MAT.0 - v(0.6, 0.2), MAT.0 + v(0.6, 0.42)];
-    make.cue(
-        When::Reaches(vec![ball], over),
-        0.0,
-        &[Act::Toss(ball, BASKET - v(0.0, 0.2), 1.0)],
-    );
-    make.cue(
-        When::Reaches(vec![ball], [v(x - 0.4, low), v(x + 0.4, low + 0.55)]),
-        0.0,
-        &[Act::Switch(button), Act::Light(fuse)],
-    );
-    fuse
 }
 
-/// Under the mill, the marbles rattle down between pegs and into a pit.
+/// Under the mill, the marbles rattle down between pegs and into a bin.
 fn pegs(make: &mut Maker) {
     make.wall(-0.6, 4.2, 9.5, WOOD);
-    make.wall(4.1, 0.9, 14.4, WOOD);
+    make.wall(4.1, 1.25, 15.1, WOOD);
     // Pinwheels, which the marbles turn as they pass.
     let spinners = [v(0.4, 7.95), v(1.95, 7.35), v(3.2, 8.1)];
     for (k, at) in spinners.into_iter().enumerate() {
@@ -448,168 +452,93 @@ fn pegs(make: &mut Maker) {
         }
     }
     make.shelf(v(0.1, 4.95), v(4.04, 5.85), WOOD);
-    make.wall(-1.65, 0.1, 1.25, STONE);
 }
 
-/// The fuse sets off a cannon, whose ball breaks through crates and rings a bell.
-fn cannon(make: &mut Maker, fuse: usize) -> usize {
-    make.shelf(v(-4.98, 1.95), v(-3.0, 1.95), STONE);
-    let up = 0.07;
-    let gun = make.prop(Look::Cannon, None, v(-4.0, 2.55), up);
-    let shot = make.body(Shape::Ball(0.2), v(-3.35, 2.6), STEEL);
-    let shot = make.add(shot.density(14.0));
-    let bang = make.cue(
-        When::Burnt(fuse),
-        0.0,
-        &[
-            Act::Switch(gun),
-            Act::Fire(shot, Vec2::from_angle(up) * 19.0),
-        ],
-    );
-
+/// The ball flies over the bin into a stack of crates, which hit a plate on the wall.
+/// Gives the plate.
+fn crates(make: &mut Maker) -> usize {
     let floor = 1.5;
-    make.shelf(v(1.3, floor), v(4.04, floor), STONE);
-    make.wall(1.36, 0.1, floor - SHELF * 2.0, STONE);
+    make.shelf(v(-1.56, floor), v(4.04, floor), STONE);
+    for x in [-1.5, 1.3] {
+        make.wall(x, floor, floor + 0.95, STONE);
+    }
     let half = 0.21;
     for column in 0..3 {
         for row in 0..5 {
             let at = v(
-                1.65 + column as f32 * (half * 2.0 + 0.01),
+                2.2 + column as f32 * (half * 2.0 + 0.01),
                 floor + half + row as f32 * (half * 2.0 + 0.002),
             );
             let crate_ = make.body(block(half, half), at, WOOD);
             let crate_ = make.add(crate_.density(0.35));
-            make.prop(Look::Crate(half), Some(crate_), Vec2::ZERO, 0.0);
+            make.prop(Look::Crate(half), Some(crate_), Vec2::ZERO, None);
         }
     }
-
-    let pivot = v(3.6, 4.7);
-    let half = 0.8;
-    let pin = make.pin(pivot);
-    let plate = make.body(block(0.06, half), pivot - Vec2::Y * half, STEEL);
-    let plate = make.add(plate);
-    make.hinge(pin, plate, pivot);
-    let bell = make.prop(Look::Bell, None, pivot, 0.0);
-    let ring = make.cue(When::Turns(plate, 0.15), 0.0, &[Act::Switch(bell)]);
-    // A stray marble must not ring it early.
-    make.cues[ring].after = Some(bang);
-    ring
-}
-
-/// Scissors cut the strings of balloons, which rise to the top and burst on spikes.
-fn balloons(make: &mut Maker, rung: usize) -> usize {
-    let (x, low) = (4.58, 0.95);
-    make.shelf(v(4.16, low), v(4.98, low), STONE);
-    let pin = make.pin(v(x, low));
-    let r = 0.3;
-    let mut all = Vec::new();
-    let mut cuts = Vec::new();
-    for k in 0..3 {
-        let at = v(x, 2.3 + k as f32 * 0.68);
-        let knot = at - Vec2::Y * r;
-        let long = knot.y - low;
-        let mut string = make.body(
-            Shape::Capsule(long / 2.0, 0.012),
-            v(x, low + long / 2.0),
-            PALE,
-        );
-        string.layer = Layer::Ghost;
-        (string.weight, string.density) = (0.0, 0.2);
-        let string = make.add(string);
-        let balloon = make.body(Shape::Ball(r), at, [1, 3, 4][k]);
-        let balloon = make.add(Body {
-            weight: -0.35,
-            drag: 1.4,
-            grip: 0.0,
-            ..balloon.density(0.3)
-        });
-        make.prop(Look::Balloon(r), Some(balloon), Vec2::ZERO, 0.0);
-        cuts.push(Act::Cut(make.hinge(pin, string, v(x, low))));
-        make.hinge(string, balloon, knot);
-        all.push(balloon);
-    }
-    // Colors are painted in the order they first come up, so the glints go after all balloons.
-    for balloon in &all {
-        make.prop(Look::Glint(r), Some(*balloon), Vec2::ZERO, 0.0);
-    }
-    let scissors = make.prop(Look::Scissors, None, v(x, 1.3), 0.0);
-    let snip = make.cue(When::Done(rung), 0.5, &[Act::Switch(scissors)]);
-    make.cue(When::Done(snip), 0.25, &cuts);
-
-    let top = HEIGHT - 0.35;
-    make.prop(Look::Spikes, None, v(x, top + 0.2), 0.0);
-    let path = [
-        v(x, top + 0.2),
-        v(4.92, top + 0.2),
-        v(4.92, 0.3),
-        v(4.3, 0.3),
-        v(4.3, 1.34),
-        v(2.9, 1.34),
-    ];
-    let wire = make.line(&path, 9.0, true);
-    for (k, balloon) in all.into_iter().enumerate() {
-        let spikes = When::Reaches(vec![balloon], [v(4.1, top - r), v(5.0, 99.0)]);
-        let pop = [Act::Pop(balloon), Act::Light(wire)];
-        make.cue(spikes, 0.0, if k == 2 { &pop } else { &pop[..1] });
-    }
-    wire
-}
-
-/// An anvil falls on a detonator, which blows up the dynamite under the marbles and lights
-/// the rockets.
-fn finale(make: &mut Maker, wire: usize) -> (Vec<Rocket>, Vec<usize>) {
-    let at = v(2.9, 1.05);
-    let anvil = make.body(block(0.24, 0.13), at, STEEL);
-    let anvil = make.add(anvil.density(8.0));
-    make.prop(Look::Anvil, Some(anvil), Vec2::ZERO, 0.0);
-    let pin = make.pin(at + Vec2::Y * 0.28);
-    let hook = make.hinge(pin, anvil, at);
-    let floor = 0.1;
-    make.fixed(block(0.26, 0.12), v(at.x, floor + 0.12), 0);
-    let plunger = make.prop(Look::Plunger, None, v(at.x, floor + 0.24), 0.0);
-    let hot = make.line(&[v(at.x - 0.26, 0.2), v(0.1, 0.2)], 6.0, true);
-    make.cue(When::Burnt(wire), 0.0, &[Act::Cut(hook)]);
-    let pressed = [v(at.x - 0.6, 0.0), at - Vec2::Y * 0.24];
-    make.cue(
-        When::Reaches(vec![anvil], pressed),
-        0.0,
-        &[Act::Switch(plunger), Act::Light(hot)],
+    let half = v(0.07, 1.1);
+    let plate = make.fixed(block(half.x, half.y), v(3.97, 2.75), 1);
+    let gadget = make.gadget(Does::Button { plate }, None);
+    make.prop(
+        Look::Target(half.x, half.y),
+        Some(plate),
+        Vec2::ZERO,
+        Some(gadget),
     );
+    gadget
+}
 
-    let half = v(0.3, 0.2);
-    let pack = make.body(block(half.x, half.y), v(-0.2, floor + half.y), 1);
-    let pack = make.add(pack.density(3.0));
-    make.prop(Look::Dynamite, Some(pack), Vec2::ZERO, 0.0);
-    let boom = make.cue(When::Burnt(hot), 0.0, &[Act::Boom(pack, 0.35)]);
-    // Where each rocket starts, and where it bursts.
-    let flights = [
-        (-4.5, v(-3.0, 13.2)),
-        (-2.58, v(2.2, 14.0)),
-        (-3.54, v(-0.6, 11.4)),
-        (-2.1, v(3.0, 10.2)),
-        (-4.02, v(-2.6, 8.4)),
-        (-3.06, v(0.4, 14.2)),
-    ];
-    let rockets = flights.into_iter().enumerate().map(|(k, (x, target))| {
-        let rocket = make.body(Shape::Capsule(0.27, 0.11), v(x, 0.62), (k % 6) as u8);
-        let rocket = make.add(Body {
-            layer: Layer::Ghost,
-            weight: 0.0,
-            ..rocket
-        });
-        make.prop(Look::Rocket, Some(rocket), Vec2::ZERO, 0.0);
-        make.cue(When::Done(boom), 0.5 + 0.4 * k as f32, &[Act::Launch(k)]);
-        Rocket {
-            body: rocket,
-            target,
-            speed: None,
+/// The plate unlatches a hatch at the top, and a heavy ball comes down a flight of steps.
+fn stairs(make: &mut Maker, plate: usize) {
+    let (left, right, top) = (4.16, 4.98, 14.2);
+    let pin = make.pin(v(right - 0.02, top));
+    let half = (right - left) / 2.0 - 0.03;
+    let hatch = make.body(block(half, 0.05), v(right - 0.02 - half, top), STEEL);
+    let hatch = make.add(hatch);
+    let hinge = make.hinge(pin, hatch, v(right - 0.02, top));
+    make.recipe.joints[hinge].limits = Some((0.0, 0.0));
+    make.gadget(Does::Hatch { hinge }, Some(plate));
+    make.wire(
+        plate,
+        &[v(3.97, 3.35), v(3.97, top + 0.1), v(left, top + 0.1)],
+    );
+    let ball = make.body(Shape::Ball(0.17), v(4.55, top + 0.23), 4);
+    make.add(ball.density(8.0));
+    for k in 0..14 {
+        let y = 12.7 - k as f32 * 0.82;
+        if k % 2 == 0 {
+            make.shelf(v(left, y + 0.12), v(left + 0.35, y), WOOD);
+        } else {
+            make.shelf(v(right - 0.35, y), v(right, y + 0.12), WOOD);
         }
-    });
-    let rockets = rockets.collect();
-    let hidden = make.cues.iter().flat_map(|cue| &cue.acts);
-    let hidden = hidden.filter_map(|act| match act {
-        Act::Fire(body, _) => Some(*body),
-        _ => None,
-    });
-    (rockets, hidden.collect())
+    }
+}
+
+/// The ball knocks over dominoes, each larger than the last, and the largest one hits the box
+/// that lights the bulb.
+fn finish(make: &mut Maker) {
+    make.shelf(v(0.0, 0.01), v(4.98, 0.6), WOOD);
+    let floor = 0.1;
+    let mut x = -0.6;
+    for k in 0..6_u8 {
+        let half = 0.18 * 1.22_f32.powi(k.into());
+        let tile = make.body(block(half * 0.17, half), v(x, half + floor), k);
+        let tile = make.add(Body {
+            grip: 1.2,
+            ..tile.density(3.0)
+        });
+        make.prop(Look::Dots(k + 1), Some(tile), Vec2::ZERO, None);
+        x -= half * 1.15 + 0.06;
+    }
+    let half = v(0.3, 0.4);
+    let plate = make.fixed(block(half.x, half.y), v(x - 0.25, half.y + floor), 1);
+    let hit = make.gadget(Does::Button { plate }, None);
+    make.prop(
+        Look::Target(half.x, half.y),
+        Some(plate),
+        Vec2::ZERO,
+        Some(hit),
+    );
+    let bulb = make.gadget(Does::Bulb, Some(hit));
+    let at = v(-4.3, 0.95);
+    make.wire(hit, &[v(x - 0.25, 0.12), v(at.x, 0.12)]);
+    make.prop(Look::Bulb(0.42), None, at, Some(bulb));
 }

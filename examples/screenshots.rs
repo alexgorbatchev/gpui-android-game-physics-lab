@@ -497,7 +497,7 @@ fn clips() -> Vec<Shot> {
             with(driver, Lab::reset)?;
             film(driver, "swing", 4.0, |_, _| {})
         }),
-        // Long enough for the last rocket.
+        // Long enough for the bulb to light.
         shot(
             "machine",
             PHONE,
@@ -505,7 +505,7 @@ fn clips() -> Vec<Shot> {
             Setup::Machine,
             |driver| {
                 with(driver, Lab::reset)?;
-                film(driver, "machine", 32.0, |_, _| {})
+                film(driver, "machine", 36.0, |_, _| {})
             },
         ),
     ]

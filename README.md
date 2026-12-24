@@ -1,12 +1,12 @@
 `gpui-android-game-physics-lab` is a kitchen-sink demo of physics and 3D inside a [GPUI](https://www.gpui.rs) app on Android. It runs the same scenes on Rapier, Box2D, Box3D and Avian, renders 3D with Bevy, and shows what each one costs, for anyone deciding which of them to build a GPUI game or toy on. It is a proof of concept.
 
-![2D pile with stats, the machine setting off fireworks, a car being recorded and the robot arm on an Android emulator](docs/screens.png)
+![2D pile with stats, the machine lighting its bulb, a car being recorded and the robot arm on an Android emulator](docs/screens.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
 - **Twenty scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
-- **Runs a contraption by itself**: a hammer starts dominoes, and one thing leads to another through gears, a cannon and balloons, to fireworks half a minute later. The same machine runs in Rapier and Box2D.
+- **Runs a contraption by itself**: a hammer starts dominoes, and one thing leads to another through gears, a belt, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on half a minute later. The same machine runs in Rapier and Box2D.
 - **Shows what only some engines can do**: a scene that the current engine cannot run is dimmed, and tapping it opens an engine that can. The table under [How it Really Works](#how-it-really-works) lists who can do what.
 - **Answers to touch**: grab and throw a body, pour in new ones, set off a blast that grows while you hold, or circle a 3D scene. Drive the car and the walker with a stick, and lead the robot arm by its hand. Pull or blast hard enough and chains snap, the wrecking ball comes off its cable and cloth rips.
 - **Shows nerd stats**: frame-time graph and percentiles, how much of the phone's processor and GPU the app uses from 0 to 100%, physics and render time, contacts, joints, islands, dropped steps, memory and render size.
@@ -50,7 +50,7 @@
   "No" means the engine has no such feature of its own. An app can still push bodies around itself to imitate water or wind. Avian needs the same for a car.
 - Box2D can also record, but its Rust bindings offer no safe way to, so the app records in Box3D only.
 - A recording runs beside the scene, which waits and goes on from where it was when the replay ends. Switching the scene or engine discards it.
-- The engines simulate nearly every part of the machine. The app decides when wires light, the cannon fires and strings are cut, throws the ball off the trampoline and flies the rockets, so a run ends the same way in both engines. It gets to the end with gravity from 3, 30 steps a second, 2 substeps, friction up to 0.8 and bounce up to 0.6. Beyond those it can stall.
+- Nothing in the machine follows a script. The engines move every part, and the app adds five kinds of object that only react: a launcher pushes out its piston when something rests on it, a target switches on when something touches it, the belt runs as fast as its gear turns, and the hatch and the bulb wait for the target they are wired to. So a run can fail, as a real machine can: it gets to the end from gravity 8, 30 steps a second and 2 substeps, with friction up to 0.8, but weaker gravity makes the launchers overshoot.
 - Blasts in Box2D and Box3D use the engines' own explosions. For the other engines the app pushes each body itself.
 - A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 

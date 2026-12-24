@@ -171,10 +171,6 @@ pub struct Body {
     pub layer: Layer,
     /// How much it bounces, if not as the tweaks say.
     pub bounce: Option<f32>,
-    /// How much of gravity it feels. Below 0 it rises.
-    pub weight: f32,
-    /// How fast it loses speed by itself, as a share a second.
-    pub drag: f32,
 }
 
 impl Body {
@@ -191,8 +187,6 @@ impl Body {
             velocity: Vec3::ZERO,
             layer: Layer::Front,
             bounce: None,
-            weight: 1.0,
-            drag: 0.0,
         }
     }
 
@@ -237,7 +231,7 @@ pub struct Joint {
     pub limits: Option<(f32, f32)>,
     /// In flat scenes, `b` slides along this instead of turning, within the limits.
     pub slide: Option<Vec3>,
-    /// The torque of a motor that holds a hinge still, in newton meters, in flat scenes.
+    /// The most torque or force of a motor that holds it still, in flat scenes.
     pub hold: f32,
 }
 

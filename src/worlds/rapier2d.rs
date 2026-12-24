@@ -101,8 +101,6 @@ impl World for Rapier {
             kind.translation(body.at.truncate())
                 .rotation(angle(body.turn))
                 .linvel(body.velocity.truncate())
-                .gravity_scale(body.weight)
-                .linear_damping(body.drag)
                 .can_sleep(self.tweaks.sleeping),
         );
         for (collider, depth) in colliders {
@@ -139,6 +137,11 @@ impl World for Rapier {
                 .local_anchor2(local(joint.b))
                 .contacts_enabled(false)
                 .limits([low, high]);
+            let slide = if joint.hold > 0.0 {
+                slide.motor_velocity(0.0, 1e3).motor_max_force(joint.hold)
+            } else {
+                slide
+            };
             self.joints.push(self.world.insert_impulse_joint(
                 self.bodies[joint.a],
                 self.bodies[joint.b],
@@ -178,9 +181,9 @@ impl World for Rapier {
         self.world.remove_impulse_joint(self.joints[joint]);
     }
 
-    fn hold(&mut self, joint: usize, torque: f32) {
+    fn free(&mut self, joint: usize) {
         if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
-            joint.data.set_motor_max_force(JointAxis::AngX, torque);
+            joint.data.limit_axes.remove(JointAxesMask::ANG_X);
         }
     }
 
@@ -194,11 +197,29 @@ impl World for Rapier {
         self.world.wake_up_all(true);
     }
 
-    fn show(&mut self, body: usize, shown: bool) {
-        let body = &mut self.world.bodies[self.bodies[body]];
-        body.set_enabled(shown);
-        // What appears is fired, fast enough to pass through a crate between two steps.
-        body.enable_ccd(shown);
+    fn drive(&mut self, joint: usize, speed: f32, push: f32) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint
+                .data
+                .set_motor_velocity(JointAxis::LinX, speed, 1e3)
+                .set_motor_max_force(JointAxis::LinX, push);
+        }
+    }
+
+    fn touched(&self, body: usize) -> bool {
+        let own = self.bodies[body];
+        self.body(body).colliders().iter().any(|&collider| {
+            let mut pairs = self.world.contact_pairs_with(collider);
+            pairs.any(|pair| {
+                pair.has_any_active_contact()
+                    && [pair.collider1, pair.collider2].iter().any(|&other| {
+                        let other = self.world.colliders[other].parent();
+                        other.is_some_and(|other| {
+                            other != own && self.world.bodies[other].is_dynamic()
+                        })
+                    })
+            })
+        })
     }
 
     fn soften(&mut self, blob: &Blob) {

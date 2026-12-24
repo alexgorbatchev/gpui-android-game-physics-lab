@@ -103,11 +103,10 @@ impl Painter<'_> {
         match &self.sim.works {
             Some(works) => {
                 self.bodies(&[Layer::Back], window);
-                self.lines(works, window);
+                self.wires(works, window);
                 self.props(works, false, window);
                 self.bodies(&[Layer::Ghost, Layer::Front], window);
                 self.props(works, true, window);
-                self.sparks(works, window);
             }
             None => self.bodies(&[Layer::Front], window),
         }
@@ -133,7 +132,7 @@ impl Painter<'_> {
         for (k, body) in self.sim.bodies.iter().enumerate() {
             let own = layers.contains(&body.layer);
             let built = matches!(body.shape, Shape::Gear(..) | Shape::Cup(..));
-            if !(own || built) || !self.sim.shown(k) {
+            if !(own || built) {
                 continue;
             }
             let (at, turn) = self.sim.pose(k);
@@ -244,7 +243,7 @@ impl Painter<'_> {
         if self.tweaks.bounds {
             let mut boxes = Batch(None);
             for (k, body) in self.sim.bodies.iter().enumerate() {
-                if !body.fixed && self.sim.shown(k) {
+                if !body.fixed {
                     self.frame(k, body.shape.half_extents(), &mut boxes);
                 }
             }
@@ -254,7 +253,7 @@ impl Painter<'_> {
             let mut arrows = Batch(None);
             for (k, body) in self.sim.bodies.iter().enumerate() {
                 let velocity = self.sim.velocity(k);
-                if body.fixed || !self.sim.shown(k) || velocity.length_squared() < 0.02 {
+                if body.fixed || velocity.length_squared() < 0.02 {
                     continue;
                 }
                 let at = self.sim.pose(k).0;

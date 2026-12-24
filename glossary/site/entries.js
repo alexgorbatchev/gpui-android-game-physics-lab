@@ -400,14 +400,14 @@ export const entries = [
     code: "S23",
     name: "Machine",
     description:
-      "A contraption that runs by itself, each part setting off the next: a hammer, dominoes, a bucket on pulleys, marbles on a mill, gears, a belt, a trampoline, a cannon, balloons, dynamite and rockets. A run takes about half a minute. Opening it hides the stats, which cover its top, until you leave. Rapier and Box2D have it.",
+      "A contraption that runs by itself, each part setting off the next: a hammer, dominoes, a bucket on pulleys, marbles on a mill, gears, a belt, two spring launchers, crates, a hatch and steps, until a domino hits the box that lights the bulb. A run takes a little over half a minute, and nothing in it is timed. Opening it hides the stats, which cover its top, until you leave. Rapier and Box2D have it.",
     adjustments: [
-      ["Repeat", "It stops after the rockets until Reset; it could start over by itself."],
+      ["Repeat", "It stops once the bulb is lit, until Reset; it could start over by itself."],
       ["Marbles", "The Bodies tweak sets how many wait at the top, from 14 to 48."],
       ["Stats", "Hidden here at first; they could move to a corner that is free."],
     ],
     keywords:
-      "incredible contraption rube goldberg chain reaction gears belt cannon marbles dominoes balloons rockets fireworks 2d",
+      "incredible contraption rube goldberg chain reaction gears belt launcher spring marbles dominoes crates target switch hatch light bulb 2d",
     clip: true,
   },
   {

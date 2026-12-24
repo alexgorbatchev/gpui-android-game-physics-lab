@@ -128,9 +128,6 @@ impl Sim {
         if let Some(rig) = &rig {
             world.rig(rig, &bodies);
         }
-        for &body in works.iter().flat_map(|works| &works.gone) {
-            world.show(body, false);
-        }
         let soft = blobs.len() + sheets.len();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
@@ -208,9 +205,7 @@ impl Sim {
             self.snap(dt);
         }
         if let Some(works) = &mut self.works {
-            for boom in works.step(self.world.as_mut(), &self.bodies, dt, tweaks.gravity) {
-                self.blast(boom.at, boom.charge);
-            }
+            works.step(self.world.as_mut(), dt);
         }
         self.recycle();
         self.right(dt);
@@ -291,7 +286,7 @@ impl Sim {
     fn recycle(&mut self) {
         let flat = self.engine.space() == Space::Flat;
         for k in 0..self.bodies.len() {
-            if self.bodies[k].fixed || !self.shown(k) {
+            if self.bodies[k].fixed {
                 continue;
             }
             let at = self.world.pose(k).0;
@@ -354,11 +349,6 @@ impl Sim {
 
     pub fn pose(&self, body: usize) -> (Vec3, Quat) {
         self.world.pose(body)
-    }
-
-    /// Whether a body is in the scene now. A machine takes some out, or brings them later.
-    pub fn shown(&self, body: usize) -> bool {
-        self.works.as_ref().is_none_or(|works| works.shown(body))
     }
 
     pub fn velocity(&self, body: usize) -> Vec3 {
@@ -495,7 +485,6 @@ impl Sim {
                 // Nothing holds a walker but the ground.
                 !body.fixed
                     && body.layer != Layer::Ghost
-                    && self.shown(*k)
                     && !matches!(self.rig, Some(Rig::Walker(walker)) if walker == *k)
             })
             .filter_map(|(k, body)| {
@@ -636,7 +625,7 @@ impl Sim {
                 matches!(rig, Rig::Walker(_) | Rig::Arm { .. }) || rig.lead() != Some(k)
             });
             let ghost = self.bodies[k].layer == Layer::Ghost;
-            if self.bodies[k].fixed || led || ghost || !self.shown(k) {
+            if self.bodies[k].fixed || led || ghost {
                 continue;
             }
             let away = self.world.pose(k).0 - center;

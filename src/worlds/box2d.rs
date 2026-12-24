@@ -87,9 +87,7 @@ impl World for Box2d {
         let id = self.world.create_body(
             kind.position(position(body.at))
                 .rotation(Rot::from_radians(angle(body.turn)))
-                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y))
-                .gravity_scale(body.weight)
-                .linear_damping(body.drag),
+                .linear_velocity(Vec2::new(body.velocity.x, body.velocity.y)),
         );
         let surface = |depth| {
             let surface = ShapeDef::default().density(body.density);
@@ -150,7 +148,9 @@ impl World for Box2d {
             )
             .expect("both bodies exist")
             .enable_limit(true)
-            .limits(low, high);
+            .limits(low, high)
+            .enable_motor(joint.hold > 0.0)
+            .max_motor_force(joint.hold);
             let slide = self.world.create_prismatic_joint(slide);
             self.joints.push(slide.expect("the joint is valid"));
             return;
@@ -186,9 +186,9 @@ impl World for Box2d {
         self.world.destroy_joint(self.joints[joint]);
     }
 
-    fn hold(&mut self, joint: usize, torque: f32) {
+    fn free(&mut self, joint: usize) {
         if let Ok(mut hinge) = self.world.revolute_joint_mut(self.joints[joint]) {
-            hinge.set_max_motor_torque(torque);
+            hinge.enable_limit(false);
             hinge.wake_bodies();
         }
     }
@@ -206,8 +206,24 @@ impl World for Box2d {
         self.wake();
     }
 
-    fn show(&mut self, body: usize, shown: bool) {
-        self.body_mut(body).set_enabled(shown);
+    fn drive(&mut self, joint: usize, speed: f32, push: f32) {
+        if let Ok(mut slide) = self.world.prismatic_joint_mut(self.joints[joint]) {
+            slide.set_target_motor_speed(speed);
+            slide.set_max_motor_force(push);
+            slide.wake_bodies();
+        }
+    }
+
+    fn touched(&self, body: usize) -> bool {
+        let own = self.bodies[body];
+        self.body(body).contact_data().iter().any(|contact| {
+            [contact.shape_a, contact.shape_b].iter().any(|&shape| {
+                let other = self.world.shape(shape).map(|shape| shape.body_id());
+                let other = other.filter(|other| *other != own);
+                let other = other.and_then(|other| self.world.body(other));
+                other.is_some_and(|other| other.body_type() == boxdd::BodyType::Dynamic)
+            })
+        })
     }
 
     fn rig(&mut self, rig: &Rig, _: &[Body]) {

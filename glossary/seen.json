@@ -57,7 +57,7 @@
     "src/lab.rs#const CHARGE": "c225639cc6ca",
     "src/lab.rs#fn charge(": "61a5d089c961",
     "src/sim.rs#pub fn reach(": "b1c8d10232a3",
-    "src/sim.rs#pub fn blast(": "ed9091fbc741"
+    "src/sim.rs#pub fn blast(": "0e174671436e"
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
@@ -102,10 +102,10 @@
     "src/painter.rs#if self.tweaks.contacts {": "65009a5b5d98"
   },
   "M07": {
-    "src/painter.rs#if self.tweaks.velocities {": "f0d81a36cf98"
+    "src/painter.rs#if self.tweaks.velocities {": "9433137757c3"
   },
   "M08": {
-    "src/painter.rs#if self.tweaks.bounds {": "befa6a79764a",
+    "src/painter.rs#if self.tweaks.bounds {": "7cc80cbd3b51",
     "src/painter.rs#fn frame(": "2fb2f541d407"
   },
   "N01": {
@@ -138,7 +138,7 @@
     "src/ui.rs#Tape::Playing { at, steps, dt } => {": "d18eea85bf3e"
   },
   "S01": {
-    "src/painter.rs#pub fn scene(": "42be44a6f0eb",
+    "src/painter.rs#pub fn scene(": "a07afc8f4056",
     "src/scene.rs#fn arena(": "72accf37c79d",
     "src/palette.rs#const BODIES": "c3f0f850d069",
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
@@ -229,9 +229,9 @@
     "src/sim.rs#pub fn ropes(": "fd3bece90541"
   },
   "S23": {
-    "src/scene/machine.rs": "7e62c7e690da",
-    "src/works.rs": "219b49203397",
-    "src/painter/props.rs": "5d43f145fea3",
+    "src/scene/machine.rs": "33a11723b4ef",
+    "src/works.rs": "15ee3dc73f1b",
+    "src/painter/props.rs": "731d1cc0b303",
     "src/lab.rs#fn stow(": "44080610e461"
   },
   "T01": {

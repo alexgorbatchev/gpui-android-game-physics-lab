@@ -162,8 +162,8 @@ export default {
       source: ["src/scene/machine.rs", "src/works.rs", "src/painter/props.rs", ...code("lab", "fn stow(")],
       scene: scene("machine"),
       ...phone,
-      seconds: 32,
-      poster: 0.29,
+      seconds: 36,
+      poster: 0.19,
     },
 
     G01: {
