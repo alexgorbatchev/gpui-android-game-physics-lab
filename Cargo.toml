@@ -19,7 +19,7 @@ log = "0.4"
 gpui = { package = "gpui-pre", version = "0.3", default-features = false }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "0.3" }
 # Its `State` draws the update card, which also builds on the desktop.
-gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "741e123a3b4b42f5488afd339ad7e96d530549e8" }
+gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "9063cab51edcafcc87c1f062a4abc83e875f639c" }
 ely-core = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components", rev = "dd727f4dc3ff26c5aa0b233ac23cac7b5f41d6f6", default-features = false, features = ["fonts"] }
 rapier2d = "0.36.1"
 rapier3d = "0.36.1"
@@ -37,7 +37,7 @@ gpui_platform = { package = "gpui-pre-platform", version = "0.3", features = ["f
 env_logger = "0.11"
 
 [target.'cfg(not(target_os = "android"))'.dev-dependencies]
-gpui-screenshots = { git = "https://github.com/alexgorbatchev/gpui-screenshots", rev = "16c0c5d2b669f790cd4014b230247a6471589ca1" }
+gpui-screenshots = { git = "https://github.com/alexgorbatchev/gpui-screenshots", rev = "a0c3b2813d3e1c8c126612c7605f6eb92e79caba" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/alexgorbatchev/gpui-mobile", rev = "8051bd427ed5f0f4c7e9125c47f385e78a6f0c08", default-features = false }
