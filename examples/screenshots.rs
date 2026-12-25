@@ -406,6 +406,19 @@ fn stack(driver: Hand, count: u32) -> anyhow::Result<()> {
     })
 }
 
+/// Circle the parked truck to see the front and let the camera settle at twice the zoom.
+fn parked(driver: Hand) -> anyhow::Result<()> {
+    plain(100)(driver)?;
+    with(driver, |lab| {
+        lab.tweaks.zoom = 2.0;
+        lab.press(Vec2::new(356.0, 85.0));
+        lab.drag(Vec2::new(62.0, 30.0));
+        lab.release();
+    })?;
+    play(driver, 60)?;
+    whole(driver)
+}
+
 /// Drives a car or a walker for `steps` steps, told `to` as an engine takes it.
 fn driven(driver: Hand, steps: u32, to: impl Fn(u32) -> Vec3) -> anyhow::Result<()> {
     with(driver, |lab| {
@@ -511,6 +524,7 @@ fn setups() -> Vec<Shot> {
         }),
         shot("tank", SHORT, Box2d, Setup::Tank, plain(500)),
         shot("breeze", SHORT, Box2d, Setup::Breeze, plain(110)),
+        shot("truck", PHONE, Rapier3d, Setup::Car, parked),
         shot("car", LOW, Rapier3d, Setup::Car, |driver| {
             driven(driver, 70, |_| Vec3::Z)
         }),

@@ -714,10 +714,9 @@ impl Scene {
         )
     }
 
-    /// Whether it needs the top of the screen, where the stats are: a machine that runs by
-    /// itself, or a game.
+    /// Whether the stats would cover the start of a machine, the road ahead or a game.
     pub fn tall(self) -> bool {
-        matches!(self, Self::Machine | Self::Contraption) || self.game()
+        matches!(self, Self::Machine | Self::Contraption | Self::Car) || self.game()
     }
 
     /// How many of its seconds pass in one on the screen.
@@ -1341,12 +1340,6 @@ fn car(recipe: &mut Recipe, count: usize) {
             .color(1)
             .density(9.0)
     });
-    recipe.trims.push(Trim::new(
-        chassis,
-        Vec3::new(0.0, 0.53, -0.3),
-        Vec3::new(0.6, 0.25, 0.75),
-        PALE,
-    ));
     let wheels = [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(x, z)| {
         let wheel = recipe.bodies.len();
         let at = start + Vec3::new(x * 0.95, 0.45, z * 1.0);
@@ -1355,13 +1348,6 @@ fn car(recipe: &mut Recipe, count: usize) {
             grip: 6.0,
             ..Body::new(Shape::Wheel(0.15, 0.45), at).density(8.0)
         });
-        // A spoke, to see it turn.
-        recipe.trims.push(Trim::new(
-            wheel,
-            Vec3::ZERO,
-            Vec3::new(0.17, 0.3, 0.07),
-            PALE,
-        ));
         wheel
     });
     recipe.rig = Some(Rig::Car { chassis, wheels });

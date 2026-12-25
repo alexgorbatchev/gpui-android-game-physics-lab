@@ -7,20 +7,18 @@ use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     color::Color,
     ecs::{entity::Entity, world::World},
-    image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    image::{Image, ImageAddressMode, ImageSampler},
     light::{EnvironmentMapLight, NotShadowCaster},
     material::AlphaMode,
     math::{Quat, Vec2, Vec3},
     mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology},
     pbr::{MeshMaterial3d, StandardMaterial},
     prelude::Transform,
-    render::render_resource::{
-        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
-    },
+    render::render_resource::{Extent3d, TextureFormat},
 };
-use half::f16;
 
 use super::{
+    light::{maps, picture},
     rgb,
     sky::{cloud, noise, smooth},
 };
@@ -41,8 +39,6 @@ const ACE: f32 = 0.198;
 /// How steep a pip is at its rim.
 const STEEP: f32 = 1.7;
 
-/// How many texels a side of the sharpest reflection has.
-const ROOM: usize = 64;
 /// What a brightness of one in the room is, in candela per square meter.
 const BRIGHT: f32 = 420.0;
 
@@ -87,7 +83,7 @@ impl Dice {
         let shade = meshes.add(shade(&[]));
         // The app stands still meanwhile, so all cores help.
         let (lights, cloth, timber) = std::thread::scope(|scope| {
-            let lights = scope.spawn(room);
+            let lights = scope.spawn(|| maps(glow, |way| glow(way) + window(way)));
             let cloth = scope.spawn(felt);
             let timber = wood();
             let done = "painting cannot fail";
@@ -537,120 +533,6 @@ fn window(way: Vec3) -> Vec3 {
         0.012,
     ));
     Vec3::new(13.0, 13.8, 14.6) * whole * (1.0 - bars * 0.85)
-}
-
-/// The direction of a texel. The shader turns z around, for cubes are left-handed.
-fn direction(side: usize, x: usize, y: usize, size: usize) -> Vec3 {
-    let share = |k: usize| (k as f32 + 0.5) / size as f32 * 2.0 - 1.0;
-    let (u, v) = (share(x), share(y));
-    let at = match side {
-        0 => Vec3::new(1.0, -v, -u),
-        1 => Vec3::new(-1.0, -v, u),
-        2 => Vec3::new(u, 1.0, v),
-        3 => Vec3::new(u, -1.0, -v),
-        4 => Vec3::new(u, -v, 1.0),
-        _ => Vec3::new(-u, -v, -1.0),
-    };
-    (at * Vec3::new(1.0, 1.0, -1.0)).normalize()
-}
-
-/// The `k`th of `count` points spread evenly over a unit square.
-fn even(k: usize, count: usize) -> Vec2 {
-    let mirrored = (k as u32).reverse_bits() as f32 / 4_294_967_296.0;
-    Vec2::new((k as f32 + 0.5) / count as f32, mirrored)
-}
-
-/// The room as seen in a surface so rough that faces `way`.
-fn mirrored(way: Vec3, rough: f32) -> Vec3 {
-    let glow = |way| glow(way) + window(way);
-    if rough == 0.0 {
-        return glow(way);
-    }
-    const COUNT: usize = 96;
-    let turn = Quat::from_rotation_arc(Vec3::Z, way);
-    let wide = (rough * rough).powi(2);
-    let (mut light, mut whole) = (Vec3::ZERO, 0.0);
-    for k in 0..COUNT {
-        let at = even(k, COUNT);
-        let up = ((1.0 - at.y) / (1.0 + (wide - 1.0) * at.y)).sqrt();
-        let out = Vec2::from_angle(at.x * TAU) * (1.0 - up * up).max(0.0).sqrt();
-        let half = turn * out.extend(up);
-        let from = half * 2.0 * way.dot(half) - way;
-        let share = from.dot(way);
-        if share > 0.0 {
-            light += glow(from) * share;
-            whole += share;
-        }
-    }
-    light / whole.max(1e-4)
-}
-
-/// What lights a surface without shine that faces `way`.
-fn spread(way: Vec3) -> Vec3 {
-    const COUNT: usize = 512;
-    let turn = Quat::from_rotation_arc(Vec3::Z, way);
-    let all = (0..COUNT).map(|k| {
-        let at = even(k, COUNT);
-        let out = Vec2::from_angle(at.x * TAU) * at.y.sqrt();
-        glow(turn * out.extend((1.0 - at.y).sqrt()))
-    });
-    all.sum::<Vec3>() / COUNT as f32
-}
-
-/// The room twice, as a cube: what lights dull surfaces, and what shiny ones reflect.
-fn room() -> [Image; 2] {
-    let cube = |size: usize, levels: u32, light: &dyn Fn(Vec3, f32) -> Vec3| {
-        let mut data = Vec::new();
-        for side in 0..6 {
-            for level in 0..levels {
-                let size = size >> level;
-                let rough = level as f32 / (levels - 1).max(1) as f32;
-                for k in 0..size * size {
-                    let light = light(direction(side, k % size, k / size, size), rough);
-                    for part in light.extend(1.0).to_array() {
-                        data.extend(f16::from_f32(part).to_le_bytes());
-                    }
-                }
-            }
-        }
-        let extent = Extent3d {
-            width: size as u32,
-            height: size as u32,
-            depth_or_array_layers: 6,
-        };
-        let mut image = picture(data, extent, TextureFormat::Rgba16Float, levels);
-        image.texture_view_descriptor = Some(TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::Cube),
-            ..Default::default()
-        });
-        image
-    };
-    [
-        cube(8, 1, &|way, _| spread(way)),
-        cube(ROOM, ROOM.ilog2() + 1, &mirrored),
-    ]
-}
-
-/// An image with all of its smaller versions in `data`.
-fn picture(data: Vec<u8>, size: Extent3d, format: TextureFormat, levels: u32) -> Image {
-    let mut image = Image::new_uninit(
-        size,
-        TextureDimension::D2,
-        format,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    image.data = Some(data);
-    image.texture_descriptor.mip_level_count = levels;
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::ClampToEdge,
-        address_mode_v: ImageAddressMode::ClampToEdge,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 4,
-        ..Default::default()
-    });
-    image
 }
 
 /// The shade around dice, where they keep light from the floor. It fades as they rise.

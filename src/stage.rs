@@ -1,7 +1,9 @@
 //! Bevy as a renderer without a window: it draws a scene into a texture on demand.
 
 mod die;
+mod light;
 mod sky;
+mod truck;
 
 use bevy::{
     DefaultPlugins,
@@ -15,7 +17,7 @@ use bevy::{
     ecs::{
         component::Component,
         entity::Entity,
-        query::{Has, With},
+        query::With,
         resource::Resource,
         schedule::IntoScheduleConfigs,
         system::{Res, ResMut},
@@ -111,8 +113,9 @@ pub struct Stage {
     capsules: Vec<((f32, f32), Handle<Mesh>)>,
     /// Gears and rocks.
     clumps: Vec<(Shape, Handle<Mesh>)>,
-    /// Made for the first scene with dice.
+    /// These models and their lighting are made on first use.
     dice: Option<die::Dice>,
+    truck: Option<truck::Truck>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -310,6 +313,7 @@ impl Stage {
             capsules: Vec::new(),
             clumps: Vec::new(),
             dice: None,
+            truck: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -539,6 +543,9 @@ impl Stage {
         self.light_up(sim, eye, turn);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
+        if let (Some(truck), Some((chassis, wheels))) = (&self.truck, sim.car()) {
+            truck.suspend(world, sim, chassis, wheels, tweaks.shadows);
+        }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
             let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
@@ -558,18 +565,24 @@ impl Stage {
                 *worn = slot;
                 let paint = match (&mut self.dice, sim.bodies[body].shape) {
                     (Some(dice), Shape::Die(_)) => dice.paint(world, slot),
+                    _ if slot == sim.bodies[body].color as usize
+                        && let (Some(truck), Some(mount)) =
+                            (&self.truck, truck::Mount::for_body(sim, body)) =>
+                    {
+                        truck.finish(mount)
+                    }
                     _ => self.materials[slot].clone(),
                 };
                 world.entity_mut(*prop).insert(MeshMaterial3d(paint));
             }
         }
-        let room = self.settle(sim);
+        let environment = self.settle(sim);
         let world = self.app.world_mut();
         // An eye that goes around a planet would see its night side black.
         let around = self.heavens.as_ref().is_some_and(|all| all.half.is_none());
-        let glow = match (around, room) {
+        let glow = match (around, environment) {
             (true, _) => 1500.0,
-            // The room lights everything by itself.
+            // The environment already provides indirect light.
             (_, true) => 0.0,
             _ => AMBIENT,
         };
@@ -578,7 +591,7 @@ impl Stage {
             ambient.brightness = glow;
         }
         let samples = Msaa::from_samples(tweaks.samples);
-        let film = if room {
+        let film = if environment {
             // It keeps the colors of what is lit like in a photograph.
             Tonemapping::KhronosPbrNeutral
         } else {
@@ -609,12 +622,16 @@ impl Stage {
             }
         }
         // Shadows are the sharper the less they have to cover, and a tray is all in one place.
-        let reach = if room {
+        let reach = if sim.scene == Scene::Dice {
             [(eye.z - 7.0).max(0.1), eye.z + 3.0]
         } else {
             [0.1, 60.0]
         };
-        let bright = if room { ROOMLIGHT } else { FULL_LIGHT };
+        let bright = match sim.scene {
+            Scene::Dice => ROOMLIGHT,
+            Scene::Car => 4_500.0,
+            _ => FULL_LIGHT,
+        };
         let mut suns = world.query::<(
             &mut DirectionalLight,
             &mut Transform,
@@ -692,6 +709,13 @@ impl Stage {
             color,
             ..
         } = sim.bodies[body];
+        if let Some(mount) = truck::Mount::for_body(sim, body) {
+            let world = self.app.world_mut();
+            let truck = self.truck.get_or_insert_with(|| truck::Truck::new(world));
+            let part = truck.spawn(world, mount);
+            self.props.push((part, color as usize));
+            return;
+        }
         if let (Shape::Cuboid(half), true) = (shape, fixed)
             && sim.scene == Scene::Dice
         {
@@ -769,27 +793,31 @@ impl Stage {
         self.dice.get_or_insert_with(|| die::Dice::new(world))
     }
 
-    /// Puts dice, if there are any, in a room that they reflect, and shades the floor beneath
-    /// them. Says whether it did.
+    /// Switch reflections with the scene. Returns whether the environment supplies light.
     fn settle(&mut self, sim: &Sim) -> bool {
-        let Some(dice) = &mut self.dice else {
-            return false;
-        };
         let world = self.app.world_mut();
-        let mut eyes = world.query_filtered::<(Entity, Has<EnvironmentMapLight>), With<Eye>>();
-        let (eye, inside) = eyes.single(world).expect("there is one eye");
-        if sim.scene != Scene::Dice {
-            if inside {
+        let light = match sim.scene {
+            Scene::Dice => self.dice.as_ref().map(|dice| &dice.room),
+            Scene::Car => self.truck.as_ref().map(|truck| &truck.sky),
+            _ => None,
+        };
+        let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();
+        let (eye, current) = eyes.single(world).expect("there is one eye");
+        if current.map(|map| &map.specular_map) != light.map(|map| &map.specular_map) {
+            if let Some(light) = light {
+                world.entity_mut(eye).insert(light.clone());
+            } else {
                 world.entity_mut(eye).remove::<EnvironmentMapLight>();
             }
-            return false;
         }
-        if !inside {
-            world.entity_mut(eye).insert(dice.room.clone());
+        let lit = light.is_some();
+        if let Some(dice) = &mut self.dice
+            && sim.scene == Scene::Dice
+        {
+            let places: Vec<_> = sim.dice().map(|(k, half)| (sim.shown(k), half)).collect();
+            dice.ground(world, &places);
         }
-        let places: Vec<_> = sim.dice().map(|(k, half)| (sim.shown(k), half)).collect();
-        dice.ground(world, &places);
-        true
+        lit
     }
 
     fn globe(&mut self, kind: u8) -> Handle<Mesh> {

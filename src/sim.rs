@@ -464,6 +464,14 @@ impl Sim {
         })
     }
 
+    /// The truck's chassis and four wheels, including during a replay.
+    pub fn car(&self) -> Option<(usize, [usize; 4])> {
+        match self.rig {
+            Some(Rig::Car { chassis, wheels }) => Some((chassis, wheels)),
+            _ => None,
+        }
+    }
+
     /// Whether the scene has something for the stick to drive.
     pub fn driven(&self) -> bool {
         matches!(self.rig, Some(Rig::Car { .. } | Rig::Walker(_)))
@@ -486,7 +494,7 @@ impl Sim {
     }
 
     /// Where the eye looks in a 3D scene, and how near it stands as a share of the usual.
-    pub fn view(&self) -> (Vec3, f32) {
+    pub fn view(&self, zoom: f32) -> (Vec3, f32) {
         // Above the middle, so that scenes sit in the lower half of the screen, clear of the
         // stats.
         if let Some(game) = &self.game {
@@ -499,7 +507,11 @@ impl Sim {
         let Some(rig) = &self.rig else { return still };
         let at = |lead: usize| self.world.pose(lead).0;
         match rig {
-            Rig::Car { chassis, .. } => (at(*chassis) + Vec3::Y * 2.0, 0.6),
+            // As the eye comes in, look at the truck itself. Keeping the two meters of
+            // headroom would take it below the bottom of a short screen.
+            Rig::Car { chassis, .. } => {
+                (at(*chassis) + Vec3::Y * (2.0 / zoom.max(1.0).powi(2)), 0.6)
+            }
             Rig::Walker(body) => (at(*body) + Vec3::Y * 1.8, 0.55),
             Rig::Arm { .. } => (Vec3::Y * 2.8, 0.6),
             Rig::Water(_) => (Vec3::Y * 2.5, 0.9),

@@ -329,13 +329,13 @@ export const entries = [
     code: "S17",
     name: "Car",
     description:
-      "A heavy car with grippy tires, to drive over ramps and a washboard and through walls of crates. The camera swings around behind it as it turns, and stays where a finger puts it while the car stands still. A car on its roof is set back on its wheels. Rapier and Box3D have it.",
+      "A Baja trophy truck with knobby tires and a spare strapped to the roll cage. Drive over ramps and a washboard or through walls of crates. The stats hide to clear the road ahead. The camera follows turns. Stop to circle the truck with a finger and zoom in to see the suspension. The truck rights itself if it lands on its roof. Rapier and Box3D have it.",
     adjustments: [
       ["Camera", "Comes around behind the car a little late in a turn; it could stay stiffer or lag more."],
       ["Course", "Three ramps and two walls; it could be a closed track."],
     ],
-    keywords: "vehicle drive wheels suspension ramp crates 3d",
-    note: short,
+    keywords: "vehicle trophy truck baja drive wheels tires suspension shocks ramp crates 3d",
+    note: "Parked at 2× zoom",
   },
   {
     code: "S18",

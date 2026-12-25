@@ -105,7 +105,7 @@ pub struct Lab {
     pub tool: Tool,
     pub paused: bool,
     pub show_stats: bool,
-    /// The stats were put away to make room for a machine or a game, and come back after it.
+    /// Whether to bring the stats back on leaving a scene that needs the top of the screen.
     stowed: bool,
     pub show_tweaks: bool,
     pub stats: Stats,
@@ -154,7 +154,7 @@ impl Lab {
     pub fn new(engine: Engine, scene: Scene, tweaks: Tweaks, now: Instant) -> Self {
         let height = scene.least_height().max(16.0);
         let sim = Sim::new(engine, scene, 0, height, &tweaks);
-        let (view, orbit) = (sim.view(), sim.orbit());
+        let (view, orbit) = (sim.view(tweaks.zoom), sim.orbit());
         Self {
             sim,
             view,
@@ -252,7 +252,7 @@ impl Lab {
         self.unveil();
     }
 
-    /// Hides the stats while a machine or a game is on screen, because they cover its top.
+    /// Put the stats away if they would cover the scene. The user can still turn them on.
     fn stow(&mut self, next: Scene) {
         if self.sim.scene.tall() == next.tall() {
             return;
@@ -313,7 +313,7 @@ impl Lab {
         let left = placed(&self.sim);
         self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
         self.sim.feel = feel;
-        self.view = self.sim.view();
+        self.view = self.sim.view(self.tweaks.zoom);
         // Another try is seen as the last one was, but a car faces the way it did at first.
         if !same && (left || placed(&self.sim)) || self.sim.behind().is_some() {
             self.orbit = self.sim.orbit();
@@ -493,7 +493,7 @@ impl Lab {
         self.drawn = now;
         let area = vec(point(bounds.size.width, bounds.size.height)).max(Vec2::ONE);
         self.fit(area);
-        let (focus, near) = self.sim.view();
+        let (focus, near) = self.sim.view(self.tweaks.zoom);
         let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
         self.view = (self.view.0.lerp(focus, share), near);
         self.trail(interval.as_secs_f32());
