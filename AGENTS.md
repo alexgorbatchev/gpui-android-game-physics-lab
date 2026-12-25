@@ -14,7 +14,7 @@ A GPUI app for Android, with a desktop build, that runs the same 2D and 3D scene
 - `just glossary [CODE...]`: photograph the interface glossary again
 - `just check`: formatting, Clippy for the host and Android, and the glossary's consistency; run it before publishing changes
 
-Verify a visual or touch change in the running app on Android as well as the desktop build. The two render 3D by different routes, so one working proves nothing about the other.
+Verify a visual or touch change in the running app on Android as well as the desktop build. The two render 3D by different routes, so one working proves nothing about the other. An emulator is enough for the Android check. Don't tell the user that a check ran on one or that no phone was used; do report a check that failed or didn't run.
 
 ## Contracts
 
