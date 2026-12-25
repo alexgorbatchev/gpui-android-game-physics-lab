@@ -34,6 +34,8 @@ const PULL: f32 = 3.2;
 /// A knock that changes a ship's speed by this much breaks it, in m/s.
 const HARD: f32 = 6.5;
 const SHIPS: u32 = 3;
+/// The most that a ship leans into a turn, in radians.
+const BANK: f32 = 1.05;
 /// How long a new ship cannot break, in seconds.
 const SAFE: f32 = 2.5;
 /// Seconds between shots, and how fast and how long they fly.
@@ -51,10 +53,10 @@ const RISE: f32 = 6.7;
 const SIZES: [f32; 2] = [1.15, 0.66];
 /// How many of each there are to go round.
 const STOCK: [usize; 2] = [12, 30];
-const KINDS: u8 = 5;
+pub(super) const KINDS: u8 = 5;
 /// What a planet pays for a piece of gold.
-const PRICE: u32 = 5;
-const SAUCER: u32 = 10;
+pub(super) const PRICE: u32 = 5;
+pub(super) const SAUCER: u32 = 10;
 
 struct Planet {
     /// Where it seems to be from the front, and how far it reaches there.
@@ -90,6 +92,8 @@ struct Ship {
     /// Which way it points.
     nose: Vec3,
     velocity: Vec3,
+    /// How far it leans into its turn, in radians, to the left.
+    bank: f32,
     /// What it was told to do: which way to fly, as fast as this is long, up to 1.
     lean: Vec2,
     /// Until the next shot.
@@ -109,9 +113,9 @@ struct Rock {
 }
 
 /// Something small that goes away by itself.
-struct Bit {
-    body: usize,
-    left: f32,
+pub(super) struct Bit {
+    pub(super) body: usize,
+    pub(super) left: f32,
 }
 
 struct Saucer {
@@ -137,12 +141,12 @@ struct Comet {
     light: f32,
 }
 
-struct Flash {
-    at: Vec3,
-    size: f32,
-    age: f32,
-    life: f32,
-    color: [f32; 3],
+pub(super) struct Flash {
+    pub(super) at: Vec3,
+    pub(super) size: f32,
+    pub(super) age: f32,
+    pub(super) life: f32,
+    pub(super) color: [f32; 3],
 }
 
 struct Space {
@@ -174,13 +178,13 @@ struct Space {
     verdict: Option<Verdict>,
 }
 
-const FIRE: [f32; 3] = [3.0, 1.1, 0.18];
-const WHITE: [f32; 3] = [2.4, 2.2, 1.6];
+pub(super) const FIRE: [f32; 3] = [3.0, 1.1, 0.18];
+pub(super) const WHITE: [f32; 3] = [2.4, 2.2, 1.6];
 const LIME: [f32; 3] = [0.75, 1.5, 0.08];
-const YELLOW: [f32; 3] = [2.8, 1.9, 0.3];
+pub(super) const YELLOW: [f32; 3] = [2.8, 1.9, 0.3];
 
 /// Bricks that make a body look like a ship, seen from above with its nose along y.
-fn bricks(recipe: &mut Recipe, body: usize, wings: u8, stripes: [u8; 2], nose: u8) {
+pub(super) fn bricks(recipe: &mut Recipe, body: usize, wings: u8, stripes: [u8; 2], nose: u8) {
     let mut brick = |x: f32, y: f32, z: f32, half: [f32; 3], color: u8| {
         let half = Vec3::from_array(half);
         recipe
@@ -212,7 +216,28 @@ fn bricks(recipe: &mut Recipe, body: usize, wings: u8, stripes: [u8; 2], nose: u
     }
 }
 
-/// How a pad leans toward the eye, which shows its top.
+/// What makes a body look like a saucer, so many times the usual size.
+pub(super) fn dome(recipe: &mut Recipe, body: usize, scale: f32) {
+    let mut part = |at: [f32; 3], half: [f32; 3], color: u8| {
+        let [at, half] = [at, half].map(|side| Vec3::from_array(side) * scale);
+        let mut part = Trim::new(body, at, half, color);
+        part.round = true;
+        recipe.trims.push(part);
+    };
+    part([0.0, 0.0, 0.0], [1.3, 0.3, 0.8], PINK);
+    part([0.0, 0.3, 0.0], [0.52, 0.42, 0.45], PALE);
+    part([0.0, -0.28, 0.0], [0.5, 0.24, 0.4], PINK);
+    for k in -2..=2_i8 {
+        let x = f32::from(k) * 0.42;
+        part(
+            [x, 0.0, 0.78 - x * x * 0.3],
+            [0.11, 0.1, 0.09],
+            if k % 2 == 0 { LAMP } else { PALE },
+        );
+    }
+}
+
+/// How pads and ships lean toward the eye, which shows a second side of them.
 fn lean() -> Quat {
     Quat::from_rotation_x(0.42)
 }
@@ -355,6 +380,7 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
             at: DOCK,
             nose: Vec3::Y,
             velocity: Vec3::ZERO,
+            bank: 0.0,
             lean: Vec2::ZERO,
             reload: 0.0,
             safe: 0.0,
@@ -409,22 +435,7 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
         .collect();
     let saucer = store(Shape::Cuboid(Vec3::new(0.95, 0.2, 0.5)), PINK, 1.0);
     let comet = store(Shape::Ball(0.62), GLOW, 9.0);
-    let mut part = |at: [f32; 3], half: [f32; 3], color: u8| {
-        let mut part = Trim::new(saucer, Vec3::from_array(at), Vec3::from_array(half), color);
-        part.round = true;
-        recipe.trims.push(part);
-    };
-    part([0.0, 0.0, 0.0], [1.3, 0.3, 0.8], PINK);
-    part([0.0, 0.3, 0.0], [0.52, 0.42, 0.45], PALE);
-    part([0.0, -0.28, 0.0], [0.5, 0.24, 0.4], PINK);
-    for k in -2..=2_i8 {
-        let x = f32::from(k) * 0.42;
-        part(
-            [x, 0.0, 0.78 - x * x * 0.3],
-            [0.11, 0.1, 0.09],
-            if k % 2 == 0 { LAMP } else { PALE },
-        );
-    }
+    dome(&mut recipe, saucer, 1.0);
     let game = Space {
         half,
         planets,
@@ -472,7 +483,7 @@ fn way(angle: f32) -> Vec3 {
     Vec2::from_angle(angle).extend(0.0)
 }
 
-fn random_turn(dice: &mut Dice) -> Quat {
+pub(super) fn random_turn(dice: &mut Dice) -> Quat {
     Quat::from_rotation_x(dice.spread(3.0)) * Quat::from_rotation_z(dice.spread(3.0))
 }
 
@@ -698,6 +709,7 @@ impl Space {
         self.park(field, body);
         let ship = &mut self.ships[who];
         ship.state = State::Lost(if who == 0 { 1.1 } else { 6.0 });
+        ship.bank = 0.0;
         ship.trail.clear();
         if who == 1 {
             return;
@@ -801,6 +813,14 @@ impl Space {
                 fires = off.abs() < 0.4;
             }
             field.world.spin(ship.body, Vec3::Z * rate);
+            // It rolls in at once and levels out slowly, or short turns would not show.
+            let bank = rate / 7.0 * BANK;
+            let haste = if bank.abs() > ship.bank.abs() {
+                9.0
+            } else {
+                2.6
+            };
+            ship.bank += (bank - ship.bank) * (dt * haste).min(1.0);
             let brake = COAST + (HOLD - COAST) * push;
             ship.velocity += (ship.nose * push * THRUST + pull - ship.velocity * brake) * dt;
             field.world.push(ship.body, ship.velocity);
@@ -1066,7 +1086,7 @@ impl Space {
 }
 
 /// The first of `all` that is not in use, for `life` seconds.
-fn take(all: &mut [Bit], life: f32) -> Option<usize> {
+pub(super) fn take(all: &mut [Bit], life: f32) -> Option<usize> {
     let bit = all.iter_mut().find(|bit| bit.left <= 0.0)?;
     bit.left = life;
     Some(bit.body)
@@ -1159,6 +1179,14 @@ impl Game for Space {
 
     fn frame(&self) -> Option<Vec2> {
         Some(self.half)
+    }
+
+    /// Ships move in a plane but are drawn as if they had depth to turn in.
+    fn shown(&self, body: usize, turn: Quat) -> Quat {
+        let ship = self.ships.iter().find(|ship| ship.body == body);
+        ship.map_or(turn, |ship| {
+            lean() * turn * Quat::from_rotation_y(-ship.bank)
+        })
     }
 
     fn shine(&self) -> Option<Shine> {

@@ -473,6 +473,35 @@ export const screens = [
     ]
   },
   {
+    "name": "Flying with depth",
+    "file": "flying-with-depth.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "G07",
+        "x": 230,
+        "y": 643,
+        "width": 120,
+        "height": 120
+      },
+      {
+        "code": "M09",
+        "x": 0,
+        "y": 113,
+        "width": 412,
+        "height": 718
+      },
+      {
+        "code": "P01",
+        "x": 6,
+        "y": 119,
+        "width": 400,
+        "height": 28
+      }
+    ]
+  },
+  {
     "name": "A level won",
     "file": "a-level-won.webp",
     "width": 412,

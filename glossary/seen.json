@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "6971565b5f86"
+    "src/scene.rs#pub fn name(self)": "da6ffe9d4e9e"
   },
   "B05": {
     "src/ui.rs#fn segments<": "ae301201df37"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "67a8aaf55939",
+    "src/scene.rs#pub fn engines(self)": "596d3b41059c",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -108,6 +108,11 @@
     "src/painter.rs#if self.tweaks.bounds {": "7cc80cbd3b51",
     "src/painter.rs#fn frame(": "2fb2f541d407"
   },
+  "M09": {
+    "src/painter.rs#pub fn signs(": "9dcc44371288",
+    "src/camera.rs#pub fn bearing(": "b39e84978d5d",
+    "src/games/flight.rs#fn look(": "24525356373f"
+  },
   "N01": {
     "src/ui.rs#fn nerd_stats(": "122a320af1eb",
     "src/ui.rs#fn figures(": "5873525f2865"
@@ -143,7 +148,8 @@
   "P05": {
     "src/painter.rs#game.trace(": "731468538a5f",
     "src/games/siege.rs#fn trace(": "75b3ba12a118",
-    "src/games/golf.rs#fn trace(": "db215b657a74"
+    "src/games/golf.rs#fn trace(": "db215b657a74",
+    "src/games/flight.rs#fn trace(": "fbe912fed695"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -162,7 +168,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "49ab8aa1ac6d",
+    "src/stage.rs#pub fn new(gpu": "a3fe739a64ee",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "b566ea67c356",
@@ -234,7 +240,7 @@
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "05a516c055ac",
+    "src/stage.rs#fn furnish(": "2ad09722add3",
     "src/worlds/box3d.rs#fn work(": "1ea31d8bd722"
   },
   "S21": {
@@ -255,7 +261,7 @@
   "S24": {
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
-    "src/stage.rs#fn furnish(": "05a516c055ac",
+    "src/stage.rs#fn furnish(": "2ad09722add3",
     "src/stage.rs#fn clump(": "1184288782b3",
     "src/lab.rs#fn stow(": "9e81f9709213"
   },
@@ -269,8 +275,12 @@
     "src/games/tower.rs": "b036d6b3e153"
   },
   "S28": {
-    "src/games/space.rs": "0c46f016dec5",
-    "src/stage/sky.rs": "f8e6736edb51"
+    "src/games/space.rs": "b6f68707503f",
+    "src/stage/sky.rs": "232d19f2b59f"
+  },
+  "S29": {
+    "src/games/flight.rs": "d345fa4dba52",
+    "src/stage/sky.rs": "232d19f2b59f"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"

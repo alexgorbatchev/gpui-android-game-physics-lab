@@ -1,11 +1,11 @@
-//! Meshes for the game in space: the stars behind it, its planets and its lights. All of them
+//! Meshes for the games in space: the stars behind them, their planets and their lights. All of them
 //! carry their colors in their points, so none needs a texture.
 
 use std::f32::consts::{PI, TAU};
 
 use bevy::{
     asset::RenderAssetUsages,
-    math::{Vec2, Vec3},
+    math::{Quat, Vec2, Vec3},
     mesh::{Indices, Mesh, PrimitiveTopology},
 };
 
@@ -13,6 +13,8 @@ use crate::{games::Shine, scene::Dice, sim::Sim};
 
 /// How far behind the plane that a game plays in the stars are.
 const FAR: f32 = 24.0;
+/// How far away the stars are that are all around.
+const DOME: f32 = 480.0;
 /// How much more light planets give back than they get, for they glow a little themselves.
 const BRIGHT: f32 = 1.7;
 
@@ -22,6 +24,9 @@ struct Sheet {
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     corners: Vec<u32>,
+    /// How lights turn to face the eye, and where it is if it can be anywhere.
+    turn: Quat,
+    eye: Option<Vec3>,
 }
 
 impl Sheet {
@@ -76,7 +81,7 @@ impl Sheet {
             let mut outer = inner;
             for (k, corner) in outer.iter_mut().enumerate() {
                 let way = Vec2::from_angle(k as f32 / SIDES as f32 * TAU) * out * size;
-                *corner = self.glow(at + way.extend(0.0), color, light);
+                *corner = self.glow(at + self.turn * way.extend(0.0), color, light);
             }
             for k in 0..SIDES {
                 let next = (k + 1) % SIDES;
@@ -96,8 +101,13 @@ impl Sheet {
         for (k, (at, wide, light)) in points.iter().enumerate() {
             let before = points[k.saturating_sub(1)].0;
             let after = points[(k + 1).min(points.len() - 1)].0;
-            let along = (after - before).truncate().normalize_or(Vec2::Y);
-            let side = along.perp().extend(0.0) * *wide;
+            let side = match self.eye {
+                Some(eye) => (after - before).cross(eye - at).normalize_or(Vec3::X),
+                None => {
+                    let along = (after - before).truncate().normalize_or(Vec2::Y);
+                    along.perp().extend(0.0)
+                }
+            } * *wide;
             let now = [
                 self.glow(at + side, color, 0.0),
                 self.glow(*at, color, *light),
@@ -238,47 +248,150 @@ fn beacons(sheet: &mut Sheet, half: Vec2, back: f32) {
     }
 }
 
+/// A direction, any as likely as another.
+fn anywhere(dice: &mut Dice) -> Vec3 {
+    let up = dice.spread(1.0);
+    let side = Vec2::from_angle(dice.spread(PI)) * (1.0 - up * up).sqrt();
+    Vec3::new(side.x, up, side.y)
+}
+
+/// The same haze and stars all around an eye in the middle.
+pub fn dome() -> Mesh {
+    const ACROSS: u32 = 96;
+    const DOWN: u32 = 64;
+    let mut sheet = Sheet::default();
+    for row in 0..=DOWN {
+        for column in 0..=ACROSS {
+            let turn = column as f32 / ACROSS as f32 * TAU;
+            let tilt = row as f32 / DOWN as f32 * PI;
+            let at = Vec3::new(turn.cos() * tilt.sin(), tilt.cos(), turn.sin() * tilt.sin());
+            let side = smooth(-0.8, 0.8, at.x + at.z * 0.3);
+            let base = color(0x37_08_c4).lerp(color(0x8c_06_d6), side);
+            let low = smooth(0.1, -0.9, at.y);
+            let base = base.lerp(color(0x86_3f_b4), low * 0.75);
+            let haze = cloud(at * 3.4 + 12.0);
+            let base = base.lerp(color(0xc0_2a_b8), smooth(0.48, 0.75, haze) * 0.6);
+            let dark = cloud(at * 2.3 + 31.0);
+            sheet.point(at * DOME, -at, shown(base * (0.45 + 0.75 * dark)));
+        }
+    }
+    for row in 0..DOWN {
+        for column in 0..ACROSS {
+            // Seen from inside.
+            let k = row * (ACROSS + 1) + column;
+            sheet.quad([k, k + ACROSS + 1, k + ACROSS + 2, k + 1]);
+        }
+    }
+    let mut dice = Dice(0x7E57_AB1E);
+    for k in 0..2400 {
+        let at = anywhere(&mut dice);
+        let size = [0.7, 0.7, 0.85, 1.1, 1.5][k % 5];
+        let light = [
+            Vec3::splat(1.6),
+            Vec3::new(1.0, 1.2, 2.4),
+            Vec3::new(2.0, 1.4, 2.2),
+        ][k % 3];
+        let (right, up) = at.any_orthonormal_pair();
+        let corners = [right, up, -right, -up]
+            .map(|out| sheet.point(at * (DOME - 6.0) + out * size, -at, light));
+        let [a, b, c, d] = corners;
+        sheet.quad([d, c, b, a]);
+        sheet.quad([a, b, c, d]);
+    }
+    sheet.mesh()
+}
+
+/// All that shines now around an eye that can be anywhere, in one mesh.
+pub fn lights_around(shine: &Shine, sim: &Sim, eye: Vec3, turn: Quat) -> Mesh {
+    let mut sheet = Sheet {
+        turn,
+        eye: Some(eye),
+        ..Sheet::default()
+    };
+    let ahead = turn * Vec3::NEG_Z;
+    let mut dice = Dice(0x00C0_FFEE);
+    for k in 0..130 {
+        let at = anywhere(&mut dice);
+        let color = if k % 4 == 0 {
+            Vec3::new(0.35, 0.3, 1.6)
+        } else {
+            Vec3::new(1.3, 0.12, 1.5)
+        };
+        let size = 5.0 + dice.unit() * 7.0;
+        if at.dot(ahead) > 0.6 {
+            sheet.halo(eye + at * (DOME - 20.0), size, color);
+        }
+    }
+    for body in &sim.bodies {
+        if let crate::scene::Shape::Globe(kind, radius) = body.shape {
+            let to = eye - body.at;
+            let far = to.length().max(radius * 1.02);
+            // From near by, less than half of it shows, and its edge is nearer than its middle.
+            let edge = far / (far * far - radius * radius).sqrt();
+            sheet.turn = Quat::from_rotation_arc(Vec3::Z, to.normalize_or(Vec3::Z));
+            sheet.air(kind, body.at, radius * edge.min(3.0));
+        }
+    }
+    sheet.turn = turn;
+    let shows = |at: Vec3| (at - eye).dot(ahead) > 0.5;
+    sheet.shine(shine, sim, shows);
+    sheet.mesh()
+}
+
+impl Sheet {
+    /// Air that catches the light around a planet.
+    fn air(&mut self, kind: u8, at: Vec3, radius: f32) {
+        let color = if kind == 0 {
+            Vec3::new(1.5, 0.75, 0.75)
+        } else {
+            Vec3::new(0.45, 0.9, 1.9)
+        };
+        let rings: Vec<(f32, f32)> = (0..=10)
+            .map(|k| {
+                let far = k as f32 / 10.0;
+                (0.98 + 0.5 * far, 1.1 * (1.0 - far).powi(3))
+            })
+            .collect();
+        self.rings::<64>(at, radius, color, &rings);
+    }
+
+    /// The lights of a game, but for halos where nothing `shows`.
+    fn shine(&mut self, shine: &Shine, sim: &Sim, shows: impl Fn(Vec3) -> bool) {
+        for halo in shine.halos.iter().filter(|halo| shows(halo.at)) {
+            self.halo(halo.at, halo.size, Vec3::from_array(halo.color));
+        }
+        for (body, size, color) in &shine.near {
+            let at = sim.pose(*body).0 + self.turn * Vec3::Z * 0.4;
+            if shows(at) {
+                self.halo(at, *size, Vec3::from_array(*color));
+            }
+        }
+        for streak in &shine.streaks {
+            self.streak(&streak.points, Vec3::from_array(streak.color));
+        }
+        for (body, wide, color) in &shine.tails {
+            let at = sim.pose(*body).0;
+            let back = sim.velocity(*body) * -0.085;
+            let points = [
+                (at + back, 0.02, 0.0),
+                (at + back * 0.4, wide * 0.8, 0.6),
+                (at - back * 0.05, wide * 1.3, 1.4),
+            ];
+            self.streak(&points, Vec3::from_array(*color));
+        }
+    }
+}
+
 /// All that shines now, in one mesh.
 pub fn lights(shine: &Shine, sim: &Sim, half: Vec2, back: f32) -> Mesh {
     let mut sheet = Sheet::default();
     beacons(&mut sheet, half, back);
     for body in &sim.bodies {
-        // Air that catches the light around a planet.
         if let crate::scene::Shape::Globe(kind, radius) = body.shape {
-            let color = if kind == 0 {
-                Vec3::new(1.5, 0.75, 0.75)
-            } else {
-                Vec3::new(0.45, 0.9, 1.9)
-            };
-            let rings: Vec<(f32, f32)> = (0..=10)
-                .map(|k| {
-                    let far = k as f32 / 10.0;
-                    (0.98 + 0.5 * far, 1.1 * (1.0 - far).powi(3))
-                })
-                .collect();
-            sheet.rings::<64>(body.at, radius, color, &rings);
+            sheet.air(kind, body.at, radius);
         }
     }
-    for halo in &shine.halos {
-        sheet.halo(halo.at, halo.size, Vec3::from_array(halo.color));
-    }
-    for (body, size, color) in &shine.near {
-        let at = sim.pose(*body).0 + Vec3::Z * 0.4;
-        sheet.halo(at, *size, Vec3::from_array(*color));
-    }
-    for streak in &shine.streaks {
-        sheet.streak(&streak.points, Vec3::from_array(streak.color));
-    }
-    for (body, wide, color) in &shine.tails {
-        let at = sim.pose(*body).0;
-        let back = sim.velocity(*body) * -0.085;
-        let points = [
-            (at + back, 0.02, 0.0),
-            (at + back * 0.4, wide * 0.8, 0.6),
-            (at - back * 0.05, wide * 1.3, 1.4),
-        ];
-        sheet.streak(&points, Vec3::from_array(*color));
-    }
+    sheet.shine(shine, sim, |_| true);
     sheet.mesh()
 }
 

@@ -1,12 +1,13 @@
 //! Games on top of the physics engines. A game lays out bodies, gives one a push when the
 //! player lets go, and watches what comes of it. The engine moves everything.
 
+mod flight;
 mod golf;
 mod siege;
 mod space;
 mod tower;
 
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
     camera::Orbit,
@@ -83,7 +84,7 @@ pub struct Streak {
     pub color: [f32; 3],
 }
 
-/// The lights over a scene that is seen from the front.
+/// The lights over a scene in space.
 #[derive(Clone, Debug, Default)]
 pub struct Shine {
     pub halos: Vec<Halo>,
@@ -92,6 +93,25 @@ pub struct Shine {
     pub near: Vec<(usize, f32, [f32; 3])>,
     /// Streaks behind bodies, by body, half their width and color.
     pub tails: Vec<(usize, f32, [f32; 3])>,
+}
+
+/// An eye that goes where the game takes it.
+#[derive(Clone, Copy, Debug)]
+pub struct Sight {
+    pub at: Vec3,
+    pub turn: Quat,
+    /// How much it sees from top to bottom, in radians.
+    pub field: f32,
+}
+
+/// Something to find: ringed on the screen, or pointed at from its edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Sign {
+    pub at: Vec3,
+    /// How far it reaches.
+    pub size: f32,
+    /// As 0xRRGGBB.
+    pub color: u32,
 }
 
 /// Where a finger must land to play. Elsewhere it turns the eye.
@@ -127,6 +147,18 @@ pub trait Game {
     fn frame(&self) -> Option<Vec2> {
         None
     }
+    /// The eye, in a game that moves it itself.
+    fn sight(&self) -> Option<Sight> {
+        None
+    }
+    /// How a body is drawn that the engine has turned by `turn`.
+    fn shown(&self, _body: usize, turn: Quat) -> Quat {
+        turn
+    }
+    /// What the player should find.
+    fn signs(&self) -> Vec<Sign> {
+        Vec::new()
+    }
     /// What shines, in a game that plays before the stars.
     fn shine(&self) -> Option<Shine> {
         None
@@ -151,6 +183,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Golf => Some(golf::build(level)),
         Scene::Tower => Some(tower::build()),
         Scene::Space => Some(space::build(height)),
+        Scene::Flight => Some(flight::build()),
         _ => None,
     }
 }
@@ -175,7 +208,7 @@ pub fn unit(scene: Scene) -> &'static str {
 /// Whether `new` beats `old` as a record.
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
-        Scene::Tower | Scene::Space => new > old,
+        Scene::Tower | Scene::Space | Scene::Flight => new > old,
         _ => new < old,
     }
 }

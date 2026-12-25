@@ -468,10 +468,13 @@ impl Lab {
         let (focus, near) = self.sim.view();
         let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
         self.view = (self.view.0.lerp(focus, share), near);
-        let front = self.sim.game.as_ref().and_then(|game| game.frame());
-        self.camera = match front {
-            Some(half) => Camera::front(area, half, self.tweaks.zoom),
-            None => Camera::new(
+        let game = self.sim.game.as_ref();
+        let front = game.and_then(|game| game.frame());
+        let sight = game.and_then(|game| game.sight());
+        self.camera = match (front, sight) {
+            (Some(half), _) => Camera::front(area, half, self.tweaks.zoom),
+            (None, Some(sight)) => Camera::free(area, sight, self.tweaks.zoom),
+            (None, None) => Camera::new(
                 self.space(),
                 area,
                 self.sim.height(),
@@ -536,6 +539,7 @@ impl Lab {
         }
         if self.space() == Space::Flat || self.rendered.is_some() {
             painter.marks(&shocks, window);
+            painter.signs(window);
             if self.sim.driven() {
                 let lean = match self.hold {
                     Hold::Stick(lean) => lean,

@@ -382,6 +382,13 @@ impl Sim {
         self.world.pose(body)
     }
 
+    /// Where a body is drawn, which a game may tilt for looks.
+    pub fn shown(&self, body: usize) -> (Vec3, Quat) {
+        let (at, turn) = self.pose(body);
+        let game = self.game.as_ref();
+        (at, game.map_or(turn, |game| game.shown(body, turn)))
+    }
+
     pub fn velocity(&self, body: usize) -> Vec3 {
         self.world.velocity(body)
     }

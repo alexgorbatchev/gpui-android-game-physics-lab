@@ -468,14 +468,30 @@ export const entries = [
     code: "S28",
     name: "Space",
     description:
-      "A game without an end. A ship built of bricks takes off from a pad and flies past two planets, whose pull bends every path. It shoots rocks to pieces by itself while the finger steers. Some rocks hold gold, which pays off at the planet whose sign shines. What leaves the screen comes back on the other side. A red ship flies itself, a saucer takes loose gold, and a comet breaks all in its way. A hard knock breaks a ship, and the third one lost ends the game. Rapier, Box3D and Avian have it.",
+      "A game without an end. A ship built of bricks takes off from a pad and flies past two planets, whose pull bends every path. It shoots rocks to pieces by itself while the finger steers. Some rocks hold gold, which pays off at the planet whose sign shines. What leaves the screen comes back on the other side. All of it moves on one flat plane, but the ships are drawn at an angle and roll into their turns, so their sides show. A red ship flies itself, a saucer takes loose gold, and a comet breaks all in its way. A hard knock breaks a ship, and the third one lost ends the game. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Knock", "A bump under 6.5 meters a second does no harm; the limit could be higher for younger players."],
       ["Pull", "Bends paths a little; the Gravity tweak makes the planets pull harder."],
       ["Red ship", "Goes after rocks away from the player; it could be left out."],
+      ["Bank", "Rolls up to 60 degrees in a sharp turn; less would look calmer."],
     ],
     keywords:
-      "game asteroids rocks spaceship bricks planet gravity comet saucer ufo gold launch pad tower shoot stars galaxy 3d",
+      "game asteroids rocks spaceship bricks planet gravity comet saucer ufo gold launch pad tower shoot stars galaxy bank tilt roll 3d",
+    clip: true,
+  },
+  {
+    code: "S29",
+    name: "Flight",
+    description:
+      "Space with depth, and a game without an end. The eye follows close behind the ship, which flies up, down and to any side between the two planets. It shoots by itself at what is nearly ahead. Arrows show where rocks, gold and the saucer are, and which planet pays for the gold. The ship flies on slowly when the finger lifts, steers clear of planets by itself and turns back at the edge. A hard knock breaks it, and the third one lost ends the game. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Up and down", "Dragging up climbs; it could be the other way round, as in a plane."],
+      ["Horizon", "Stays nearly level and the ship cannot loop; free rolling would be harder to follow."],
+      ["Speed", "Fixed, and slower without a finger; a second finger could make it faster."],
+      ["Aim", "Shoots at what is within about 10 degrees of the nose; less help would be harder."],
+    ],
+    keywords:
+      "game space free flight chase camera third person spaceship asteroids rocks planet gold saucer comet shoot stars depth 3d",
     clip: true,
   },
   {
@@ -559,9 +575,9 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops. In Space it appears wherever the finger lands, and letting go drifts.",
+      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
     adjustments: [
-      ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space."],
+      ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space and Flight."],
       ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],
     ],
     keywords: "joystick thumb drive steer walk pad control knob",
@@ -640,6 +656,17 @@ export const entries = [
     note: short,
   },
   {
+    code: "M09",
+    name: "Finder arrows",
+    description:
+      "In Flight, a thin ring around what matters most, or an arrow at the edge of the screen that shows which way to turn for it. Orange is the nearest rock, yellow the nearest loose gold, pink the saucer, and green the planet that pays for the gold on board.",
+    adjustments: [
+      ["Number", "One of each kind; showing all rocks would crowd the edge."],
+      ["Distance", "Not shown; the arrow could shrink with it."],
+    ],
+    keywords: "indicator pointer offscreen marker target ring compass radar direction",
+  },
+  {
     code: "P01",
     name: "Game figures",
     description:
@@ -680,7 +707,7 @@ export const entries = [
     code: "P05",
     name: "Aim dots",
     description:
-      "Dots that show where a shot will go while the finger is down. In Siege they follow the first part of the ball's path, and in Golf a longer row means a harder stroke.",
+      "Dots that show where a shot will go while the finger is down. In Siege they follow the first part of the ball's path, and in Golf a longer row means a harder stroke. In Flight they always show, ahead of the nose.",
     adjustments: [
       ["Length", "Shows only the first part of the path; all of it would make aiming easy."],
       ["Finger", "Pulling away from the target aims, as with a slingshot; pushing toward it could aim instead."],

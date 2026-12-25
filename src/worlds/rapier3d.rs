@@ -301,7 +301,7 @@ impl World for Rapier {
         };
         let kind = if body.afloat {
             kind.gravity_scale(0.0)
-                .enabled_translations(true, true, false)
+                .enabled_translations(true, true, body.roams)
                 .enabled_rotations(!body.level, !body.level, true)
         } else {
             kind

@@ -290,6 +290,8 @@ pub struct Body {
     pub drag: f32,
     /// Weightless, and kept at the depth where it began. For 3D scenes only.
     pub afloat: bool,
+    /// Free to leave that depth, if it floats.
+    pub roams: bool,
     /// Turns about z only, if it floats.
     pub level: bool,
     /// The rest are for flat scenes only.
@@ -312,6 +314,7 @@ impl Body {
             velocity: Vec3::ZERO,
             drag: 0.0,
             afloat: false,
+            roams: false,
             level: false,
             layer: Layer::Front,
             bounce: None,
@@ -532,10 +535,11 @@ pub enum Scene {
     Golf,
     Tower,
     Space,
+    Flight,
 }
 
 impl Scene {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -561,6 +565,7 @@ impl Scene {
         Self::Golf,
         Self::Tower,
         Self::Space,
+        Self::Flight,
     ];
 
     /// The engines that run it. The others lack what it shows.
@@ -584,7 +589,8 @@ impl Scene {
             | Self::Siege
             | Self::Golf
             | Self::Tower
-            | Self::Space => &[Rapier3d, Box3d, Avian3d],
+            | Self::Space
+            | Self::Flight => &[Rapier3d, Box3d, Avian3d],
             Self::Car => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
@@ -619,12 +625,16 @@ impl Scene {
             Self::Golf => "Golf",
             Self::Tower => "Tower",
             Self::Space => "Space",
+            Self::Flight => "Flight",
         }
     }
 
     /// Whether it is played rather than watched.
     pub fn game(self) -> bool {
-        matches!(self, Self::Siege | Self::Golf | Self::Tower | Self::Space)
+        matches!(
+            self,
+            Self::Siege | Self::Golf | Self::Tower | Self::Space | Self::Flight
+        )
     }
 
     /// Whether it needs the top of the screen, where the stats are: a machine that runs by
@@ -640,7 +650,7 @@ impl Scene {
     /// as big as they look, and in space nothing falls.
     pub fn pace(self) -> f32 {
         match self {
-            Self::Car | Self::Walker | Self::Space => 1.0,
+            Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
             _ if self.space() == Space::Solid => 2.0,
             _ => 1.0,
         }
@@ -731,7 +741,7 @@ impl Scene {
             Self::Flags => flags(&mut recipe, count, &mut dice),
             Self::Pulleys => pulleys(&mut recipe, count, &mut dice),
             // `games::build` lays these out.
-            Self::Siege | Self::Golf | Self::Tower | Self::Space => {}
+            Self::Siege | Self::Golf | Self::Tower | Self::Space | Self::Flight => {}
         }
         recipe
     }

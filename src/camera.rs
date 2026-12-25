@@ -2,7 +2,7 @@
 
 use bevy::math::{Quat, Vec2, Vec3};
 
-use crate::{scene::FLAT_HALF_WIDTH, settings::Space, sim::Ray};
+use crate::{games::Sight, scene::FLAT_HALF_WIDTH, settings::Space, sim::Ray};
 
 pub const FIELD_OF_VIEW: f32 = 0.85;
 
@@ -98,12 +98,39 @@ impl Camera {
         }
     }
 
-    /// Where the 3D eye stands and faces.
-    pub fn eye(&self) -> Option<(Vec3, Quat)> {
+    /// The eye of a game that moves it itself.
+    pub fn free(size: Vec2, sight: Sight, zoom: f32) -> Self {
+        let aspect = size.x / size.y.max(1.0);
+        Self {
+            size,
+            kind: Kind::Solid {
+                eye: sight.at,
+                turn: sight.turn,
+                reach: Vec2::new(aspect, 1.0) * (sight.field / 2.0).tan() / zoom,
+            },
+        }
+    }
+
+    /// Where the 3D eye stands and faces, and how much it sees from top to bottom, in radians.
+    pub fn eye(&self) -> Option<(Vec3, Quat, f32)> {
         match self.kind {
             Kind::Flat { .. } => None,
-            Kind::Solid { eye, turn, .. } => Some((eye, turn)),
+            Kind::Solid { eye, turn, reach } => Some((eye, turn, reach.y.atan() * 2.0)),
         }
+    }
+
+    /// Which way on the screen to turn to see `at`, right and down. What is behind the eye is
+    /// to a side of it, not over the top.
+    pub fn bearing(&self, at: Vec3) -> Vec2 {
+        let side = match self.kind {
+            Kind::Flat { .. } => at.truncate(),
+            Kind::Solid { eye, turn, .. } => {
+                let to = turn.inverse() * (at - eye).normalize_or(Vec3::NEG_Z);
+                let behind = to.z.max(0.0);
+                Vec2::new(to.x + behind.copysign(to.x), to.y * (1.0 - behind))
+            }
+        };
+        (side * Vec2::new(1.0, -1.0)).normalize_or(Vec2::X)
     }
 
     /// Points a meter in a flat scene.

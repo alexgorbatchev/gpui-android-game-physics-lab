@@ -61,6 +61,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DAYLIGHT: Vec3 = Vec3::new(7.0, 16.0, 5.0);
 const SUNLIGHT: Vec3 = Vec3::new(-7.0, 9.0, 14.0);
 
+const AMBIENT: f32 = 420.0;
+
 #[derive(Component)]
 struct Eye;
 
@@ -125,7 +127,8 @@ struct Heavens {
     stars: Entity,
     lights: Entity,
     mesh: Handle<Mesh>,
-    half: Vec2,
+    /// `None` when they are all around.
+    half: Option<Vec2>,
 }
 
 impl Stage {
@@ -159,7 +162,7 @@ impl Stage {
         );
         app.insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.75, 0.83, 1.0),
-            brightness: 420.0,
+            brightness: AMBIENT,
             ..Default::default()
         });
         app.insert_resource(DirectionalLightShadowMap { size: 2048 });
@@ -343,14 +346,22 @@ impl Stage {
         }
     }
 
-    /// Shows the stars and the lights of a game that has them, seen from `back` meters away.
-    fn light_up(&mut self, sim: &Sim, back: f32) {
+    /// Shows the stars and the lights of a game that has them, seen by an eye at `eye`.
+    fn light_up(&mut self, sim: &Sim, eye: Vec3, turn: Quat) {
         let Some(game) = &sim.game else { return };
-        let (Some(shine), Some(half)) = (game.shine(), game.frame()) else {
-            return;
+        let Some(shine) = game.shine() else { return };
+        let half = game.frame();
+        let mesh = match half {
+            Some(half) => sky::lights(&shine, sim, half, eye.z),
+            None => sky::lights_around(&shine, sim, eye, turn),
         };
-        let mesh = sky::lights(&shine, sim, half, back);
         let world = self.app.world_mut();
+        if let (Some(heavens), None) = (&self.heavens, half)
+            && let Some(mut place) = world.get_mut::<Transform>(heavens.stars)
+        {
+            // No flight gets nearer to the stars.
+            place.translation = eye;
+        }
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         if let Some(heavens) = &self.heavens
             && heavens.half == half
@@ -361,12 +372,16 @@ impl Stage {
             return;
         }
         let mesh = meshes.add(mesh);
-        let stars = meshes.add(sky::stars(half, back));
+        let (stars, place) = match half {
+            Some(half) => (sky::stars(half, eye.z), Transform::IDENTITY),
+            None => (sky::dome(), Transform::from_translation(eye)),
+        };
         let stars = (
-            Mesh3d(stars),
+            Mesh3d(meshes.add(stars)),
             MeshMaterial3d(self.stars.clone()),
-            Transform::IDENTITY,
+            place,
             NotShadowCaster,
+            NoFrustumCulling,
         );
         let lights = (
             Mesh3d(mesh.clone()),
@@ -395,7 +410,7 @@ impl Stage {
     fn furnish(&mut self, sim: &Sim) {
         let lit = |gadget: usize| sim.works.as_ref().is_some_and(|all| all.gadgets[gadget].on);
         let parts = sim.trims.iter().map(|trim| {
-            let (at, turn) = sim.pose(trim.body);
+            let (at, turn) = sim.shown(trim.body);
             let place = Transform::from_translation(at + turn * trim.at)
                 .with_rotation(turn * trim.turn)
                 .with_scale(trim.half);
@@ -510,12 +525,13 @@ impl Stage {
         }
         self.drape(&sim.cloths(), tweaks.paint);
         self.furnish(sim);
-        let (eye, turn) = camera.eye().unwrap_or((Vec3::ZERO, Quat::IDENTITY));
-        self.light_up(sim, eye.z);
+        let front = (Vec3::ZERO, Quat::IDENTITY, FIELD_OF_VIEW);
+        let (eye, turn, field) = camera.eye().unwrap_or(front);
+        self.light_up(sim, eye, turn);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
-            let (at, mut turn) = sim.pose(body);
+            let (at, mut turn) = sim.shown(body);
             let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
             if globe {
                 // It never moves, so only the eye needs to know that it turns.
@@ -536,10 +552,27 @@ impl Stage {
                     .insert(MeshMaterial3d(self.materials[slot].clone()));
             }
         }
+        // An eye that goes around a planet would see its night side black.
+        let around = self.heavens.as_ref().is_some_and(|all| all.half.is_none());
+        let glow = if around { 1500.0 } else { AMBIENT };
+        let mut ambient = world.resource_mut::<GlobalAmbientLight>();
+        if ambient.brightness != glow {
+            ambient.brightness = glow;
+        }
         let samples = Msaa::from_samples(tweaks.samples);
-        let mut eyes = world.query_filtered::<(&mut Transform, &mut Msaa), With<Eye>>();
-        for (mut transform, mut msaa) in eyes.iter_mut(world) {
+        let mut eyes =
+            world.query_filtered::<(&mut Transform, &mut Msaa, &mut Projection), With<Eye>>();
+        for (mut transform, mut msaa, mut lens) in eyes.iter_mut(world) {
             *transform = Transform::from_translation(eye).with_rotation(turn);
+            let now = match &*lens {
+                Projection::Perspective(lens) => lens.fov,
+                _ => field,
+            };
+            if (now - field).abs() > 1e-4
+                && let Projection::Perspective(lens) = &mut *lens
+            {
+                lens.fov = field;
+            }
             if *msaa != samples {
                 *msaa = samples;
             }

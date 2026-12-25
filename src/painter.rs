@@ -310,6 +310,60 @@ impl Painter<'_> {
         }
     }
 
+    /// Rings what a game wants found, and points at it from the edge when it is off the screen.
+    pub fn signs(&self, window: &mut Window) {
+        let Some(game) = &self.sim.game else { return };
+        let area = self.camera.size;
+        // Clear of the figures at the top and the hint at the bottom.
+        let (low, high) = (Vec2::new(24.0, 58.0), area - Vec2::new(24.0, 74.0));
+        let mut arrows: Vec<Vec2> = Vec::new();
+        for sign in game.signs() {
+            let seen = self.camera.project(sign.at);
+            if let Some(at) = seen.filter(|at| at.cmpge(Vec2::ZERO).all() && at.cmple(area).all()) {
+                let span = self.camera.span(sign.at, sign.size).unwrap_or(0.0);
+                let radius = span.max(13.0);
+                let corner = self.bounds.origin + point(px(at.x - radius), px(at.y - radius));
+                window.paint_quad(quad(
+                    Bounds::new(corner, size(px(radius * 2.0), px(radius * 2.0))),
+                    px(radius),
+                    rgba(0),
+                    px(1.5),
+                    rgba(sign.color << 8 | 0xc0),
+                    BorderStyle::Solid,
+                ));
+                continue;
+            }
+            let way = self.camera.bearing(sign.at);
+            let middle = (low + high) / 2.0;
+            let reach = ((high - low) / 2.0 / way.abs().max(Vec2::splat(0.001))).min_element();
+            let mut at = middle + way * reach;
+            // Those that would cover each other line up along the edge.
+            let along = if at.x > low.x + 1.0 && at.x < high.x - 1.0 {
+                Vec2::X
+            } else {
+                Vec2::Y
+            };
+            let step = if (at - middle).dot(along) > 0.0 {
+                -along
+            } else {
+                along
+            };
+            while arrows.iter().any(|other| other.distance(at) < 36.0) {
+                at += step * 6.0;
+            }
+            arrows.push(at);
+            let corner = |ahead: f32, side: f32| {
+                let at = at + way * ahead + way.perp() * side;
+                self.bounds.origin + point(px(at.x), px(at.y))
+            };
+            self.dot(corner(0.0, 0.0), 17.0, rgba(0x0b_10_18_b0), window);
+            let mut arrow = Batch(None);
+            arrow.convex(&[corner(12.0, 0.0), corner(-7.0, 9.0), corner(-3.0, 0.0)]);
+            arrow.convex(&[corner(12.0, 0.0), corner(-3.0, 0.0), corner(-7.0, -9.0)]);
+            arrow.paint(rgb(sign.color), window);
+        }
+    }
+
     /// The box around a body before it turned, drawn as it lies now.
     fn frame(&self, body: usize, half: Vec3, batch: &mut Batch) {
         let (at, turn) = self.sim.pose(body);

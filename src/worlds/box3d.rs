@@ -111,7 +111,7 @@ impl Box3d {
         let anchor = self.foundation.body_def_builder().position(at).build();
         let anchor = self.world.create_body(anchor).expect("the spot is valid");
         let mut lock = MotionLockJointDef::new(anchor, id);
-        lock.lock_linear_z = true;
+        lock.lock_linear_z = !body.roams;
         lock.lock_angular_xy = body.level;
         self.world.create_joint(lock).expect("the joint is valid");
     }
@@ -300,7 +300,7 @@ impl World for Box3d {
                 })
                 .expect(ALIVE);
         }
-        if body.afloat {
+        if body.afloat && !(body.roams && !body.level) {
             self.float(id, body);
         }
         self.shapes.push(shape);

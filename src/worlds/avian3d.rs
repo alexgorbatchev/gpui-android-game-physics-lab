@@ -246,7 +246,11 @@ impl World for Avian {
             LIMITS,
         ));
         if body.afloat {
-            let axes = LockedAxes::new().lock_translation_z();
+            let axes = if body.roams {
+                LockedAxes::new()
+            } else {
+                LockedAxes::new().lock_translation_z()
+            };
             let axes = if body.level {
                 axes.lock_rotation_x().lock_rotation_y()
             } else {

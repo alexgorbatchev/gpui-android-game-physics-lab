@@ -149,6 +149,58 @@ fn chase(sim: &Sim) -> Vec2 {
     Vec2::new(to.x, -to.y).normalize_or_zero() * push
 }
 
+/// Flies among rocks until gold is on its way to a planet ahead and there is more to find.
+/// Keeps the finger down.
+fn flight(driver: Hand) -> anyhow::Result<()> {
+    play(driver, 3)?;
+    with(driver, |lab| {
+        lab.show_stats = false;
+        let from = Vec2::new(290.0, 590.0);
+        lab.press(from);
+        for _ in 0..60 * lab.tweaks.hertz {
+            lab.drag(from + hunt(&lab.sim) * 50.0);
+            lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+            let Some(game) = &lab.sim.game else { break };
+            let (signs, sight) = (game.signs(), game.sight());
+            if let ([.., planet], Some(sight)) = (&signs[..], sight)
+                && signs.len() == 4
+                && (sight.turn * Vec3::NEG_Z).angle_between(planet.at - sight.at) < 0.25
+                && (15.0..32.0).contains(&planet.at.distance(sight.at))
+            {
+                break;
+            }
+        }
+        lab.sim.bangs.clear();
+    })
+}
+
+/// Where to push the stick in Flight: at the nearest thing the game points out last, which is
+/// the one that pays most, and away from a rock that is too near.
+fn hunt(sim: &Sim) -> Vec2 {
+    let ship = (0..sim.bodies.len())
+        .find(|&k| !sim.bodies[k].fixed && matches!(sim.bodies[k].shape, Shape::Cuboid(_)));
+    let (Some(ship), Some(game)) = (ship, &sim.game) else {
+        return Vec2::ZERO;
+    };
+    let (at, turn) = sim.pose(ship);
+    // To the right, ahead and up, as the pilot sees it.
+    let way = |to: Vec3| turn.inverse() * (to - at);
+    let signs = game.signs();
+    let close = signs.first().map(|sign| way(sign.at));
+    if let Some(rock) = close.filter(|rock| rock.length() < 8.0 && rock.y > 0.0) {
+        return Vec2::new(-rock.x, rock.z).normalize_or(Vec2::X);
+    }
+    let Some(goal) = signs.last().map(|sign| way(sign.at)) else {
+        return Vec2::ZERO;
+    };
+    let side = Vec2::new(goal.x, -goal.z);
+    if goal.y < 0.0 {
+        Vec2::X * side.x.signum()
+    } else {
+        (side / goal.y * 2.5).clamp_length_max(1.0)
+    }
+}
+
 /// Stacks `count` blocks, each let go close to the middle.
 fn stack(driver: Hand, count: u32) -> anyhow::Result<()> {
     with(driver, |lab| {
@@ -305,6 +357,11 @@ fn setups() -> Vec<Shot> {
         }),
         shot("space", PHONE, Rapier3d, Setup::Space, |driver| {
             voyage(driver, 14.0)?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("flight", PHONE, Rapier3d, Setup::Flight, |driver| {
+            flight(driver)?;
             play(driver, 2)?;
             whole(driver)
         }),
@@ -668,6 +725,16 @@ fn clips() -> Vec<Shot> {
                 let from = Vec2::new(300.0, 560.0);
                 if t > 2.2 {
                     hold(lab, from, from + chase(&lab.sim) * 46.0);
+                }
+            })
+        }),
+        shot("sortie", PHONE, Engine::Rapier3d, Setup::Flight, |driver| {
+            plain(0)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "sortie", 20.0, |lab, t| {
+                let from = Vec2::new(290.0, 590.0);
+                if t > 0.8 {
+                    hold(lab, from, from + hunt(&lab.sim) * 50.0);
                 }
             })
         }),

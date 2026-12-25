@@ -57,6 +57,7 @@ export default {
       scene: scene("space"),
       parts: { P01: box(6, 119, 400, 28), G07: box(240, 613, 120, 120) },
     },
+    "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(230, 643, 120, 120) } },
     "A level won": { scene: scene("won") },
   },
 
@@ -190,6 +191,7 @@ export default {
     S26: { source: ["src/games/golf.rs"], scene: scene("putt"), ...phone, seconds: 8, poster: 0.28 },
     S27: { source: ["src/games/tower.rs"], scene: scene("stacking"), ...phone, seconds: 16, poster: 0.9 },
     S28: { source: ["src/games/space.rs", "src/stage/sky.rs"], scene: scene("voyage"), ...phone, seconds: 18, poster: 0.55 },
+    S29: { source: ["src/games/flight.rs", "src/stage/sky.rs"], scene: scene("sortie"), ...phone, seconds: 20, poster: 0.62 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
@@ -271,13 +273,18 @@ export default {
       target: box(0, 251, 412, 248),
       padding: 0,
     },
+    M09: {
+      source: [...painter("pub fn signs("), ...code("camera", "pub fn bearing("), ...code("games/flight", "fn look(")],
+      scene: scene("flight"),
+      ...phone,
+    },
 
     P01: { source: score("pub fn score("), scene: scene("won"), target: box(6, 119, 400, 28), spotlight: true },
     P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
     P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
     P05: {
-      source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace(")],
+      source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace("), ...code("games/flight", "fn trace(")],
       scene: scene("siege"),
       target: box(148, 280, 76, 290),
       spotlight: true,
