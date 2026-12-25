@@ -585,7 +585,7 @@ fn setups() -> Vec<Shot> {
             plain(300)(driver)
         }),
         shot("stick", PHONE, Box3d, Setup::Car, |driver| {
-            // Catch the truck coming off the ramp before crates obscure the stick.
+            // Catch the truck breaking through the wall while the stick is still clear.
             driven(driver, 103, |_| Vec3::Z)?;
             with(driver, |lab| {
                 let at = Vec2::new(PHONE.x, PHONE.y - BARS) - Vec2::splat(82.0);

@@ -10,21 +10,21 @@ const LOCK: f32 = 0.6;
 const WHEELBASE: f32 = 2.0 * truck::HALF_BASE;
 /// How hard a car corners, in m/s². Its tires hold a little more.
 const CORNERING: f32 = 10.0;
-/// The top speed in reverse, as a share of the one ahead.
+/// Base speed for steering and throttle, in m/s.
+const DRIVE: f32 = 10.0;
+/// The top speed in reverse, as a share of DRIVE.
 const REVERSE: f32 = 0.5;
-/// How fast a car rolls on in a turn without throttle at most, as a share of its top speed.
+/// How fast a car rolls on in a turn without throttle at most, as a share of DRIVE.
 const ROLL: f32 = 0.45;
 /// How far a stick is pushed before it counts, as a share of the whole way.
 const SLACK: f32 = 0.14;
-/// The top speeds, in m/s.
-pub const DRIVE: f32 = 10.0;
+/// A walker's top speed, in m/s.
 pub const WALK: f32 = 4.5;
 /// How tall a step a walker climbs, in an engine whose walkers climb.
 pub const STEP: f32 = 0.45;
 
-/// How far to turn the front wheels of a car that goes at `speed`, to the left above 0, and its
-/// speed as a share of the top one, below 0 in reverse. `stick` is as its driver sees it: ahead
-/// along z and to the left along x.
+/// Front wheel angle (positive to the left) and throttle (negative in reverse).
+/// The driver pushes `stick` ahead along z and to the left along x.
 pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
     // A stick goes round in a circle. Halfway between two directions it is all the way in both.
     let most = stick.x.abs().max(stick.z.abs());
@@ -68,6 +68,8 @@ pub struct Targets {
     pub angles: [f32; 2],
     pub rates: [f32; 4],
     pub braking: bool,
+    /// Added torque at each wheel, in newton meters.
+    pub extra_torque: f32,
 }
 
 impl Motors {
@@ -92,12 +94,17 @@ impl Motors {
             Vec2::new(1.0 - bend * at.x, bend * (at.z + truck::HALF_BASE))
         };
         let angles = std::array::from_fn(|k| path(k).to_angle());
-        let rates = std::array::from_fn(|k| pedal * DRIVE * path(k).length() / truck::RADIUS);
-        let braking = pedal == 0.0 || slows(pedal * DRIVE - speed, speed);
+        // Save the extra power for the top half of the throttle so a tight turn,
+        // a gentle start and reverse all keep their low gearing.
+        let boost = (2.0 * pedal - 1.0).max(0.0);
+        let target = pedal * DRIVE + 4.0 * boost;
+        let rates = std::array::from_fn(|k| target * path(k).length() / truck::RADIUS);
+        let braking = target == 0.0 || slows(target - speed, speed);
         Targets {
             angles,
             rates,
             braking,
+            extra_torque: 24.0 * boost,
         }
     }
 }

@@ -23,11 +23,11 @@ const ALIVE: &str = "Box3D owns the body";
 
 /// Marks the shapes that stand still, which are all a walker minds.
 const GROUND: u64 = 2;
-/// The most a wheel's motor turns with, in newton meters, and the most its brake does.
+/// A wheel's base drive torque and brake torque, in newton meters.
 const TORQUE: f32 = 26.0;
 const BRAKE: f32 = 42.0;
 /// How far ahead of the car its motors aim, for they never quite reach their speed.
-const CHASE: f32 = 1.2;
+const CHASE: f32 = 1.1;
 /// What more it takes for each m/s. The wheels have flat sides, so they roll worse when fast.
 const DRAG: f32 = 2.5;
 /// Where bodies are kept that a recording has not come to yet.
@@ -134,7 +134,7 @@ impl Box3d {
                 let torque = if targets.braking {
                     BRAKE
                 } else {
-                    TORQUE + DRAG * speed.abs()
+                    TORQUE + targets.extra_torque + DRAG * speed.abs()
                 };
                 for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                     let wheel = self.joints[k];
@@ -276,14 +276,18 @@ impl World for Box3d {
                 first
             }
             Shape::Wheel(half, r) => {
-                let rim: Vec<boxddd::Vec3> = (0..48)
+                // A coarse tread bounces from one flat to the next under hard acceleration.
+                // The hull needs three edges per side out of Box3D's limit of 128.
+                const SIDES: usize = 40;
+                let rim: Vec<boxddd::Vec3> = (0..2 * SIDES)
                     .map(|k| {
-                        let (y, z) = (k as f32 / 24.0 * std::f32::consts::TAU).sin_cos();
-                        let side = if k < 24 { half } else { -half };
+                        let (y, z) =
+                            ((k % SIDES) as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                        let side = if k < SIDES { half } else { -half };
                         boxddd::Vec3::new(side, y * r, z * r)
                     })
                     .collect();
-                let hull = Hull::from_points(rim, 48).expect("a wheel has size");
+                let hull = Hull::from_points(&rim, rim.len() as i32).expect("a wheel has size");
                 self.world.create_created_hull_shape(id, &surface, &hull)
             }
         }

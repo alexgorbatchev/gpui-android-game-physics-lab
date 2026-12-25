@@ -227,7 +227,7 @@
     "src/worlds/rig.rs#pub fn breeze(": "72a912206843"
   },
   "S17": {
-    "src/scene.rs#fn car(": "4966ccf22c17",
+    "src/scene.rs#fn car(": "db19276b80f1",
     "src/scene.rs#pub fn tall(": "c2d17a4a2fd1",
     "src/sim.rs#fn right(": "02898c23b27a",
     "src/sim.rs#pub fn behind(": "20f394e062c7",
@@ -235,8 +235,8 @@
     "src/lab.rs#fn trail(": "54d2ce9a4367",
     "src/lab.rs#fn stow(": "9e81f9709213",
     "src/worlds/rig.rs#pub fn drive(": "7d9f8514f206",
-    "src/worlds/rig.rs#pub fn targets(": "824aa07cb31c",
-    "src/scene/truck.rs": "5a3b7491572e",
+    "src/worlds/rig.rs#pub fn targets(": "da0fca0afb21",
+    "src/scene/truck.rs": "bf93c9c186b8",
     "src/stage/truck/suspension.rs": "b831e30d68c7",
     "src/stage/truck.rs": "c0196423c971",
     "src/stage/truck/body.rs": "40b5136fcbe7",
@@ -255,7 +255,7 @@
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
     "src/stage.rs#fn furnish(": "2ad09722add3",
-    "src/worlds/box3d.rs#fn work(": "666281f3d0fd"
+    "src/worlds/box3d.rs#fn work(": "d75b66befed7"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",

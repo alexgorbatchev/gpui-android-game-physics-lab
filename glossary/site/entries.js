@@ -329,10 +329,10 @@ export const entries = [
     code: "S17",
     name: "Car",
     description:
-      "A Baja trophy truck with a three-meter wheelbase. Drive up one edge of a ramp to see the four-link rear axle tilt under the bed. The front wheels ride on independent double wishbones. The stats hide to clear the road and the camera follows turns. Stop to circle the truck with a finger. It rights itself if it lands on its roof. Rapier and Box3D have it.",
+      "A Baja trophy truck with a three-meter wheelbase. Go straight at full throttle to jump the first ramp and hit a wall of small crates. Drive up one edge of a ramp to see the four-link rear axle tilt under the bed. The front wheels ride on independent double wishbones. The stats hide to clear the road and the camera follows turns. Stop to circle the truck with a finger. It rights itself if it lands on its roof. Rapier and Box3D have it.",
     adjustments: [
       ["Camera", "Comes around behind the car a little late in a turn; it could stay stiffer or lag more."],
-      ["Course", "Three ramps and two walls; it could be a closed track."],
+      ["Course", "Three ramps and two walls of crates. The Bodies tweak sets how many crates they share."],
     ],
     keywords: "vehicle trophy truck baja drive wheels tires suspension shocks axle four-link wishbones ramp crates 3d",
     note: "Parked at 1.65× zoom",
@@ -640,7 +640,7 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower right in the Car and Walker scenes. In the car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The walker goes the way the knob points on the screen. Letting go stops both. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
+      "A round pad at the lower right in the Car and Walker scenes. In the car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The upper half of the throttle adds power for jumps. The walker goes the way the knob points on the screen. Letting go stops both. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
     adjustments: [
       ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space and Flight."],
       ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],

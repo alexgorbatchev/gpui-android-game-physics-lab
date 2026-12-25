@@ -137,7 +137,11 @@ impl Rapier {
                 }
                 let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
                 let targets = car.targets(dt, speed);
-                let torque = if targets.braking { 46.0 } else { 32.0 };
+                let torque = if targets.braking {
+                    46.0
+                } else {
+                    32.0 + targets.extra_torque
+                };
                 for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                     if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
                         hinge
@@ -422,6 +426,13 @@ impl World for Rapier {
                 // Hard CCD can stop a single tire mid-step while its bearing travels on.
                 // Predict wheel contacts instead, so the solver reacts through the joints.
                 self.world.integration_parameters.max_ccd_substeps = 0;
+                // A crate kicked down by a tire can cross its own height in a step.
+                for (body, &handle) in bodies[..truck.chassis].iter().zip(&self.bodies) {
+                    if !body.fixed {
+                        let height = 2.0 * body.shape.half_extents().y;
+                        self.world.bodies[handle].set_soft_ccd_prediction(height);
+                    }
+                }
                 for k in truck.wheels {
                     let wheel = &mut self.world.bodies[self.bodies[k]];
                     wheel.set_allow_fast_rotation(true);
@@ -495,15 +506,18 @@ impl World for Rapier {
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         self.work(dt);
         self.world.integration_parameters.dt = dt;
-        self.world.integration_parameters.num_solver_iterations = tweaks.substeps as usize;
+        let mut passes = tweaks.substeps as usize;
         if let Some(Machine::Car(car)) = &self.machine {
-            // Keep closed loops together even at a coarse step rate. Only the
-            // island holding the truck needs the extra solver passes.
-            let extra = (dt * 360.0).round() as usize;
-            self.world.bodies[self.bodies[car.chassis]].set_additional_solver_iterations(extra);
+            // The small crates need enough passes to support a stack at low step
+            // rates. The closed suspension loops need more still.
+            let truck = passes + (dt * 360.0).round() as usize;
+            passes = passes.max((dt * 180.0).round() as usize);
+            self.world.bodies[self.bodies[car.chassis]]
+                .set_additional_solver_iterations(truck - passes);
         } else {
             self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
         }
+        self.world.integration_parameters.num_solver_iterations = passes;
         self.world.step();
     }
 

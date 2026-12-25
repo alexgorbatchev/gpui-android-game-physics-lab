@@ -203,7 +203,7 @@ pub(super) fn build(recipe: &mut Recipe, start: Vec3) {
         let wheel = frame.recipe.bodies.len();
         frame.recipe.bodies.push(Body {
             color: RUBBER,
-            grip: 4.0,
+            grip: 5.0,
             bounce: Some(0.0),
             ..Body::new(Shape::Wheel(0.15, RADIUS), origin + seat(k)).density(8.0)
         });

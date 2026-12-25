@@ -1313,19 +1313,25 @@ fn car(recipe: &mut Recipe, count: usize) {
             .bodies
             .push(Body::stone(Shape::Capsule(2.0, 0.17), at).angle(FRAC_PI_2));
     }
-    // Two walls of crates to drive through.
-    let half = Vec3::new(0.45, 0.35, 0.35);
-    for k in 0..count / 3 {
-        let (row, column) = (k / 12, k % 12);
-        let (side, column) = (column / 6, column % 6);
-        let x = (column as f32 - 2.5) * 0.93 + (row % 2) as f32 * 0.4 - 0.2;
-        let mut at = Vec3::new(x, half.y + row as f32 * 0.7, 8.0);
-        if side == 1 {
-            at += Vec3::new(8.0, 0.0, -14.0);
+    // Split the crates between two walls. Grow them sideways as well as up.
+    let half = Vec3::new(0.225, 0.175, 0.175);
+    let pitch = 2.0 * half.x + 0.02;
+    for (x, z, total) in [(0.0, 8.0, count.div_ceil(2)), (8.0, -6.0, count / 2)] {
+        let columns = (total as f32 * 1.25).sqrt().round() as usize;
+        for k in 0..total {
+            let (row, column) = (k / columns, k % columns);
+            let width = columns.min(total - row * columns);
+            let center = (width - 1) as f32 / 2.0;
+            let stagger = if row % 2 == 0 { -0.15 } else { 0.15 };
+            let at = Vec3::new(
+                x + pitch * (column as f32 - center + stagger),
+                half.y * (2 * row + 1) as f32,
+                z,
+            );
+            recipe
+                .bodies
+                .push(Body::new(Shape::Cuboid(half), at).color(row));
         }
-        recipe
-            .bodies
-            .push(Body::new(Shape::Cuboid(half), at).color(row).density(0.3));
     }
     truck::build(recipe, Vec3::new(0.0, 0.0, -13.0));
 }
