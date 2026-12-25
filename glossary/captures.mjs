@@ -236,7 +236,7 @@ export default {
       poster: 0.3,
     },
     G07: {
-      source: [...painter("pub fn stick("), ...code("lab", "const STICK: ", "fn stick(")],
+      source: [...painter("pub fn stick("), ...code("lab", "const STICK: ", "fn stick("), ...code("sim", "pub fn lean(")],
       scene: scene("stick"),
       target: box(270, 689, 120, 120),
       spotlight: true,

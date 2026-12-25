@@ -227,7 +227,7 @@ fn stack(driver: Hand, count: u32) -> anyhow::Result<()> {
     })
 }
 
-/// Drives a car or a walker the way `to` says for `steps` steps.
+/// Drives a car or a walker for `steps` steps, told `to` as an engine takes it.
 fn driven(driver: Hand, steps: u32, to: impl Fn(u32) -> Vec3) -> anyhow::Result<()> {
     with(driver, |lab| {
         for k in 0..steps {

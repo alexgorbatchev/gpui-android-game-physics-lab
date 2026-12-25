@@ -1,6 +1,6 @@
 //! What the engines share about cars, walkers and wind.
 
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 
 /// The furthest front wheels turn, in radians.
 const LOCK: f32 = 0.6;
@@ -8,35 +8,55 @@ const LOCK: f32 = 0.6;
 const WHEELBASE: f32 = 2.0;
 /// How hard a car corners, in m/s². Its tires hold a little more.
 const CORNERING: f32 = 10.0;
-/// A car asked to go further round than this backs up instead.
-const REVERSE: f32 = 1.9;
+/// The top speed in reverse, as a share of the one ahead.
+const REVERSE: f32 = 0.5;
+/// How fast a car rolls on in a turn without throttle at most, as a share of its top speed.
+const ROLL: f32 = 0.45;
+/// How far a stick is pushed before it counts, as a share of the whole way.
+const SLACK: f32 = 0.14;
 /// The top speeds, in m/s.
 pub const DRIVE: f32 = 10.0;
 pub const WALK: f32 = 4.5;
 /// How tall a step a walker climbs, in an engine whose walkers climb.
 pub const STEP: f32 = 0.45;
 
-/// How far to turn the front wheels of a car that goes at `speed`, and its speed as a share of
-/// the top one, below 0 in reverse, to go where a stick points.
-pub fn drive(turn: Quat, speed: f32, stick: Vec3) -> (f32, f32) {
-    let toward = turn.inverse() * stick;
-    let push = stick.length().min(1.0);
-    if push < 0.05 {
-        return (0.0, 0.0);
-    }
-    let off = toward.x.atan2(toward.z);
+/// How far to turn the front wheels of a car that goes at `speed`, to the left above 0, and its
+/// speed as a share of the top one, below 0 in reverse. `stick` is as its driver sees it: ahead
+/// along z and to the left along x.
+pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
+    // A stick goes round in a circle. Halfway between two directions it is all the way in both.
+    let most = stick.x.abs().max(stick.z.abs());
+    let scale = stick.length().min(1.0) / most.max(1e-3);
+    let [side, ahead] = [stick.x, stick.z].map(|part| {
+        // A thumb that means straight ahead is never quite straight.
+        let part = part * scale;
+        ((part.abs() - SLACK).max(0.0) / (1.0 - SLACK)).copysign(part)
+    });
     // The faster it goes the less it steers, so it neither slides nor tips.
     let lock = (WHEELBASE * CORNERING / (speed * speed).max(1.0))
         .atan()
         .min(LOCK);
-    if off.abs() < REVERSE {
-        // It slows down for a sharp turn.
-        let ease = 1.0 - 0.55 * (off.abs() / 1.2).min(1.0);
-        return (off.clamp(-lock, lock), push * ease);
-    }
-    // The tail leads, and turns the other way.
-    let off = off - std::f32::consts::PI.copysign(off);
-    ((-off).clamp(-lock, lock), -push * 0.5)
+    // It slows down for a sharp turn.
+    let ease = 1.0 - 0.55 * side.abs();
+    let pedal = if ahead < 0.0 {
+        ahead * ease * REVERSE
+    } else {
+        // Pushed to a side it does not drive off, but if it moves it rolls on through a turn.
+        let roll = if speed > 1.0 {
+            speed * 0.75 / DRIVE
+        } else {
+            0.0
+        };
+        (ahead * ease).max(roll.min(ROLL * side.abs()))
+    };
+    (side * lock, pedal)
+}
+
+/// How fast a wheel rolls as a share of the car's speed while the front ones are turned by
+/// `lock`: the outer wheels go the longer way round. `at` is where it sits on the car.
+pub fn round(lock: f32, at: Vec3) -> f32 {
+    let bend = lock.tan() / WHEELBASE;
+    Vec2::new(1.0 - bend * at.x, bend * (at.z + WHEELBASE / 2.0)).length()
 }
 
 /// Whether a car that goes at `speed` must brake to change it by `short`.

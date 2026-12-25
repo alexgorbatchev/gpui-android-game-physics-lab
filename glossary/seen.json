@@ -76,7 +76,8 @@
   "G07": {
     "src/painter.rs#pub fn stick(": "df7a6e7329ad",
     "src/lab.rs#const STICK: ": "c69823e4957e",
-    "src/lab.rs#fn stick(": "dcc6a8347420"
+    "src/lab.rs#fn stick(": "dcc6a8347420",
+    "src/sim.rs#pub fn lean(": "57a85fc0bdbb"
   },
   "M01": {
     "src/painter.rs#if let Some([body, finger])": "c1add87242dc"
@@ -228,7 +229,7 @@
   "S17": {
     "src/scene.rs#fn car(": "087fe2cb008c",
     "src/sim.rs#fn right(": "02cc33b0a102",
-    "src/worlds/rig.rs#pub fn drive(": "e1b0d26b8ddc"
+    "src/worlds/rig.rs#pub fn drive(": "7d9f8514f206"
   },
   "S18": {
     "src/scene.rs#fn walker(": "f1a1d64fb995",
@@ -241,7 +242,7 @@
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
     "src/stage.rs#fn furnish(": "2ad09722add3",
-    "src/worlds/box3d.rs#fn work(": "1ea31d8bd722"
+    "src/worlds/box3d.rs#fn work(": "251d5fe7b390"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",

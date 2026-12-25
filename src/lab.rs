@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bevy::math::{Quat, UVec2, Vec2, Vec3};
+use bevy::math::{UVec2, Vec2, Vec3};
 use gpui::{Bounds, Context, Pixels, Point, RenderImage, ScrollHandle, Window, point};
 use gpui_wgpu::{Underlay, set_underlay};
 
@@ -410,14 +410,13 @@ impl Lab {
         self.camera.size - STICK_INSET
     }
 
-    /// Passes the stick on. Up is away from the eye.
+    /// Passes the stick on.
     fn steer(&mut self) {
         let lean = match self.hold {
             Hold::Stick(lean) => lean,
             _ => Vec2::ZERO,
         };
-        let to = Quat::from_rotation_y(self.orbit.yaw) * Vec3::new(lean.x, 0.0, lean.y);
-        self.sim.steer(to);
+        self.sim.lean(lean, self.orbit.yaw);
     }
 
     /// Whether a finger is on the scene.

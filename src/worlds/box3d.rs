@@ -131,16 +131,18 @@ impl Box3d {
                 let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
                 let speed = self.world.body_linear_velocity(id)?;
                 let speed = Vec3::new(speed.x, speed.y, speed.z).dot(turn * Vec3::Z);
-                let (lock, pedal) = rig::drive(turn, speed, *to);
+                let (lock, pedal) = rig::drive(speed, *to);
                 let brakes = pedal == 0.0 || rig::slows(pedal * rig::DRIVE - speed, speed);
                 if pedal != 0.0 {
                     self.world.set_body_awake(id, true)?;
                 }
                 for (k, &wheel) in wheels.iter().enumerate() {
                     let radius = 0.45;
+                    let seat = self.world.joint_local_frame_a(wheel)?.p;
+                    let seat = Vec3::new(seat.x, seat.y, seat.z);
                     self.world.set_wheel_joint_spin_motor_speed(
                         wheel,
-                        pedal * rig::DRIVE * CHASE / radius,
+                        pedal * rig::DRIVE * CHASE * rig::round(lock, seat) / radius,
                     )?;
                     let torque = if brakes {
                         BRAKE

@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
     camera::Orbit,
@@ -450,6 +450,15 @@ impl Sim {
     pub fn driven(&self) -> bool {
         matches!(self.rig, Some(Rig::Car { .. } | Rig::Walker(_)))
             && !matches!(self.tape, Tape::Playing { .. })
+    }
+
+    /// Passes on a stick pushed by `lean`, right and down, before an eye turned by `yaw`. A
+    /// walker goes that way on the screen. In a car, up is the throttle wherever it faces.
+    pub fn lean(&mut self, lean: Vec2, yaw: f32) {
+        self.steer(match self.rig {
+            Some(Rig::Car { .. }) => Vec3::new(-lean.x, 0.0, -lean.y),
+            _ => Quat::from_rotation_y(yaw) * Vec3::new(lean.x, 0.0, lean.y),
+        });
     }
 
     pub fn steer(&mut self, to: Vec3) {

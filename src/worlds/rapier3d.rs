@@ -150,7 +150,7 @@ impl Rapier {
                 }
                 let turn = chassis.position().rotation;
                 let speed = chassis.linvel().dot(turn * Vec3::Z);
-                let (lock, pedal) = rig::drive(turn, speed, *to);
+                let (lock, pedal) = rig::drive(speed, *to);
                 let mass = chassis.mass();
                 let short = pedal * rig::DRIVE - speed;
                 let brakes = pedal == 0.0 || rig::slows(short, speed);

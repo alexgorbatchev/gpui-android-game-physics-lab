@@ -28,7 +28,7 @@
 - In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. The arrows at the bottom left change the level, and all of them are open from the start.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
-- In the Car and Walker scenes, drag the stick at the bottom right. In Box3D, Record at the bottom left starts a recording.
+- In the Car and Walker scenes, drag the stick at the bottom right. The car takes it from the driver's seat: up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The walker goes that way on the screen. In Box3D, Record at the bottom left starts a recording.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
 # How it Really Works

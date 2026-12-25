@@ -78,8 +78,9 @@ pub trait World {
     /// Makes a machine of bodies that are already there, or fills the scene with water or
     /// wind, in an engine that can.
     fn rig(&mut self, _rig: &Rig, _bodies: &[Body]) {}
-    /// Tells the machine what to do until told otherwise. A car or a walker goes the way `to`
-    /// points, as fast as it is long, up to 1. An arm reaches for the point `to`.
+    /// Tells the machine what to do until told otherwise. A walker goes the way `to` points, as
+    /// fast as it is long, up to 1. A car takes `to` as its driver sees it: z is the throttle, or
+    /// reverse below 0, and x turns the wheel to the left. An arm reaches for the point `to`.
     fn steer(&mut self, _to: Vec3) {}
     fn step(&mut self, dt: f32, tweaks: &Tweaks);
     fn pose(&self, body: usize) -> (Vec3, Quat);

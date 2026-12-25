@@ -575,7 +575,7 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower right in the Car and Walker scenes. Dragging its knob drives or walks that way as seen on the screen, and letting go stops. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
+      "A round pad at the lower right in the Car and Walker scenes. In the car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The walker goes the way the knob points on the screen. Letting go stops both. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
     adjustments: [
       ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space and Flight."],
       ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],
