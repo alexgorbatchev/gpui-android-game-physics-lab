@@ -455,6 +455,15 @@ impl Sim {
         self.tape = Tape::Off;
     }
 
+    /// All dice, with half their size.
+    pub fn dice(&self) -> impl Iterator<Item = (usize, f32)> {
+        let all = self.bodies.iter().enumerate();
+        all.filter_map(|(k, body)| match body.shape {
+            crate::scene::Shape::Die(half) => Some((k, half)),
+            _ => None,
+        })
+    }
+
     /// Whether the scene has something for the stick to drive.
     pub fn driven(&self) -> bool {
         matches!(self.rig, Some(Rig::Car { .. } | Rig::Walker(_)))

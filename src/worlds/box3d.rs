@@ -256,7 +256,8 @@ impl World for Box3d {
                 let ball = Sphere::new(boxddd::Vec3::new(0.0, 0.0, 0.0), r);
                 self.world.create_sphere_shape(id, &surface, &ball)
             }
-            Shape::Cuboid(half) => {
+            Shape::Cuboid(_) | Shape::Die(_) => {
+                let half = body.shape.half_extents();
                 let hull = BoxHull::new(half.x, half.y, half.z).expect("a box has size");
                 self.world.create_hull_shape(id, &surface, &hull)
             }

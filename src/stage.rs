@@ -1,5 +1,6 @@
 //! Bevy as a renderer without a window: it draws a scene into a texture on demand.
 
+mod die;
 mod sky;
 
 use bevy::{
@@ -14,14 +15,15 @@ use bevy::{
     ecs::{
         component::Component,
         entity::Entity,
-        query::With,
+        query::{Has, With},
         resource::Resource,
         schedule::IntoScheduleConfigs,
         system::{Res, ResMut},
     },
     light::{
-        CascadeShadowConfigBuilder, DirectionalLight, DirectionalLightShadowMap,
-        GlobalAmbientLight, NotShadowCaster, PointLight,
+        CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLight,
+        DirectionalLightShadowMap, EnvironmentMapLight, GlobalAmbientLight, NotShadowCaster,
+        PointLight,
     },
     material::AlphaMode,
     math::{Quat, UVec2, Vec2, Vec3},
@@ -48,7 +50,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{GLASS, GLOW, LAMP, PALE, Prism, Shape, UNSEEN},
+    scene::{Body, GLASS, GLOW, LAMP, PALE, Prism, Scene, Shape, UNSEEN},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -61,7 +63,14 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DAYLIGHT: Vec3 = Vec3::new(7.0, 16.0, 5.0);
 const SUNLIGHT: Vec3 = Vec3::new(-7.0, 9.0, 14.0);
 
+/// How bright it is, in lux: outdoors, and through the window of the room dice are in.
+const FULL_LIGHT: f32 = 9_000.0;
+const ROOMLIGHT: f32 = 2_700.0;
+
 const AMBIENT: f32 = 420.0;
+
+/// The filmic curves need lookup tables this build leaves out.
+const FILM: Tonemapping = Tonemapping::Reinhard;
 
 #[derive(Component)]
 struct Eye;
@@ -102,6 +111,8 @@ pub struct Stage {
     capsules: Vec<((f32, f32), Handle<Mesh>)>,
     /// Gears and rocks.
     clumps: Vec<(Shape, Handle<Mesh>)>,
+    /// Made for the first scene with dice.
+    dice: Option<die::Dice>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -266,16 +277,11 @@ impl Stage {
             .id();
         world.spawn((
             DirectionalLight {
-                illuminance: 9_000.0,
+                illuminance: FULL_LIGHT,
                 shadow_maps_enabled: true,
                 ..Default::default()
             },
-            CascadeShadowConfigBuilder {
-                num_cascades: 1,
-                maximum_distance: 60.0,
-                ..Default::default()
-            }
-            .build(),
+            covering([0.1, 60.0]),
             Transform::from_translation(DAYLIGHT).looking_at(Vec3::ZERO, Vec3::Y),
         ));
         world.spawn((
@@ -290,8 +296,7 @@ impl Stage {
                 fov: FIELD_OF_VIEW,
                 ..Default::default()
             }),
-            // The filmic curves need lookup tables this build leaves out.
-            Tonemapping::Reinhard,
+            FILM,
             Msaa::Sample4,
         ));
         log::info!("Bevy stage ready in {:?}", start.elapsed());
@@ -304,6 +309,7 @@ impl Stage {
             wheel,
             capsules: Vec::new(),
             clumps: Vec::new(),
+            dice: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -340,6 +346,9 @@ impl Stage {
             self.app.world_mut().despawn(part);
         }
         self.strip(0);
+        if let Some(dice) = &mut self.dice {
+            dice.clear(self.app.world_mut());
+        }
         if let Some(heavens) = self.heavens.take() {
             self.app.world_mut().despawn(heavens.stars);
             self.app.world_mut().despawn(heavens.lights);
@@ -547,22 +556,44 @@ impl Stage {
             let slot = palette::slot(sim, body, tweaks);
             if slot != *worn && !globe {
                 *worn = slot;
-                world
-                    .entity_mut(*prop)
-                    .insert(MeshMaterial3d(self.materials[slot].clone()));
+                let paint = match (&mut self.dice, sim.bodies[body].shape) {
+                    (Some(dice), Shape::Die(_)) => dice.paint(world, slot),
+                    _ => self.materials[slot].clone(),
+                };
+                world.entity_mut(*prop).insert(MeshMaterial3d(paint));
             }
         }
+        let room = self.settle(sim);
+        let world = self.app.world_mut();
         // An eye that goes around a planet would see its night side black.
         let around = self.heavens.as_ref().is_some_and(|all| all.half.is_none());
-        let glow = if around { 1500.0 } else { AMBIENT };
+        let glow = match (around, room) {
+            (true, _) => 1500.0,
+            // The room lights everything by itself.
+            (_, true) => 0.0,
+            _ => AMBIENT,
+        };
         let mut ambient = world.resource_mut::<GlobalAmbientLight>();
         if ambient.brightness != glow {
             ambient.brightness = glow;
         }
         let samples = Msaa::from_samples(tweaks.samples);
-        let mut eyes =
-            world.query_filtered::<(&mut Transform, &mut Msaa, &mut Projection), With<Eye>>();
-        for (mut transform, mut msaa, mut lens) in eyes.iter_mut(world) {
+        let film = if room {
+            // It keeps the colors of what is lit like in a photograph.
+            Tonemapping::KhronosPbrNeutral
+        } else {
+            FILM
+        };
+        let mut eyes = world.query_filtered::<(
+            &mut Transform,
+            &mut Msaa,
+            &mut Projection,
+            &mut Tonemapping,
+        ), With<Eye>>();
+        for (mut transform, mut msaa, mut lens, mut tones) in eyes.iter_mut(world) {
+            if *tones != film {
+                *tones = film;
+            }
             *transform = Transform::from_translation(eye).with_rotation(turn);
             let now = match &*lens {
                 Projection::Perspective(lens) => lens.fov,
@@ -577,8 +608,25 @@ impl Stage {
                 *msaa = samples;
             }
         }
-        let mut suns = world.query::<(&mut DirectionalLight, &mut Transform)>();
-        for (mut sun, mut place) in suns.iter_mut(world) {
+        // Shadows are the sharper the less they have to cover, and a tray is all in one place.
+        let reach = if room {
+            [(eye.z - 7.0).max(0.1), eye.z + 3.0]
+        } else {
+            [0.1, 60.0]
+        };
+        let bright = if room { ROOMLIGHT } else { FULL_LIGHT };
+        let mut suns = world.query::<(
+            &mut DirectionalLight,
+            &mut Transform,
+            &mut CascadeShadowConfig,
+        )>();
+        for (mut sun, mut place, mut cover) in suns.iter_mut(world) {
+            if (cover.minimum_distance, cover.bounds[0]) != (reach[0], reach[1]) {
+                *cover = covering(reach);
+            }
+            if sun.illuminance != bright {
+                sun.illuminance = bright;
+            }
             // In space, rocks would cast theirs on planets far behind them.
             let shadows = tweaks.shadows && !space;
             if sun.shadow_maps_enabled != shadows {
@@ -638,6 +686,24 @@ impl Stage {
     }
 
     fn dress(&mut self, sim: &Sim, body: usize) {
+        let Body {
+            shape,
+            fixed,
+            color,
+            ..
+        } = sim.bodies[body];
+        if let (Shape::Cuboid(half), true) = (shape, fixed)
+            && sim.scene == Scene::Dice
+        {
+            self.dice();
+            let world = self.app.world_mut();
+            let tray = self.dice.as_mut().expect("it was just made");
+            if let Some((mesh, paint)) = tray.tray(world, color, half) {
+                let part = world.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY));
+                self.props.push((part.id(), color as usize));
+                return;
+            }
+        }
         let (mesh, scale) = match sim.bodies[body].shape {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
@@ -646,6 +712,7 @@ impl Stage {
                 (self.clump(shape), Vec3::ONE)
             }
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
+            Shape::Die(half) => (self.dice().mesh.clone(), Vec3::splat(half)),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
@@ -697,6 +764,34 @@ impl Stage {
 }
 
 impl Stage {
+    fn dice(&mut self) -> &mut die::Dice {
+        let world = self.app.world_mut();
+        self.dice.get_or_insert_with(|| die::Dice::new(world))
+    }
+
+    /// Puts dice, if there are any, in a room that they reflect, and shades the floor beneath
+    /// them. Says whether it did.
+    fn settle(&mut self, sim: &Sim) -> bool {
+        let Some(dice) = &mut self.dice else {
+            return false;
+        };
+        let world = self.app.world_mut();
+        let mut eyes = world.query_filtered::<(Entity, Has<EnvironmentMapLight>), With<Eye>>();
+        let (eye, inside) = eyes.single(world).expect("there is one eye");
+        if sim.scene != Scene::Dice {
+            if inside {
+                world.entity_mut(eye).remove::<EnvironmentMapLight>();
+            }
+            return false;
+        }
+        if !inside {
+            world.entity_mut(eye).insert(dice.room.clone());
+        }
+        let places: Vec<_> = sim.dice().map(|(k, half)| (sim.shown(k), half)).collect();
+        dice.ground(world, &places);
+        true
+    }
+
     fn globe(&mut self, kind: u8) -> Handle<Mesh> {
         let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
         meshes.add(sky::globe(kind))
@@ -774,6 +869,17 @@ fn fabric(cloth: &Cloth, paint: Paint) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, list(&normals))
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_indices(Indices::U32(cloth.triangles.concat()))
+}
+
+/// One shadow map for what is this near and this far from the eye.
+fn covering([near, far]: [f32; 2]) -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder {
+        num_cascades: 1,
+        minimum_distance: near,
+        maximum_distance: far,
+        ..Default::default()
+    }
+    .build()
 }
 
 fn rgb(color: u32) -> Color {

@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -30,6 +30,7 @@ boxddd-sys = "0.5"
 avian3d = { version = "0.8", default-features = false, features = ["3d", "parry-f32", "parallel", "xpbd_joints"] }
 bevy = { version = "0.20", default-features = false, features = ["bevy_pbr", "bevy_core_pipeline", "bevy_asset", "bevy_render", "multi_threaded"] }
 image = { version = "0.25", default-features = false }
+half = "2.7"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gpui_platform = { package = "gpui-pre-platform", version = "0.3", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }

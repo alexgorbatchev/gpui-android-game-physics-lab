@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-android-game-physics-lab"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -3673,6 +3673,7 @@ dependencies = [
  "gpui-pre-platform",
  "gpui-pre-wgpu",
  "gpui-screenshots",
+ "half",
  "image",
  "jni 0.22.5",
  "libc",

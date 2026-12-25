@@ -232,6 +232,7 @@ impl World for Avian {
                 Collider::compound(pieces.collect())
             }
             Shape::Cuboid(half) => Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0),
+            Shape::Die(half) => Collider::cuboid(half * 2.0, half * 2.0, half * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
         };
         let mut entity = self.app.world_mut().spawn((

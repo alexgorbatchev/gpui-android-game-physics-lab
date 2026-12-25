@@ -278,6 +278,7 @@ impl World for Rapier {
                 ColliderBuilder::compound(pieces.collect())
             }
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
+            Shape::Die(half) => ColliderBuilder::cuboid(half, half, half),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
             Shape::Wheel(half, r) => {
                 ColliderBuilder::cylinder(half, r).rotation(Vec3::Z * std::f32::consts::FRAC_PI_2)

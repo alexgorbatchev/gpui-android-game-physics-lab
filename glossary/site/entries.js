@@ -511,9 +511,10 @@ export const entries = [
     code: "S31",
     name: "Dice",
     description:
-      "A toy with five dice in a tray. Shaking the phone or tapping rolls them. Once they lie still, the line at the top shows their total, and the strip at the bottom names a pair, a straight, a full house and the like. A die that leans on another is thrown again. Rapier, Box3D and Avian have it.",
+      "A toy with five dice in a tray. They look like polished ivory ones, with round edges, drilled black pips and a red one, on green felt in a walnut tray, and reflect a window. Shaking the phone or tapping rolls them. Once they lie still, the line at the top shows their total, and the strip at the bottom names a pair, a straight, a full house and the like. A die that leans on another is thrown again. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Count", "Five; the player could choose."],
+      ["Material", "Opaque ivory; they could be clear red casino dice with sharp edges."],
       ["Shake", "A firm one rolls them; a softer one could do."],
       ["Keep", "Every roll takes all five; a tap could hold one back."],
     ],

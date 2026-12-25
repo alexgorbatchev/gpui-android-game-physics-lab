@@ -169,7 +169,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "a3fe739a64ee",
+    "src/stage.rs#pub fn new(gpu": "a54ef7e23177",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "b566ea67c356",
@@ -279,19 +279,20 @@
   },
   "S28": {
     "src/games/space.rs": "b6f68707503f",
-    "src/stage/sky.rs": "232d19f2b59f"
+    "src/stage/sky.rs": "7083f7389272"
   },
   "S29": {
     "src/games/flight.rs": "d345fa4dba52",
-    "src/stage/sky.rs": "232d19f2b59f"
+    "src/stage/sky.rs": "7083f7389272"
   },
   "S30": {
     "src/games/labyrinth.rs": "3fafe584216b",
     "src/games/tray.rs": "f745a59cb6e3"
   },
   "S31": {
-    "src/games/dice.rs": "ea4ce4cf3f64",
-    "src/games/tray.rs": "f745a59cb6e3"
+    "src/games/dice.rs": "519848b2da2e",
+    "src/games/tray.rs": "f745a59cb6e3",
+    "src/stage/die.rs": "634d97b188ae"
   },
   "S32": {
     "src/games/fold.rs": "6befd2c33743"

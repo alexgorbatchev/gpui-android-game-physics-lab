@@ -1,7 +1,7 @@
 //! Games on top of the physics engines. A game lays out bodies, gives one a push when the
 //! player lets go, and watches what comes of it. The engine moves everything.
 
-mod dice;
+pub mod dice;
 mod flight;
 mod fold;
 mod golf;

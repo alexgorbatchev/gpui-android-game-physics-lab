@@ -9,7 +9,7 @@ use super::{
 use crate::{
     camera::Orbit,
     feel::EARTH,
-    scene::{Body, Dice, GRASS, PALE, RED, RUBBER, Recipe, Shape, Trim},
+    scene::{Body, Dice, GRASS, PALE, Recipe, Shape},
 };
 
 const COUNT: usize = 5;
@@ -58,7 +58,7 @@ fn inside(height: f32) -> (Vec2, Vec2) {
 }
 
 /// How many pips a side has, and which way it faces.
-fn face(side: u8) -> (u8, Vec3) {
+pub fn face(side: u8) -> (u8, Vec3) {
     let way = SIDES[usize::from(side % 3)];
     if side < 3 {
         (side + 1, way)
@@ -68,7 +68,7 @@ fn face(side: u8) -> (u8, Vec3) {
 }
 
 /// Where the pips of a side are, as shares of a die's half size.
-fn pips(count: u8) -> Vec<Vec2> {
+pub fn pips(count: u8) -> Vec<Vec2> {
     const OFF: f32 = 0.5;
     let pair = |x: f32, y: f32| [Vec2::new(x, y) * OFF, Vec2::new(-x, -y) * OFF];
     let mut spots = Vec::new();
@@ -102,7 +102,7 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
     for k in 0..COUNT {
         let around = Vec2::from_angle(k as f32 / COUNT as f32 * std::f32::consts::TAU + 0.5);
         let at = (low + high) / 2.0 + around * 2.5;
-        let mut die = Body::new(Shape::Cuboid(Vec3::splat(HALF)), at.extend(HALF + 1.5));
+        let mut die = Body::new(Shape::Die(HALF), at.extend(HALF + 1.5));
         let mut any = || luck.spread(3.0);
         die.turn = Quat::from_rotation_x(any()) * Quat::from_rotation_y(any());
         die.color = PALE;
@@ -110,22 +110,6 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
         die.grip = 0.8;
         die.velocity = (-around * 4.0).extend(-2.0);
         recipe.bodies.push(die);
-        for side in 0..6u8 {
-            let (count, way) = face(side);
-            let turn = Quat::from_rotation_arc(Vec3::Z, way);
-            for spot in pips(count) {
-                let size = if count == 1 { 0.21 } else { 0.14 };
-                let mut pip = Trim::new(
-                    first + k,
-                    turn * spot.extend(1.0) * HALF,
-                    Vec3::new(size, size, 0.03) * HALF * 1.2,
-                    if count == 1 { RED } else { RUBBER },
-                );
-                pip.turn = turn;
-                pip.round = true;
-                recipe.trims.push(pip);
-            }
-        }
     }
     let game = Roller {
         height,

@@ -90,7 +90,8 @@ impl World for Rapier {
             | Shape::Wheel(_, r)
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
-            | Shape::Tile(_, r) => {
+            | Shape::Tile(_, r)
+            | Shape::Die(r) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }
             Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],

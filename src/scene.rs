@@ -77,6 +77,8 @@ pub enum Shape {
     /// A slab with a round hole through it, by half its size and the hole's radius. It lies
     /// flat to z. 3D scenes only.
     Tile(Vec3, f32),
+    /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
+    Die(f32),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -209,9 +211,11 @@ impl Shape {
     /// The box around it before it turns.
     pub fn half_extents(self) -> Vec3 {
         match self {
-            Self::Ball(r) | Self::Polygon(_, r) | Self::Rock(_, r) | Self::Globe(_, r) => {
-                Vec3::splat(r)
-            }
+            Self::Ball(r)
+            | Self::Polygon(_, r)
+            | Self::Rock(_, r)
+            | Self::Globe(_, r)
+            | Self::Die(r) => Vec3::splat(r),
             Self::Cuboid(half) | Self::Tile(half, _) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),

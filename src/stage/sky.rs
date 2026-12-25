@@ -134,7 +134,7 @@ impl Sheet {
 }
 
 /// Smooth noise from 0 to 1 with bumps about one apart.
-fn noise(at: Vec3) -> f32 {
+pub fn noise(at: Vec3) -> f32 {
     let cell = at.floor();
     let part = at - cell;
     let part = part * part * (3.0 - 2.0 * part);
@@ -153,11 +153,11 @@ fn noise(at: Vec3) -> f32 {
 }
 
 /// Noise with finer noise on top.
-fn cloud(at: Vec3) -> f32 {
+pub fn cloud(at: Vec3) -> f32 {
     noise(at) * 0.55 + noise(at * 2.1 + 7.0) * 0.28 + noise(at * 4.3 + 3.0) * 0.17
 }
 
-fn smooth(from: f32, to: f32, at: f32) -> f32 {
+pub fn smooth(from: f32, to: f32, at: f32) -> f32 {
     let share = ((at - from) / (to - from)).clamp(0.0, 1.0);
     share * share * (3.0 - 2.0 * share)
 }

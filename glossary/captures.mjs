@@ -194,7 +194,7 @@ export default {
     S28: { source: ["src/games/space.rs", "src/stage/sky.rs"], scene: scene("voyage"), ...phone, seconds: 18, poster: 0.55 },
     S29: { source: ["src/games/flight.rs", "src/stage/sky.rs"], scene: scene("sortie"), ...phone, seconds: 20, poster: 0.62 },
     S30: { source: ["src/games/labyrinth.rs", "src/games/tray.rs"], scene: scene("rolling"), ...phone, seconds: 21, poster: 0.3 },
-    S31: { source: ["src/games/dice.rs", "src/games/tray.rs"], scene: scene("shaking"), ...phone, seconds: 9, poster: 0.13 },
+    S31: { source: ["src/games/dice.rs", "src/games/tray.rs", "src/stage/die.rs"], scene: scene("shaking"), ...phone, seconds: 9, poster: 0.13 },
     S32: { source: ["src/games/fold.rs"], scene: scene("folding"), ...phone, seconds: 10, poster: 0.25 },
     S33: { source: ["src/games/hourglass.rs"], scene: scene("sand"), ...phone, seconds: 16, poster: 0.4 },
     S34: { source: ["src/games/pinball.rs"], scene: scene("flipping"), ...phone, seconds: 16, poster: 0.4 },
