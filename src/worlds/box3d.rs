@@ -218,7 +218,9 @@ impl Box3d {
 
 impl World for Box3d {
     fn add(&mut self, body: &Body) {
-        let kind = if body.fixed {
+        let kind = if body.guided {
+            BodyType::Kinematic
+        } else if body.fixed {
             BodyType::Static
         } else {
             BodyType::Dynamic
@@ -266,7 +268,7 @@ impl World for Box3d {
                 );
                 self.world.create_capsule_shape(id, &surface, &capsule)
             }
-            Shape::Gear(..) | Shape::Rock(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
                 let mut shapes = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<_> = prism.points().map(vector).collect();
                     let hull = Hull::from_points(points, 64).expect("a prism has volume");
@@ -541,6 +543,13 @@ impl World for Box3d {
             .expect(ALIVE);
     }
 
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32) {
+        let to = WorldTransform::new(vector(at).into(), rotation(turn));
+        self.world
+            .set_body_target_transform(self.bodies[body], to, dt, true)
+            .expect(ALIVE);
+    }
+
     fn spin(&mut self, body: usize, rate: Vec3) {
         let id = self.bodies[body];
         self.world.set_body_awake(id, true).expect(ALIVE);
@@ -622,6 +631,18 @@ impl World for Box3d {
         true
     }
 
+    fn tilt(&mut self, gravity: Vec3) {
+        self.world
+            .set_gravity(vector(gravity))
+            .expect("the world is idle");
+    }
+
+    fn rouse(&mut self) {
+        for &id in &self.bodies {
+            self.world.set_body_awake(id, true).expect(ALIVE);
+        }
+    }
+
     fn retune(&mut self, tweaks: &Tweaks) {
         self.tweaks = tweaks.clone();
         let gravity = Vec3::new(tweaks.wind, -tweaks.gravity, 0.0);
@@ -638,8 +659,6 @@ impl World for Box3d {
                 })
                 .expect("Box3D owns the shape");
         }
-        for &id in &self.bodies {
-            self.world.set_body_awake(id, true).expect(ALIVE);
-        }
+        self.rouse();
     }
 }

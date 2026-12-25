@@ -38,15 +38,15 @@ export const entries = [
     code: "B02",
     name: "Dimension switch",
     description:
-      "2D, 3D and Games side by side at the top left. Switching returns to the engine and scene last used there.",
+      "2D, 3D, Games and Toys side by side at the top left. Switching returns to the engine and scene last used there.",
     adjustments: [["Memory", "Each side returns to its last scene; it could keep the same kind of scene instead."]],
-    keywords: "2d 3d games tab space toggle mode flat solid",
+    keywords: "2d 3d games toys tab space toggle mode flat solid",
   },
   {
     code: "B03",
     name: "Engine picker",
     description:
-      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D and in the games. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
+      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D and in the games. Toys have those of 2D or 3D, whichever they are. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
     adjustments: [
       ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
       ["Switching", "Restarts the scene; it could wait for a reset."],
@@ -57,7 +57,7 @@ export const entries = [
     code: "B04",
     name: "Scene picker",
     description:
-      "Every scene of the current dimension, or every game. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
+      "Every scene of the current dimension, every game or every toy. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
     adjustments: [
       ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
       ["Layout", "One strip; it could be a menu or a second row."],
@@ -495,6 +495,70 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S30",
+    name: "Labyrinth",
+    description:
+      "A toy with six levels. Tilting the phone rolls a steel ball through a maze whose dead ends have holes, and the best time counts. The way the phone is held at first is level. The tray leans a little with the phone, as if it had depth, and the phone ticks when the ball hits a wall. Without a motion sensor, dragging tilts the maze. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Level", "Learned once the phone is held still at the start; it could be flat on a table instead."],
+      ["Fall", "Puts the ball back at the start; it could go back to the last corner."],
+      ["Lean", "The tray leans about 9 degrees at most; none would be calmer."],
+    ],
+    keywords: "toy maze marble ball tilt accelerometer motion sensor hole goal level time wood haptic 3d",
+    clip: true,
+  },
+  {
+    code: "S31",
+    name: "Dice",
+    description:
+      "A toy with five dice in a tray. Shaking the phone or tapping rolls them. Once they lie still, the line at the top shows their total, and the strip at the bottom names a pair, a straight, a full house and the like. A die that leans on another is thrown again. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Count", "Five; the player could choose."],
+      ["Shake", "A firm one rolls them; a softer one could do."],
+      ["Keep", "Every roll takes all five; a tap could hold one back."],
+    ],
+    keywords: "toy dice roll shake throw random total pair straight full house yahtzee accelerometer haptic 3d",
+    clip: true,
+  },
+  {
+    code: "S32",
+    name: "Fold",
+    description:
+      "A toy for phones that fold. Two leaves with marbles on them move as the halves of the phone do, so folding it a little and fast tosses the marbles at a star. Each star is a point, and a round lasts 45 seconds from the first move. On a phone that does not fold, or on its outer screen, a tap lifts the leaves. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Gain", "The leaves move 1.6 times as far as the halves; more would ask less of the hinge."],
+      ["Star", "Hangs higher with every point; it could also move."],
+      ["Round", "45 seconds; it could go on without an end."],
+    ],
+    keywords: "toy foldable hinge angle book flap fling toss marbles star catch bounce 3d",
+    clip: true,
+  },
+  {
+    code: "S33",
+    name: "Hourglass",
+    description:
+      "A toy with 460 grains of sand that fall the way the phone is really held. Turning the phone over runs it again, holding it aslant piles the sand to one side, and laying it flat stops it. The phone ticks as grains pass the neck. The line at the top shows how long the sand has run and how much of it is through. Without a motion sensor, a tap turns the glass over. Rapier and Box2D have it.",
+    adjustments: [
+      ["Time", "About 24 seconds on a tall screen and 15 on a wide one; a narrower neck would take longer and jam more."],
+      ["Grains", "460; more would look finer and cost more."],
+    ],
+    keywords: "toy sand timer egg timer grains neck glass turn over upside down gravity accelerometer haptic 2d",
+    clip: true,
+  },
+  {
+    code: "S34",
+    name: "Pinball",
+    description:
+      "A toy with three balls. A thumb on the left or right half of the scene lifts the flipper on that side, and both work at once. Bumpers and slings throw the ball back for points, and lighting the three lamps at the top pays 1000. A shove of the phone nudges the table. Rapier and Box2D have it.",
+    adjustments: [
+      ["Balls", "Three; one more for a high score is a common reward."],
+      ["Nudge", "Free; a real table tilts and ends the ball when shoved too hard."],
+      ["Launch", "A tap, always about as hard; it could be pulled back like a spring."],
+    ],
+    keywords: "toy arcade flipper bumper sling lamp nudge multitouch two thumbs points ball high score 2d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -670,7 +734,7 @@ export const entries = [
     code: "P01",
     name: "Game figures",
     description:
-      "The line over a game: the level's name at the left, and what counts at the right, with the best result so far once there is one. The nerd stats take its place while they are open.",
+      "The line over a game or toy: the level's name at the left, and what counts at the right, with the best result so far once there is one. The nerd stats take its place while they are open.",
     adjustments: [
       ["Background", "None; a dark one would help over a bright scene."],
       ["Best", "Shown for the current level only; a list could show all levels."],
@@ -681,7 +745,7 @@ export const entries = [
     code: "P02",
     name: "Game hint",
     description:
-      "A dark strip near the bottom of a game that says how to play, until the first shot, or what just happened, such as a splash.",
+      "A dark strip near the bottom of a game or toy that says how to play, until the first shot, or what just happened, such as a splash.",
     adjustments: [["Stays", "Until the first shot; it could fade after a few seconds."]],
     keywords: "help instruction message toast how to play tip",
   },

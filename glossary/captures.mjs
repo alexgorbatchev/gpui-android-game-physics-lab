@@ -18,8 +18,8 @@ const phone = { target: box(0, 113, 412, 718), padding: 0 };
 // The lower part of a phone's screen, with the update card.
 const card = box(12, 600, 388, 219);
 
-const spaces = box(12, 8, 150, 44);
-const engines = box(170, 8, 230, 44);
+const spaces = box(12, 8, 186, 44);
+const engines = box(206, 8, 194, 44);
 
 export default {
   root: new URL("..", import.meta.url),
@@ -59,6 +59,7 @@ export default {
     },
     "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(230, 643, 120, 120) } },
     "A level won": { scene: scene("won") },
+    "Tilting a maze": { scene: scene("labyrinth"), parts: { P01: box(6, 119, 400, 28) } },
   },
 
   captures: {
@@ -192,6 +193,11 @@ export default {
     S27: { source: ["src/games/tower.rs"], scene: scene("stacking"), ...phone, seconds: 16, poster: 0.9 },
     S28: { source: ["src/games/space.rs", "src/stage/sky.rs"], scene: scene("voyage"), ...phone, seconds: 18, poster: 0.55 },
     S29: { source: ["src/games/flight.rs", "src/stage/sky.rs"], scene: scene("sortie"), ...phone, seconds: 20, poster: 0.62 },
+    S30: { source: ["src/games/labyrinth.rs", "src/games/tray.rs"], scene: scene("rolling"), ...phone, seconds: 21, poster: 0.3 },
+    S31: { source: ["src/games/dice.rs", "src/games/tray.rs"], scene: scene("shaking"), ...phone, seconds: 9, poster: 0.13 },
+    S32: { source: ["src/games/fold.rs"], scene: scene("folding"), ...phone, seconds: 10, poster: 0.25 },
+    S33: { source: ["src/games/hourglass.rs"], scene: scene("sand"), ...phone, seconds: 16, poster: 0.4 },
+    S34: { source: ["src/games/pinball.rs"], scene: scene("flipping"), ...phone, seconds: 16, poster: 0.4 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

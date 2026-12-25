@@ -75,7 +75,9 @@ impl Rapier {
 
 impl World for Rapier {
     fn add(&mut self, body: &Body) {
-        let kind = if body.fixed {
+        let kind = if body.guided {
+            RigidBodyBuilder::kinematic_position_based()
+        } else if body.fixed {
             RigidBodyBuilder::fixed()
         } else {
             RigidBodyBuilder::dynamic()
@@ -84,7 +86,11 @@ impl World for Rapier {
             ColliderBuilder::convex_hull(corners).expect("the corners are those of a convex shape")
         };
         let colliders = match body.shape {
-            Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
+            Shape::Ball(r)
+            | Shape::Wheel(_, r)
+            | Shape::Rock(_, r)
+            | Shape::Globe(_, r)
+            | Shape::Tile(_, r) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }
             Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
@@ -267,6 +273,11 @@ impl World for Rapier {
         body.set_angvel(0.0, true);
     }
 
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, _: f32) {
+        self.world.bodies[self.bodies[body]]
+            .set_next_kinematic_position(Pose::new(at.truncate(), angle(turn)));
+    }
+
     fn asleep(&self, body: usize) -> bool {
         self.body(body).is_sleeping()
     }
@@ -418,6 +429,14 @@ impl World for Rapier {
                 }
             }
         }
+    }
+
+    fn tilt(&mut self, gravity: Vec3) {
+        self.world.gravity = gravity.truncate();
+    }
+
+    fn rouse(&mut self) {
+        self.world.wake_up_all(true);
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

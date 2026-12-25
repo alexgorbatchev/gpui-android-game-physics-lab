@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 mod android;
 pub mod camera;
+pub mod feel;
 pub mod games;
 pub mod gpu;
 pub mod lab;

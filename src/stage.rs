@@ -48,7 +48,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{GLASS, GLOW, LAMP, PALE, Prism, Shape},
+    scene::{GLASS, GLOW, LAMP, PALE, Prism, Shape, UNSEEN},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -584,7 +584,8 @@ impl Stage {
             if sun.shadow_maps_enabled != shadows {
                 sun.shadow_maps_enabled = shadows;
             }
-            let from = if space { SUNLIGHT } else { DAYLIGHT };
+            let sun = sim.game.as_ref().and_then(|game| game.sun());
+            let from = sun.unwrap_or(if space { SUNLIGHT } else { DAYLIGHT });
             let from = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
             if *place != from {
                 *place = from;
@@ -641,7 +642,9 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ (Shape::Gear(..) | Shape::Rock(..)) => (self.clump(shape), Vec3::ONE),
+            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..)) => {
+                (self.clump(shape), Vec3::ONE)
+            }
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
@@ -666,6 +669,12 @@ impl Stage {
                 .world_mut()
                 .entity_mut(prop)
                 .insert(NotShadowCaster);
+        }
+        if sim.bodies[body].color == UNSEEN {
+            self.app
+                .world_mut()
+                .entity_mut(prop)
+                .insert(Visibility::Hidden);
         }
         self.props.push((prop, slot));
     }

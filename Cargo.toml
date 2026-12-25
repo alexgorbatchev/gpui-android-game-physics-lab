@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.13.1"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -39,9 +39,10 @@ env_logger = "0.11"
 gpui-screenshots = { git = "https://github.com/alexgorbatchev/gpui-screenshots", rev = "16c0c5d2b669f790cd4014b230247a6471589ca1" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/alexgorbatchev/gpui-mobile", rev = "7c2ec01b30178aeb9d06e00907e83f4c20601584", default-features = false }
+gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/alexgorbatchev/gpui-mobile", rev = "8051bd427ed5f0f4c7e9125c47f385e78a6f0c08", default-features = false }
 android-activity = { version = "0.6", features = ["native-activity"] }
 async-channel = "2.5"
+jni = "0.22"
 
 [patch.crates-io]
 # GPUI 0.3.10's renderer plus the external-texture underlay Bevy draws through.

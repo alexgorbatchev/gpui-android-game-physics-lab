@@ -1,19 +1,19 @@
 {
   "B01": {
-    "src/ui.rs#fn header(": "5b8bf341035d"
+    "src/ui.rs#fn header(": "b7ef25a709a6"
   },
   "B02": {
-    "src/ui.rs#let spaces = segments(": "06ace1a27fb0"
+    "src/ui.rs#let spaces = segments(": "534bb60b2848"
   },
   "B03": {
     "src/ui.rs#let engines = segments(": "3a8018c02c0d"
   },
   "B04": {
-    "src/ui.rs#let scenes = segments(": "c07f6de11447",
-    "src/scene.rs#pub fn name(self)": "da6ffe9d4e9e"
+    "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
+    "src/scene.rs#pub fn name(self)": "a2263b238fd0"
   },
   "B05": {
-    "src/ui.rs#fn segments<": "ae301201df37"
+    "src/ui.rs#fn segments<": "b206ff52a774"
   },
   "B06": {
     "src/ui.rs#fn toolbar(": "1e0f97fdf1a9"
@@ -39,8 +39,8 @@
     "src/ui.rs#.tooltip(Tooltip::text(name))": "bf859d98b176"
   },
   "B12": {
-    "src/ui.rs#fn segments<": "ae301201df37",
-    "src/scene.rs#pub fn engines(self)": "596d3b41059c",
+    "src/ui.rs#fn segments<": "b206ff52a774",
+    "src/scene.rs#pub fn engines(self)": "a69197abef78",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -163,7 +163,7 @@
     "src/ui.rs#Tape::Playing { at, steps, dt } => {": "d18eea85bf3e"
   },
   "S01": {
-    "src/painter.rs#pub fn scene(": "a07afc8f4056",
+    "src/painter.rs#pub fn scene(": "f81bb7d2581f",
     "src/scene.rs#fn arena(": "72accf37c79d",
     "src/palette.rs#const BODIES": "c3f0f850d069",
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
@@ -283,6 +283,23 @@
     "src/games/flight.rs": "d345fa4dba52",
     "src/stage/sky.rs": "232d19f2b59f"
   },
+  "S30": {
+    "src/games/labyrinth.rs": "3fafe584216b",
+    "src/games/tray.rs": "f745a59cb6e3"
+  },
+  "S31": {
+    "src/games/dice.rs": "ea4ce4cf3f64",
+    "src/games/tray.rs": "f745a59cb6e3"
+  },
+  "S32": {
+    "src/games/fold.rs": "6befd2c33743"
+  },
+  "S33": {
+    "src/games/hourglass.rs": "96aa4ae6cff8"
+  },
+  "S34": {
+    "src/games/pinball.rs": "fc5e09293f27"
+  },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"
   },
@@ -294,7 +311,7 @@
   },
   "T04": {
     "src/ui.rs#fn row(": "ecd31ffa0195",
-    "src/ui.rs#fn segments<": "ae301201df37"
+    "src/ui.rs#fn segments<": "b206ff52a774"
   },
   "T05": {
     "src/ui.rs#let mut render = vec![": "d50aa62801db"

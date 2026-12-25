@@ -4,11 +4,12 @@
 //! Every scene runs on GPUI's simulated clock, so the same frame comes out each time. Figures
 //! that depend on the machine are replaced with made-up ones.
 
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
+    feel::{EARTH, Feel},
     lab::{Lab, Reach, Tool},
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
@@ -44,7 +45,9 @@ fn main() -> anyhow::Result<()> {
         .scenes(tweaks())
         .scenes(marks())
         .scenes(updates())
+        .scenes(toys())
         .scenes(clips())
+        .scenes(toy_clips())
         .exit_after_capture(true)
         .run()
 }
@@ -67,6 +70,182 @@ fn shot(
             with(driver, |lab| lab.unveil())?;
             step(driver)
         })
+}
+
+/// Runs a toy for `seconds` while the phone feels what `feel` says at each moment.
+fn felt(driver: Hand, seconds: f32, feel: impl Fn(&Sim, f32) -> Feel) -> anyhow::Result<()> {
+    play(driver, 2)?;
+    with(driver, |lab| {
+        lab.show_stats = false;
+        let dt = 1.0 / lab.tweaks.hertz as f32;
+        for k in 0..(seconds / dt) as u32 {
+            lab.sim.feel = feel(&lab.sim, k as f32 * dt);
+            lab.sim.step(dt, &lab.tweaks);
+        }
+        lab.sim.bangs.clear();
+    })?;
+    play(driver, 2)?;
+    whole(driver)
+}
+
+/// A phone held so that `pull` pulls at what is in it.
+fn held(pull: Vec3) -> Feel {
+    Feel {
+        pull: Some(pull),
+        ..Feel::default()
+    }
+}
+
+/// What pulls when it is held in a hand, halfway between upright and flat.
+fn hand() -> Vec3 {
+    Vec3::new(0.0, -0.7, -0.7) * EARTH
+}
+
+/// Toys, played by a phone that is only pretended.
+fn toys() -> Vec<Shot> {
+    use Engine::{Rapier2d, Rapier3d};
+    vec![
+        shot("labyrinth", PHONE, Rapier3d, Setup::Labyrinth, |driver| {
+            with(driver, |lab| lab.turn_to(2))?;
+            felt(driver, 3.0, |_, t| {
+                let lean = if t > 1.0 { 1.6 } else { 0.0 };
+                held(hand() + Vec3::new(lean, 0.0, 0.0))
+            })
+        }),
+        shot("dice", PHONE, Rapier3d, Setup::Dice, |driver| {
+            felt(driver, 6.0, |_, t| {
+                let shake = if (1.0..2.0).contains(&t) { 22.0 } else { 0.0 };
+                let way = Vec3::new((t * 31.0).sin(), (t * 23.0).cos(), (t * 27.0).sin());
+                held(hand() + way * shake)
+            })
+        }),
+        shot("fold", PHONE, Rapier3d, Setup::Fold, |driver| {
+            felt(driver, 4.3, |_, t| Feel {
+                fold: Some(match t {
+                    t if (3.0..3.2).contains(&t) || t > 4.0 => 135.0,
+                    _ => 180.0,
+                }),
+                ..held(hand())
+            })
+        }),
+        shot("hourglass", PHONE, Rapier2d, Setup::Hourglass, |driver| {
+            felt(driver, 7.0, |_, _| held(Vec3::NEG_Y * EARTH))
+        }),
+        shot("pinball", PHONE, Rapier2d, Setup::Pinball, |driver| {
+            play(driver, 2)?;
+            with(driver, |lab| lab.show_stats = false)?;
+            for frame in 0..470 {
+                with(driver, |lab| flip(lab, frame as f32 / 60.0))?;
+                play(driver, 1)?;
+            }
+            Ok(())
+        }),
+    ]
+}
+
+/// The way through the third maze.
+const WAY: [(f32, f32); 16] = [
+    (-3.1, 6.0),
+    (-0.7, 6.0),
+    (1.5, 3.9),
+    (1.5, 3.1),
+    (0.3, 2.1),
+    (-3.2, 2.1),
+    (-3.4, 1.3),
+    (-2.2, -0.2),
+    (-2.2, -2.5),
+    (-3.4, -4.1),
+    (-3.4, -7.0),
+    (1.6, -7.0),
+    (1.6, -6.2),
+    (0.3, -4.9),
+    (0.6, -3.8),
+    (3.7, -3.8),
+];
+
+/// Tilts the phone so that the ball follows `WAY`.
+fn roll(lab: &mut Lab, next: &Cell<usize>) {
+    let sim = &mut lab.sim;
+    let ball = sim.bodies.len() - 1;
+    let (at, speed) = (sim.pose(ball).0.truncate(), sim.velocity(ball).truncate());
+    let mut to = Vec2::new(3.7, -7.2);
+    while let Some(&(x, y)) = WAY.get(next.get()) {
+        to = Vec2::new(x, y);
+        if at.distance(to) > 0.45 {
+            break;
+        }
+        next.set(next.get() + 1);
+        to = Vec2::new(3.7, -7.2);
+    }
+    let want = (to - at).clamp_length_max(1.0) * 2.4;
+    let lean = ((want - speed) * 3.0).clamp_length_max(3.5);
+    let turn = Quat::from_rotation_arc(Vec3::NEG_Z, hand().normalize());
+    let pull = match sim.clock() < 0.6 {
+        true => hand(),
+        false => turn * lean.extend(-EARTH).normalize() * EARTH,
+    };
+    sim.feel = held(pull);
+}
+
+/// Launches the ball and flips it back up when it comes near a flipper.
+fn flip(lab: &mut Lab, t: f32) {
+    let ball = lab.sim.bodies.len() - 1;
+    let (at, speed) = (lab.sim.pose(ball).0, lab.sim.velocity(ball));
+    if t > 0.8 && speed.length() < 0.01 {
+        lab.press(Vec2::new(300.0, 500.0));
+        lab.release();
+    }
+    let low = lab.sim.pose(ball - 1).0.y;
+    let near = at.y < low + 0.8 && speed.y < 8.0 && at.x.abs() < 1.9;
+    let thumb = Vec2::new(206.0 + 100.0 * at.x.signum(), 600.0);
+    lab.sim.feel = Feel {
+        fingers: Some(if near { vec![thumb] } else { Vec::new() }),
+        ..held(hand())
+    };
+}
+
+/// Clips of the toys.
+fn toy_clips() -> Vec<Shot> {
+    use Engine::{Rapier2d, Rapier3d};
+    vec![
+        shot("rolling", PHONE, Rapier3d, Setup::Labyrinth, |driver| {
+            with(driver, |lab| lab.turn_to(2))?;
+            plain(0)(driver)?;
+            let next = Cell::new(0);
+            film(driver, "rolling", 21.0, |lab, _| roll(lab, &next))
+        }),
+        shot("shaking", PHONE, Rapier3d, Setup::Dice, |driver| {
+            felt(driver, 5.0, |_, _| held(hand()))?;
+            film(driver, "shaking", 9.0, |lab, t| {
+                let hard = (0.6..1.5).contains(&t) || (5.0..5.9).contains(&t);
+                let way = Vec3::new((t * 31.0).sin(), (t * 23.0).cos(), (t * 27.0).sin());
+                lab.sim.feel = held(hand() + way * if hard { 24.0 } else { 0.0 });
+            })
+        }),
+        shot("folding", PHONE, Rapier3d, Setup::Fold, |driver| {
+            plain(0)(driver)?;
+            film(driver, "folding", 10.0, |lab, t| {
+                let beat = (t - 0.8).max(0.0) % 1.5;
+                let up = (beat / 0.2).min((0.45 - beat) / 0.25).max(0.0);
+                lab.sim.feel = Feel {
+                    fold: Some(180.0 - up * 50.0),
+                    ..held(hand())
+                };
+            })
+        }),
+        shot("sand", PHONE, Rapier2d, Setup::Hourglass, |driver| {
+            plain(0)(driver)?;
+            film(driver, "sand", 16.0, |lab, t| {
+                // Turned over after half of it, in most of a second.
+                let turn = ((t - 9.0) / 0.8).clamp(0.0, 1.0) * std::f32::consts::PI;
+                lab.sim.feel = held(Vec3::new(turn.sin(), -turn.cos(), 0.0) * EARTH);
+            })
+        }),
+        shot("flipping", PHONE, Rapier2d, Setup::Pinball, |driver| {
+            plain(0)(driver)?;
+            film(driver, "flipping", 16.0, flip)
+        }),
+    ]
 }
 
 /// Lets the scene run for `frames` frames.
@@ -745,7 +924,7 @@ fn clips() -> Vec<Shot> {
             Setup::Tower,
             |driver| {
                 plain(10)(driver)?;
-                let last = std::cell::Cell::new(f32::NAN);
+                let last = Cell::new(f32::NAN);
                 film(driver, "stacking", 16.0, |lab, _| {
                     let hook = lab.sim.ropes().first().map(|[hook, _]| hook.x + hook.z);
                     let off = hook.unwrap_or(f32::NAN);

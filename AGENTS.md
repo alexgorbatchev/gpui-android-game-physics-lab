@@ -24,6 +24,7 @@ Verify a visual or touch change in the running app on Android as well as the des
 - Both devices must request the adapter-specific texture format feature. Without it Bevy's pipelines fail validation and 3D shows only a clear color.
 - GPUI turns a finger's drag into scrolling unless a listener claims it at touch-down. The scene and the tweak sliders each claim theirs.
 - Stop requesting frames while the Android window is inactive.
+- Never call Java while GPUI paints. GPUI paints on stacks of its own, and Java may take such a call for a stack overflow. `src/android.rs` has a thread for these calls.
 
 ## Interface glossary
 

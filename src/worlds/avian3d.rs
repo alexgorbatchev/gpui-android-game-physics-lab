@@ -210,7 +210,9 @@ impl Avian {
 
 impl World for Avian {
     fn add(&mut self, body: &Body) {
-        let kind = if body.fixed {
+        let kind = if body.guided {
+            RigidBody::Kinematic
+        } else if body.fixed {
             RigidBody::Static
         } else {
             RigidBody::Dynamic
@@ -221,7 +223,7 @@ impl World for Avian {
             | Shape::Wheel(_, r)
             | Shape::Cup(r, _)
             | Shape::Globe(_, r) => Collider::sphere(r),
-            Shape::Gear(..) | Shape::Rock(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = Collider::convex_hull(&points).expect("a prism has volume");
@@ -462,6 +464,20 @@ impl World for Avian {
         wake(world, entity);
     }
 
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32) {
+        let (from, was) = self.pose(body);
+        let by = turn * was.inverse();
+        // The short way around.
+        let by = if by.w < 0.0 { -by } else { by };
+        let entity = self.bodies[body];
+        let world = self.app.world_mut();
+        world.entity_mut(entity).insert((
+            LinearVelocity((at - from) / dt),
+            AngularVelocity(by.to_scaled_axis() / dt),
+        ));
+        wake(world, entity);
+    }
+
     fn spin(&mut self, body: usize, rate: Vec3) {
         let entity = self.bodies[body];
         let world = self.app.world_mut();
@@ -536,6 +552,17 @@ impl World for Avian {
                     .flat_map(|manifold| &manifold.points)
                     .map(|point| point.point),
             );
+        }
+    }
+
+    fn tilt(&mut self, gravity: Vec3) {
+        self.app.world_mut().insert_resource(Gravity(gravity));
+    }
+
+    fn rouse(&mut self) {
+        let world = self.app.world_mut();
+        for &body in &self.bodies {
+            wake(world, body);
         }
     }
 

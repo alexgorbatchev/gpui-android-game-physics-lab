@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-android-game-physics-lab"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "android-activity",
  "anyhow",
@@ -3674,6 +3674,7 @@ dependencies = [
  "gpui-pre-wgpu",
  "gpui-screenshots",
  "image",
+ "jni 0.22.5",
  "libc",
  "log",
  "rapier2d",
@@ -3964,7 +3965,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-mobile"
 version = "0.1.0"
-source = "git+https://github.com/alexgorbatchev/gpui-mobile?rev=7c2ec01b30178aeb9d06e00907e83f4c20601584#7c2ec01b30178aeb9d06e00907e83f4c20601584"
+source = "git+https://github.com/alexgorbatchev/gpui-mobile?rev=8051bd427ed5f0f4c7e9125c47f385e78a6f0c08#8051bd427ed5f0f4c7e9125c47f385e78a6f0c08"
 dependencies = [
  "accesskit_android",
  "android-activity",

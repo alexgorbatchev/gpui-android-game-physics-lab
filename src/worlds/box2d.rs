@@ -79,7 +79,9 @@ impl Box2d {
 
 impl World for Box2d {
     fn add(&mut self, body: &Body) {
-        let kind = if body.fixed {
+        let kind = if body.guided {
+            BodyDef::kinematic()
+        } else if body.fixed {
             BodyDef::static_body()
         } else {
             BodyDef::dynamic()
@@ -97,7 +99,11 @@ impl World for Box2d {
         };
         let own = surface(body.layer);
         let shapes = match body.shape {
-            Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
+            Shape::Ball(r)
+            | Shape::Wheel(_, r)
+            | Shape::Rock(_, r)
+            | Shape::Globe(_, r)
+            | Shape::Tile(_, r) => {
                 let ball = Circle::new(Vec2::ZERO, r);
                 vec![self.world.create_circle_shape(id, own, ball)]
             }
@@ -291,6 +297,16 @@ impl World for Box2d {
         body.set_awake(true);
     }
 
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32) {
+        let mut body = self.body_mut(body);
+        let (from, was) = (body.position(), body.rotation());
+        // The short way around.
+        let by = Quat::from_rotation_z(angle(turn) - was.s.atan2(was.c));
+        body.set_awake(true);
+        body.set_linear_velocity(Vec2::new((at.x - from.x) / dt, (at.y - from.y) / dt));
+        body.set_angular_velocity(angle(by) / dt);
+    }
+
     fn asleep(&self, body: usize) -> bool {
         !self.body(body).is_awake()
     }
@@ -341,6 +357,14 @@ impl World for Box2d {
             ..Default::default()
         });
         true
+    }
+
+    fn tilt(&mut self, gravity: Vec3) {
+        self.world.set_gravity(Vec2::new(gravity.x, gravity.y));
+    }
+
+    fn rouse(&mut self) {
+        self.wake();
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

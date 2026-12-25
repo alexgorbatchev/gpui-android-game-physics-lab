@@ -17,14 +17,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 150,
+        "width": 186,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 170,
+        "x": 206,
         "y": 8,
-        "width": 230,
+        "width": 194,
         "height": 44
       },
       {
@@ -95,14 +95,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 150,
+        "width": 186,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 170,
+        "x": 206,
         "y": 8,
-        "width": 230,
+        "width": 194,
         "height": 44
       },
       {
@@ -520,6 +520,21 @@ export const screens = [
         "y": 652,
         "width": 388,
         "height": 167
+      }
+    ]
+  },
+  {
+    "name": "Tilting a maze",
+    "file": "tilting-a-maze.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "P01",
+        "x": 6,
+        "y": 119,
+        "width": 400,
+        "height": 28
       }
     ]
   }

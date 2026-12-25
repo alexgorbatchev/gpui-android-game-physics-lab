@@ -258,7 +258,9 @@ fn meets(ray: Ray, [a, b, c]: [Vec3; 3]) -> Option<f32> {
 
 impl World for Rapier {
     fn add(&mut self, body: &Body) {
-        let kind = if body.fixed {
+        let kind = if body.guided {
+            RigidBodyBuilder::kinematic_position_based()
+        } else if body.fixed {
             RigidBodyBuilder::fixed()
         } else {
             RigidBodyBuilder::dynamic()
@@ -267,7 +269,7 @@ impl World for Rapier {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) | Shape::Globe(_, r) => {
                 ColliderBuilder::ball(r)
             }
-            Shape::Gear(..) | Shape::Rock(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = SharedShape::convex_hull(&points).expect("a prism has volume");
@@ -532,6 +534,11 @@ impl World for Rapier {
         body.set_angvel(Vec3::ZERO, true);
     }
 
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, _: f32) {
+        self.world.bodies[self.bodies[body]]
+            .set_next_kinematic_position(Pose::from_parts(at, turn));
+    }
+
     fn spin(&mut self, body: usize, rate: Vec3) {
         self.world.bodies[self.bodies[body]].set_angvel(rate, true);
     }
@@ -682,6 +689,14 @@ impl World for Rapier {
             body.wake_up();
         }
         false
+    }
+
+    fn tilt(&mut self, gravity: Vec3) {
+        self.world.gravity = gravity;
+    }
+
+    fn rouse(&mut self) {
+        self.world.wake_up_all(true);
     }
 
     fn retune(&mut self, tweaks: &Tweaks) {

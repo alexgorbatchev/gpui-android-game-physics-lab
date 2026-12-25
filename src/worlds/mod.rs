@@ -89,6 +89,8 @@ pub trait World {
     fn push(&mut self, body: usize, velocity: Vec3);
     /// Moves the body and stops it.
     fn place(&mut self, body: usize, at: Vec3, turn: Quat);
+    /// Takes a guided body there during the next step of `dt` seconds.
+    fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32);
     /// Sets how fast it turns, in radians a second about each axis, and wakes it.
     fn spin(&mut self, _body: usize, _rate: Vec3) {}
     /// Moves the body, which keeps its velocity and how it turns.
@@ -140,6 +142,10 @@ pub trait World {
     fn seek(&mut self, _step: u32) {}
     /// Returns from the recording to where the scene really is.
     fn resume(&mut self) {}
+    /// Makes everything fall along `gravity`, in m/s², until the next `retune`. Wakes nothing.
+    fn tilt(&mut self, gravity: Vec3);
+    /// Wakes everything.
+    fn rouse(&mut self);
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }

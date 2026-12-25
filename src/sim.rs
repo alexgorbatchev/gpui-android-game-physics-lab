@@ -6,6 +6,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
     camera::Orbit,
+    feel::Feel,
     games::{self, Field, Game},
     scene::{self, Body, Dice, FLAT_HALF_WIDTH, Layer, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
@@ -91,6 +92,10 @@ pub struct Sim {
     pub game: Option<Box<dyn Game>>,
     /// Bangs that nothing showed yet: where, and how far they reach.
     pub bangs: Vec<(Vec3, f32)>,
+    /// What the phone feels, for toys.
+    pub feel: Feel,
+    /// The hardest knock that the hand did not feel yet, up to 1.
+    pub knock: f32,
     tape: Tape,
     /// Seconds of the scene since it began.
     clock: f32,
@@ -159,6 +164,8 @@ impl Sim {
             works,
             game,
             bangs: Vec::new(),
+            feel: Feel::default(),
+            knock: 0.0,
             tape: Tape::Off,
             clock: 0.0,
             rolled: 0.0,
@@ -234,6 +241,8 @@ impl Sim {
                 bodies: &mut self.bodies,
                 trims: &mut self.trims,
                 bangs: &mut self.bangs,
+                feel: &self.feel,
+                knock: &mut self.knock,
             };
             game.step(field, dt, tweaks.gravity);
         } else {
@@ -492,7 +501,12 @@ impl Sim {
     /// From where the eye looks at the scene at first.
     pub fn orbit(&self) -> Orbit {
         let game = self.game.as_ref();
-        game.map_or(Orbit::default(), |game| game.orbit())
+        let mut orbit = game.map_or(Orbit::default(), |game| game.orbit());
+        if self.scene == Scene::Fold && self.feel.across {
+            // Its leaves lie the way the phone's halves do.
+            orbit.yaw += std::f32::consts::FRAC_PI_2;
+        }
+        orbit
     }
 
     /// The finger that plays the game lifted.
@@ -503,6 +517,8 @@ impl Sim {
                 bodies: &mut self.bodies,
                 trims: &mut self.trims,
                 bangs: &mut self.bangs,
+                feel: &self.feel,
+                knock: &mut self.knock,
             });
         }
     }

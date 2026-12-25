@@ -11,6 +11,7 @@ use gpui_wgpu::{Underlay, set_underlay};
 
 use crate::{
     camera::{Camera, Orbit},
+    feel::{self, Feel},
     games::{self, Reach as Touch},
     gpu::{self, Gpu},
     painter::{Painter, Shock},
@@ -46,11 +47,13 @@ pub enum Tab {
     Flat,
     Solid,
     Games,
+    Toys,
 }
 
 impl Tab {
     pub fn of(scene: Scene) -> Self {
         match scene.space() {
+            _ if scene.toy() => Self::Toys,
             Space::Flat => Self::Flat,
             Space::Solid if scene.game() => Self::Games,
             Space::Solid => Self::Solid,
@@ -111,7 +114,7 @@ pub struct Lab {
     /// How far the bar of scenes is scrolled.
     pub strip: ScrollHandle,
     /// The scene each tab last showed, to return to.
-    last_seen: [(Engine, Scene); 3],
+    last_seen: [(Engine, Scene); 4],
     /// The level each game is at.
     levels: Vec<(Scene, usize)>,
     pub records: Records,
@@ -130,6 +133,8 @@ pub struct Lab {
     /// Where blasts went off, how far they reached, and when.
     blasts: Vec<(Vec3, f32, Instant)>,
     single: bool,
+    /// Whether the phone was told to feel for a toy.
+    listening: bool,
     /// When the last frame was drawn, by the app's clock. Holds and blasts run on it, so a
     /// screenshot can put them at any moment.
     drawn: Instant,
@@ -164,6 +169,7 @@ impl Lab {
                 (Engine::Rapier2d, Scene::Pile),
                 (Engine::Rapier3d, Scene::Heap),
                 (Engine::Rapier3d, Scene::Siege),
+                (Engine::Rapier3d, Scene::Labyrinth),
             ],
             levels: Vec::new(),
             records: Records::default(),
@@ -183,6 +189,7 @@ impl Lab {
             hold: Hold::Nothing,
             blasts: Vec::new(),
             single: false,
+            listening: false,
             drawn: now,
             image: None,
             tweaks,
@@ -296,7 +303,9 @@ impl Lab {
     fn build(&mut self, engine: Engine, scene: Scene, height: f32) {
         let height = height.max(scene.least_height());
         let same = (self.sim.scene, self.sim.level) == (scene, self.level(scene));
+        let feel = std::mem::take(&mut self.sim.feel);
         self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
+        self.sim.feel = feel;
         self.view = self.sim.view();
         // Another try is seen as the last one was.
         if !same && (scene.game() || self.sim.game.is_some()) {
@@ -483,6 +492,7 @@ impl Lab {
             ),
         };
         self.steer();
+        self.touch(vec(bounds.origin), area, window);
 
         let tick = if self.paused {
             if std::mem::take(&mut self.single) {
@@ -502,6 +512,10 @@ impl Lab {
 
         for (center, reach) in std::mem::take(&mut self.sim.bangs) {
             self.blasts.push((center, reach, now));
+        }
+        let knock = std::mem::take(&mut self.sim.knock);
+        if knock > 0.0 {
+            feel::buzz(knock);
         }
         self.judge();
         let age = |since: &Instant| now.duration_since(*since).as_secs_f32() / FLASH;
@@ -569,6 +583,35 @@ impl Lab {
             self.stats.restart();
         }
         cx.notify();
+    }
+
+    /// Passes on what the phone feels, while a toy plays with it.
+    fn touch(&mut self, origin: Vec2, area: Vec2, window: &Window) {
+        let away = cfg!(target_os = "android") && !window.is_window_active();
+        let listen = self.sim.scene.toy() && !self.paused && !away;
+        if listen != self.listening {
+            self.listening = listen;
+            feel::listen(listen);
+        }
+        if !self.sim.scene.toy() {
+            return;
+        }
+        if let Some(feel) = feel::read() {
+            self.sim.feel = feel;
+        }
+        let Feel { fingers, .. } = &self.sim.feel;
+        let mut down = [false; 2];
+        for at in fingers.iter().flatten().map(|at| *at - origin) {
+            if at.cmpge(Vec2::ZERO).all() && at.cmplt(area).all() {
+                down[usize::from(at.x > area.x / 2.0)] = true;
+            }
+        }
+        if let (None, Hold::Play(_, at)) = (fingers, self.hold) {
+            down[usize::from(at.x > area.x / 2.0)] = true;
+        }
+        if let Some(game) = &mut self.sim.game {
+            game.thumbs(down);
+        }
     }
 
     /// Enters a level that just ended into the records.

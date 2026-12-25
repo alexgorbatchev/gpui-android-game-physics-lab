@@ -1,16 +1,23 @@
 //! Games on top of the physics engines. A game lays out bodies, gives one a push when the
 //! player lets go, and watches what comes of it. The engine moves everything.
 
+mod dice;
 mod flight;
+mod fold;
 mod golf;
+mod hourglass;
+mod labyrinth;
+mod pinball;
 mod siege;
 mod space;
 mod tower;
+mod tray;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
     camera::Orbit,
+    feel::Feel,
     scene::{Body, Recipe, Scene, Trim},
     settings::Tweaks,
     worlds::World,
@@ -23,6 +30,9 @@ pub struct Field<'a> {
     pub trims: &'a mut Vec<Trim>,
     /// Bangs to show: where, and how far they reach.
     pub bangs: &'a mut Vec<(Vec3, f32)>,
+    pub feel: &'a Feel,
+    /// The hardest knock that the hand did not feel yet, up to 1.
+    pub knock: &'a mut f32,
 }
 
 impl Field<'_> {
@@ -38,6 +48,11 @@ impl Field<'_> {
 
     fn speed(&self, body: usize) -> f32 {
         self.world.velocity(body).length()
+    }
+
+    /// Lets the hand feel a knock, as hard as `strength`, up to 1.
+    fn thump(&mut self, strength: f32) {
+        *self.knock = self.knock.max(strength.min(1.0));
     }
 
     /// Takes a body out of the game.
@@ -132,6 +147,8 @@ pub trait Game {
     fn aim(&mut self, _by: Vec2, _yaw: f32) {}
     /// It lifted.
     fn release(&mut self, _field: &mut Field) {}
+    /// Which halves of the screen have a finger on them, left and right.
+    fn thumbs(&mut self, _down: [bool; 2]) {}
     /// The system took it away, which plays nothing.
     fn cancel(&mut self) {}
     /// Where the eye looks, and how near it stands as a share of the usual.
@@ -149,6 +166,10 @@ pub trait Game {
     }
     /// The eye, in a game that moves it itself.
     fn sight(&self) -> Option<Sight> {
+        None
+    }
+    /// Where the light comes from, if not from above a floor.
+    fn sun(&self) -> Option<Vec3> {
         None
     }
     /// How a body is drawn that the engine has turned by `turn`.
@@ -184,6 +205,11 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Tower => Some(tower::build()),
         Scene::Space => Some(space::build(height)),
         Scene::Flight => Some(flight::build()),
+        Scene::Labyrinth => Some(labyrinth::build(level, height)),
+        Scene::Dice => Some(dice::build(height)),
+        Scene::Fold => Some(fold::build()),
+        Scene::Hourglass => Some(hourglass::build(height)),
+        Scene::Pinball => Some(pinball::build(height)),
         _ => None,
     }
 }
@@ -193,6 +219,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
     match scene {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
+        Scene::Labyrinth => &labyrinth::NAMES,
         _ => &[],
     }
 }
@@ -208,7 +235,7 @@ pub fn unit(scene: Scene) -> &'static str {
 /// Whether `new` beats `old` as a record.
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
-        Scene::Tower | Scene::Space | Scene::Flight => new > old,
+        Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
         _ => new < old,
     }
 }

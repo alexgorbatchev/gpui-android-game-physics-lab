@@ -75,6 +75,9 @@ pub struct Painter<'a> {
     pub bounds: Bounds<Pixels>,
 }
 
+/// A ball no bigger than this is drawn without the line that shows how it turns, in meters.
+const SPECK: f32 = 0.14;
+
 impl Painter<'_> {
     fn place(&self, at: Vec3) -> Option<Point<Pixels>> {
         let at = self.camera.project(at)?;
@@ -108,7 +111,10 @@ impl Painter<'_> {
                 self.bodies(&[Layer::Ghost, Layer::Front], window);
                 self.props(works, true, window);
             }
-            None => self.bodies(&[Layer::Front], window),
+            None => {
+                self.bodies(&[Layer::Ghost], window);
+                self.bodies(&[Layer::Front], window);
+            }
         }
         if let Some(water) = self.sim.water() {
             let (top, bottom) = (
@@ -139,7 +145,11 @@ impl Painter<'_> {
             let slot = palette::slot(self.sim, k, self.tweaks);
             let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
             match body.shape {
-                Shape::Ball(r) | Shape::Wheel(_, r) | Shape::Rock(_, r) | Shape::Globe(_, r) => {
+                Shape::Ball(r)
+                | Shape::Wheel(_, r)
+                | Shape::Rock(_, r)
+                | Shape::Globe(_, r)
+                | Shape::Tile(_, r) => {
                     let center = self.flat(at.truncate());
                     if self.sim.works.is_some() {
                         // Dots between shapes would cost the GPU another pass over the screen.
@@ -147,7 +157,8 @@ impl Painter<'_> {
                     } else {
                         self.dot(center, r * scale, rgb(palette::color(slot)), window);
                     }
-                    if !body.fixed {
+                    // It would hide a grain of sand, and stain a polished ball.
+                    if !body.fixed && r > SPECK && !self.sim.scene.toy() {
                         spokes.line(center, corner(r * 0.9, 0.0), 1.5);
                     }
                 }

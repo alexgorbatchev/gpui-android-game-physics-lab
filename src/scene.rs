@@ -50,6 +50,8 @@ pub const RUBBLE: u8 = 32;
 pub const LAMP: u8 = 33;
 pub const HULL: u8 = 34;
 pub const PINK: u8 = 35;
+/// What bodies feel and nobody sees, in 3D only.
+pub const UNSEEN: u8 = 36;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -72,6 +74,9 @@ pub enum Shape {
     Rock(u8, f32),
     /// A planet, by what it looks like and its radius. 3D scenes only.
     Globe(u8, f32),
+    /// A slab with a round hole through it, by half its size and the hole's radius. It lies
+    /// flat to z. 3D scenes only.
+    Tile(Vec3, f32),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -166,6 +171,9 @@ impl Shape {
         if let Self::Rock(kind, reach) = self {
             return clump(kind, reach);
         }
+        if let Self::Tile(half, hole) = self {
+            return tile(half, hole);
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -204,7 +212,7 @@ impl Shape {
             Self::Ball(r) | Self::Polygon(_, r) | Self::Rock(_, r) | Self::Globe(_, r) => {
                 Vec3::splat(r)
             }
-            Self::Cuboid(half) => half,
+            Self::Cuboid(half) | Self::Tile(half, _) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
             // Thin, so that a finger finds what is in front of a gear first.
@@ -224,6 +232,32 @@ impl Shape {
             })
             .collect()
     }
+}
+
+/// Blocks from the edge of a round hole to the edge of a slab, all the way around.
+fn tile(half: Vec3, hole: f32) -> Vec<Prism> {
+    const STEPS: usize = 8;
+    let corners = Shape::corners(4, 1.0).into_iter().map(|at| {
+        // From a diamond to a box.
+        Vec2::from_angle(std::f32::consts::FRAC_PI_4).rotate(at) * 2.0_f32.sqrt() * half.truncate()
+    });
+    let corners: Vec<Vec2> = corners.collect();
+    let rim: Vec<Vec2> = (0..4 * STEPS)
+        .map(|k| {
+            let (from, to) = (corners[k / STEPS], corners[(k / STEPS + 1) % 4]);
+            from.lerp(to, (k % STEPS) as f32 / STEPS as f32)
+        })
+        .collect();
+    (0..rim.len())
+        .map(|k| {
+            let (a, b) = (rim[k], rim[(k + 1) % rim.len()]);
+            Prism {
+                corners: vec![a.normalize() * hole, a, b, b.normalize() * hole],
+                back: -half.z,
+                front: half.z,
+            }
+        })
+        .collect()
 }
 
 /// A core with a block on every side, each a little off the middle, so that no two kinds of
@@ -292,6 +326,8 @@ pub struct Body {
     pub afloat: bool,
     /// Free to leave that depth, if it floats.
     pub roams: bool,
+    /// Goes only where `World::swing` takes it, and pushes what is in its way.
+    pub guided: bool,
     /// Turns about z only, if it floats.
     pub level: bool,
     /// The rest are for flat scenes only.
@@ -315,6 +351,7 @@ impl Body {
             drag: 0.0,
             afloat: false,
             roams: false,
+            guided: false,
             level: false,
             layer: Layer::Front,
             bounce: None,
@@ -328,6 +365,14 @@ impl Body {
         }
     }
 
+    /// Something solid that a game moves.
+    pub fn mover(shape: Shape, at: Vec3) -> Self {
+        Self {
+            guided: true,
+            ..Self::wall(shape, at)
+        }
+    }
+
     pub fn stone(shape: Shape, at: Vec3) -> Self {
         Self {
             color: STONE,
@@ -335,17 +380,17 @@ impl Body {
         }
     }
 
-    fn color(mut self, k: usize) -> Self {
+    pub fn color(mut self, k: usize) -> Self {
         self.color = (k % COLORS as usize) as u8;
         self
     }
 
-    fn density(mut self, density: f32) -> Self {
+    pub fn density(mut self, density: f32) -> Self {
         self.density = density;
         self
     }
 
-    fn angle(mut self, radians: f32) -> Self {
+    pub fn angle(mut self, radians: f32) -> Self {
         self.turn = Quat::from_rotation_z(radians);
         self
     }
@@ -536,10 +581,15 @@ pub enum Scene {
     Tower,
     Space,
     Flight,
+    Labyrinth,
+    Dice,
+    Fold,
+    Hourglass,
+    Pinball,
 }
 
 impl Scene {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 31] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -566,6 +616,11 @@ impl Scene {
         Self::Tower,
         Self::Space,
         Self::Flight,
+        Self::Labyrinth,
+        Self::Dice,
+        Self::Fold,
+        Self::Hourglass,
+        Self::Pinball,
     ];
 
     /// The engines that run it. The others lack what it shows.
@@ -577,7 +632,9 @@ impl Scene {
             | Self::Pyramid
             | Self::Galton
             | Self::Chains
-            | Self::Ragdolls => &[Rapier2d, Box2d],
+            | Self::Ragdolls
+            | Self::Hourglass
+            | Self::Pinball => &[Rapier2d, Box2d],
             Self::Jelly => &[Rapier2d],
             Self::Tank | Self::Breeze => &[Box2d],
             Self::Heap
@@ -590,7 +647,10 @@ impl Scene {
             | Self::Golf
             | Self::Tower
             | Self::Space
-            | Self::Flight => &[Rapier3d, Box3d, Avian3d],
+            | Self::Flight
+            | Self::Labyrinth
+            | Self::Dice
+            | Self::Fold => &[Rapier3d, Box3d, Avian3d],
             Self::Car => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
@@ -626,6 +686,11 @@ impl Scene {
             Self::Tower => "Tower",
             Self::Space => "Space",
             Self::Flight => "Flight",
+            Self::Labyrinth => "Labyrinth",
+            Self::Dice => "Dice",
+            Self::Fold => "Fold",
+            Self::Hourglass => "Hourglass",
+            Self::Pinball => "Pinball",
         }
     }
 
@@ -634,6 +699,14 @@ impl Scene {
         matches!(
             self,
             Self::Siege | Self::Golf | Self::Tower | Self::Space | Self::Flight
+        ) || self.toy()
+    }
+
+    /// Whether it is a game played with what the phone feels.
+    pub fn toy(self) -> bool {
+        matches!(
+            self,
+            Self::Labyrinth | Self::Dice | Self::Fold | Self::Hourglass | Self::Pinball
         )
     }
 
@@ -651,6 +724,8 @@ impl Scene {
     pub fn pace(self) -> f32 {
         match self {
             Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
+            // They say themselves how fast things fall.
+            _ if self.toy() => 1.0,
             _ if self.space() == Space::Solid => 2.0,
             _ => 1.0,
         }
@@ -658,7 +733,7 @@ impl Scene {
 
     /// Whether it is laid out for the shape of the screen.
     pub fn fitted(self) -> bool {
-        self.space() == Space::Flat || self == Self::Space
+        self.space() == Space::Flat || matches!(self, Self::Space | Self::Labyrinth | Self::Dice)
     }
 
     /// The least height of a flat arena that holds it, in meters.
@@ -741,7 +816,7 @@ impl Scene {
             Self::Flags => flags(&mut recipe, count, &mut dice),
             Self::Pulleys => pulleys(&mut recipe, count, &mut dice),
             // `games::build` lays these out.
-            Self::Siege | Self::Golf | Self::Tower | Self::Space | Self::Flight => {}
+            _ => {}
         }
         recipe
     }

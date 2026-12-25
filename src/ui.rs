@@ -84,7 +84,9 @@ impl Render for Lab {
                         area.when(self.sim.records() && self.sim.game.is_none(), |area| {
                             area.child(self.recorder(cx))
                         })
-                        .children(self.score(cx))
+                    })
+                    .when(self.notice().is_none(), |area| {
+                        area.children(self.score(cx))
                     })
                     .children(self.updates.view(&cx.entity(), cx)),
             )
@@ -106,7 +108,12 @@ impl Lab {
         let spaces = segments(
             &lab,
             "space",
-            [("2D", Tab::Flat), ("3D", Tab::Solid), ("Games", Tab::Games)],
+            [
+                ("2D", Tab::Flat),
+                ("3D", Tab::Solid),
+                ("Games", Tab::Games),
+                ("Toys", Tab::Toys),
+            ],
             self.tab(),
             |_| false,
             Lab::enter,
@@ -129,7 +136,8 @@ impl Lab {
             "scene",
             self.scenes().map(|scene| (scene.name(), scene)),
             self.sim.scene,
-            |scene| !supports(engine, scene),
+            // Toys are of both kinds, so half of them always need another engine.
+            |scene| !scene.toy() && !supports(engine, scene),
             Lab::open,
             cx,
         )
@@ -841,7 +849,7 @@ fn segments<T: Copy + PartialEq + 'static>(
             .items_center()
             .justify_center()
             .h(px(TARGET))
-            .px(px(11.0))
+            .px(px(9.0))
             .rounded(theme.radius(Radius::Md))
             .cursor_pointer()
             .text_color(if on { colors.fg } else { muted })
