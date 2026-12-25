@@ -412,7 +412,7 @@ impl World for Avian {
                 }
                 self.ropes = pulleys.len();
             }
-            Rig::Car { .. } | Rig::Arm { .. } | Rig::Water(_) | Rig::Wind => {}
+            Rig::Car(_) | Rig::Arm { .. } | Rig::Water(_) | Rig::Wind => {}
         }
     }
 

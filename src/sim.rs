@@ -285,7 +285,7 @@ impl Sim {
         let pull = ((grab.target - at) * 14.0).clamp_length_max(40.0);
         match &grab.held {
             // A finger can lift a car, but only slowly.
-            Held::Body(k) if matches!(self.rig, Some(Rig::Car { .. })) && lead == Some(*k) => {
+            Held::Body(k) if matches!(self.rig, Some(Rig::Car(_))) && lead == Some(*k) => {
                 let now = self.world.velocity(*k);
                 let gain = (pull.clamp_length_max(HAUL) - now).clamp_length_max(HEAVE * dt);
                 self.world.push(*k, now + gain);
@@ -355,11 +355,11 @@ impl Sim {
 
     /// Sets a car that rolled over back on its wheels, facing the way it was.
     fn right(&mut self, dt: f32) {
-        let Some(Rig::Car { chassis, .. }) = &self.rig else {
+        let Some(Rig::Car(truck)) = &self.rig else {
             return;
         };
-        let (at, turn) = self.world.pose(*chassis);
-        let resting = self.world.velocity(*chassis).length() < 1.0;
+        let (at, turn) = self.world.pose(truck.chassis);
+        let resting = self.world.velocity(truck.chassis).length() < 1.0;
         self.rolled = if resting && (turn * Vec3::Y).y < 0.5 {
             self.rolled + dt
         } else {
@@ -464,17 +464,17 @@ impl Sim {
         })
     }
 
-    /// The truck's chassis and four wheels, including during a replay.
-    pub fn car(&self) -> Option<(usize, [usize; 4])> {
-        match self.rig {
-            Some(Rig::Car { chassis, wheels }) => Some((chassis, wheels)),
+    /// Includes the moving suspension during a replay.
+    pub fn car(&self) -> Option<&scene::truck::Truck> {
+        match &self.rig {
+            Some(Rig::Car(truck)) => Some(truck),
             _ => None,
         }
     }
 
     /// Whether the scene has something for the stick to drive.
     pub fn driven(&self) -> bool {
-        matches!(self.rig, Some(Rig::Car { .. } | Rig::Walker(_)))
+        matches!(self.rig, Some(Rig::Car(_) | Rig::Walker(_)))
             && !matches!(self.tape, Tape::Playing { .. })
     }
 
@@ -482,7 +482,7 @@ impl Sim {
     /// walker goes that way on the screen. In a car, up is the throttle wherever it faces.
     pub fn lean(&mut self, lean: Vec2, yaw: f32) {
         self.steer(match self.rig {
-            Some(Rig::Car { .. }) => Vec3::new(-lean.x, 0.0, -lean.y),
+            Some(Rig::Car(_)) => Vec3::new(-lean.x, 0.0, -lean.y),
             _ => Quat::from_rotation_y(yaw) * Vec3::new(lean.x, 0.0, lean.y),
         });
     }
@@ -509,9 +509,10 @@ impl Sim {
         match rig {
             // As the eye comes in, look at the truck itself. Keeping the two meters of
             // headroom would take it below the bottom of a short screen.
-            Rig::Car { chassis, .. } => {
-                (at(*chassis) + Vec3::Y * (2.0 / zoom.max(1.0).powi(2)), 0.6)
-            }
+            Rig::Car(truck) => (
+                at(truck.chassis) + Vec3::Y * (2.0 / zoom.max(1.0).powi(2)),
+                0.6,
+            ),
             Rig::Walker(body) => (at(*body) + Vec3::Y * 1.8, 0.55),
             Rig::Arm { .. } => (Vec3::Y * 2.8, 0.6),
             Rig::Water(_) => (Vec3::Y * 2.5, 0.9),
@@ -522,11 +523,11 @@ impl Sim {
     /// How far an eye behind the car is turned, and how fast the car goes. `None` without a
     /// car, and while it stands on its nose or tail.
     pub fn behind(&self) -> Option<(f32, f32)> {
-        let Some(Rig::Car { chassis, .. }) = &self.rig else {
+        let Some(Rig::Car(truck)) = &self.rig else {
             return None;
         };
-        let back = self.world.pose(*chassis).1 * Vec3::NEG_Z;
-        let speed = self.world.velocity(*chassis).length();
+        let back = self.world.pose(truck.chassis).1 * Vec3::NEG_Z;
+        let speed = self.world.velocity(truck.chassis).length();
         (back.y.abs() < 0.9).then(|| (back.x.atan2(back.z), speed))
     }
 

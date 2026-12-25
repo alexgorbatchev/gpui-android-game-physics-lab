@@ -14,6 +14,7 @@ use crate::{
 
 mod contraption;
 mod machine;
+pub mod truck;
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
 pub const FLAT_HALF_WIDTH: f32 = 5.0;
@@ -505,11 +506,7 @@ pub struct Water {
 /// What an engine drives or acts on by itself, beyond bodies and plain joints.
 #[derive(Clone, Debug)]
 pub enum Rig {
-    /// Faces z. The front wheels come first.
-    Car {
-        chassis: usize,
-        wheels: [usize; 4],
-    },
+    Car(Box<truck::Truck>),
     /// A capsule that stays upright and goes where it is told.
     Walker(usize),
     /// From the fixed foot to the hand. Each hinge joins a link to the next one.
@@ -527,7 +524,7 @@ impl Rig {
     /// part, and what the eye follows.
     pub fn lead(&self) -> Option<usize> {
         match self {
-            Self::Car { chassis, .. } => Some(*chassis),
+            Self::Car(truck) => Some(truck.chassis),
             Self::Walker(body) => Some(*body),
             Self::Arm { links, .. } => links.last().copied(),
             Self::Pulleys(_) | Self::Water(_) | Self::Wind => None,
@@ -537,7 +534,7 @@ impl Rig {
     /// Whether `body` is a part of the machine.
     pub fn owns(&self, body: usize) -> bool {
         match self {
-            Self::Car { chassis, wheels } => *chassis == body || wheels.contains(&body),
+            Self::Car(truck) => truck.bodies().contains(&body),
             Self::Walker(walker) => *walker == body,
             Self::Arm { links, .. } => links.contains(&body),
             Self::Pulleys(_) | Self::Water(_) | Self::Wind => false,
@@ -1330,27 +1327,7 @@ fn car(recipe: &mut Recipe, count: usize) {
             .bodies
             .push(Body::new(Shape::Cuboid(half), at).color(row).density(0.3));
     }
-    let start = Vec3::new(0.0, 0.0, -13.0);
-    let chassis = recipe.bodies.len();
-    // Low enough to push crates away instead of climbing them.
-    let hull = Shape::Cuboid(Vec3::new(0.75, 0.3, 1.55));
-    recipe.bodies.push(Body {
-        ballast: 0.15,
-        ..Body::new(hull, start + Vec3::Y * 0.68)
-            .color(1)
-            .density(9.0)
-    });
-    let wheels = [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].map(|(x, z)| {
-        let wheel = recipe.bodies.len();
-        let at = start + Vec3::new(x * 0.95, 0.45, z * 1.0);
-        recipe.bodies.push(Body {
-            color: RUBBER,
-            grip: 6.0,
-            ..Body::new(Shape::Wheel(0.15, 0.45), at).density(8.0)
-        });
-        wheel
-    });
-    recipe.rig = Some(Rig::Car { chassis, wheels });
+    truck::build(recipe, Vec3::new(0.0, 0.0, -13.0));
 }
 
 fn walker(recipe: &mut Recipe, count: usize, dice: &mut Dice) {

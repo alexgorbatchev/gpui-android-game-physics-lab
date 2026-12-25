@@ -329,13 +329,13 @@ export const entries = [
     code: "S17",
     name: "Car",
     description:
-      "A Baja trophy truck with knobby tires and a spare strapped to the roll cage. Drive over ramps and a washboard or through walls of crates. The stats hide to clear the road ahead. The camera follows turns. Stop to circle the truck with a finger and zoom in to see the suspension. The truck rights itself if it lands on its roof. Rapier and Box3D have it.",
+      "A Baja trophy truck with a three-meter wheelbase. Drive up one edge of a ramp to see the four-link rear axle tilt under the bed. The front wheels ride on independent double wishbones. The stats hide to clear the road and the camera follows turns. Stop to circle the truck with a finger. It rights itself if it lands on its roof. Rapier and Box3D have it.",
     adjustments: [
       ["Camera", "Comes around behind the car a little late in a turn; it could stay stiffer or lag more."],
       ["Course", "Three ramps and two walls; it could be a closed track."],
     ],
-    keywords: "vehicle trophy truck baja drive wheels tires suspension shocks ramp crates 3d",
-    note: "Parked at 2× zoom",
+    keywords: "vehicle trophy truck baja drive wheels tires suspension shocks axle four-link wishbones ramp crates 3d",
+    note: "Parked at 1.65× zoom",
   },
   {
     code: "S18",

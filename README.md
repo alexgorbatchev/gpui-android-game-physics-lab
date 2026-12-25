@@ -32,7 +32,7 @@
 - In the Labyrinth, the way you hold the phone at first is level; Reset learns it again. In Dice, a tap rolls too. In Fold, a tap lifts the leaves on a phone that does not fold. In Pinball, tap to launch the ball. Where there is no motion sensor, as on a computer, drag to tilt the labyrinth and tap to turn the hourglass over.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
-- In Car, drive a Baja trophy truck with the stick at the bottom right. Up is the throttle wherever the truck faces, down brakes and then reverses, and left and right steer. The stats hide to clear the view of the first ramp. The camera follows turns. Stop, set Zoom to 2× in the tweak panel and drag on empty space to look around the truck.
+- In Car, drive a Baja trophy truck with the stick at the bottom right. Up is the throttle wherever the truck faces, down brakes and then reverses, and left and right steer. The stats hide to clear the view of the first ramp. The camera follows turns. Drive up one edge of a ramp to see the rear axle tilt. Stop, set Zoom to 1.65× in the tweak panel and drag on empty space to look around the truck.
 - In Walker, the walker goes the way the stick points on the screen. In Box3D, Record at the bottom left starts a recording.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
@@ -53,7 +53,7 @@
   | Scene | Rapier | Box2D, Box3D | Avian |
   | :--- | :--- | :--- | :--- |
   | Jelly, cloth | Soft bodies | No | No |
-  | Car | Its vehicle controller | Box3D: wheel joints with suspension, motor and steering | No |
+  | Car | Hinges, ball joints, springs and motors | Box3D: hinges, ball joints, springs and motors | No |
   | Walker | Its character controller, which climbs steps | Box3D: basic mover, which does not | Basic mover, which does not |
   | Robot arm | Jointed links that cannot drift apart | No | No |
   | Water, wind | No | Built in | No |
@@ -70,7 +70,7 @@
 - In Flight, bodies are free in all three directions. The app tells the engine how fast each ship should turn and move, and the engine does it, so a bump throws the ship off for a moment. It also steers ships clear of planets, turns them back 46 meters from the middle, and lets one break at 7.5 meters a second. A ship climbs or dives up to 69 degrees and cannot loop, so the horizon stays put.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.
 - No artwork ships with the dice. When they are first shown, the app computes their mesh with its round edges and drilled pips, the felt, the wood, and the room with a window that they reflect. To the engines they are plain cubes.
-- The truck rides on a box and four wheels. The renderer builds the bodywork, cage and tires when Car first opens. Each frame it fits the suspension arms and shocks between the chassis and the wheel hubs. The spare rides on the cage and adds no mass.
+- The truck has a three-meter wheelbase. Each front wheel steers on a knuckle between two wishbones. Two lower trailing arms and two upper links locate the solid rear axle. The upper links angle inward to keep the axle centered as it tilts. The springs and dampers act on the lower arms. Both engines solve the joints between 18 moving bodies, with extra solver passes at low step rates. The bodywork and spare ride on the chassis and add no mass.
 - The app gives the engines a hand in places: it knocks loose grains that wedge themselves in the neck of the hourglass, throws a die again that leans on another, and limits how fast a ball or marble flies.
 - The best result of each game level stays on the phone until the app is uninstalled; the desktop app forgets it on closing. It counts only while gravity, sideways pull, bounce, friction and time scale are at their defaults.
 - The 3D scenes are laid out in meters but look like models, which at real speed seem to move slowly. So two of their seconds pass in one on the screen, as they would for a model a quarter of the size, and a step rate of 60 Hz takes 120 steps a second. The car, the walker, Space, Flight and the toys run at real speed. The time scale tweak applies on top.

@@ -406,11 +406,11 @@ fn stack(driver: Hand, count: u32) -> anyhow::Result<()> {
     })
 }
 
-/// Circle the parked truck to see the front and let the camera settle at twice the zoom.
+/// Circle the parked truck to see the front with both bumpers in frame.
 fn parked(driver: Hand) -> anyhow::Result<()> {
     plain(100)(driver)?;
     with(driver, |lab| {
-        lab.tweaks.zoom = 2.0;
+        lab.tweaks.zoom = 1.65;
         lab.press(Vec2::new(356.0, 85.0));
         lab.drag(Vec2::new(62.0, 30.0));
         lab.release();
@@ -585,7 +585,8 @@ fn setups() -> Vec<Shot> {
             plain(300)(driver)
         }),
         shot("stick", PHONE, Box3d, Setup::Car, |driver| {
-            driven(driver, 250, |_| Vec3::Z)?;
+            // Catch the truck coming off the ramp before crates obscure the stick.
+            driven(driver, 103, |_| Vec3::Z)?;
             with(driver, |lab| {
                 let at = Vec2::new(PHONE.x, PHONE.y - BARS) - Vec2::splat(82.0);
                 lab.press(at);

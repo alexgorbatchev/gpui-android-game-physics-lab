@@ -154,7 +154,8 @@ export default {
     S17: {
       source: [
         ...setup("fn car(", "pub fn tall("), ...code("sim", "fn right(", "pub fn behind(", "pub fn view("),
-        ...code("lab", "fn trail(", "fn stow("), ...code("worlds/rig", "pub fn drive("),
+        ...code("lab", "fn trail(", "fn stow("), ...code("worlds/rig", "pub fn drive(", "pub fn targets("),
+        "src/scene/truck.rs", "src/stage/truck/suspension.rs",
         "src/stage/truck.rs", "src/stage/truck/body.rs", "src/stage/truck/mesh.rs",
         "src/stage/truck/wheel.rs", "src/stage/light.rs",
       ],

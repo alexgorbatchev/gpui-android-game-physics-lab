@@ -1,11 +1,12 @@
-//! The trophy truck in Car. Its shell and wheels ride on the five bodies the engine
-//! already drives. The control arms and shocks span the changing gaps between them.
+//! The trophy truck in Car. The wheel bearings, axle, control arms and links each
+//! follow the body the engine simulates, even when the scene is playing a recording.
 
 mod body;
 mod mesh;
+mod suspension;
 mod wheel;
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::{
     asset::{Assets, Handle},
@@ -20,7 +21,7 @@ use bevy::{
 };
 
 use super::{light::maps, rgb, sky::smooth};
-use crate::sim::Sim;
+use crate::{scene::truck as rig, sim::Sim};
 use mesh::Skin;
 
 const WHITE: u32 = 0xffffff;
@@ -59,16 +60,11 @@ impl Part {
 
 /// The spare lies against the cage, with its outer face tipped toward the chase camera.
 fn spare() -> Transform {
-    Transform::from_xyz(0.0, 0.46, -1.15)
+    Transform::from_xyz(0.0, 0.53, -rig::HALF_BASE - 0.055)
         .with_rotation(Quat::from_rotation_x(-0.55) * Quat::from_rotation_z(FRAC_PI_2))
 }
 
-fn tower(side: f32, z: f32) -> Vec3 {
-    vec3(0.536 * side, 0.352, z)
-}
-
 struct Corner {
-    arm: Entity,
     shock: Entity,
     shade: Entity,
 }
@@ -77,16 +73,42 @@ struct Corner {
 pub(super) enum Mount {
     Chassis,
     Wheel,
+    Axle,
+    Upright,
+    Knuckle,
+    Wishbone(usize),
+    RearLink(usize),
 }
 
 impl Mount {
     pub fn for_body(sim: &Sim, body: usize) -> Option<Self> {
-        let (chassis, wheels) = sim.car()?;
-        if body == chassis {
-            Some(Self::Chassis)
-        } else {
-            wheels.contains(&body).then_some(Self::Wheel)
+        let car = sim.car()?;
+        if !car.bodies().contains(&body) {
+            return None;
         }
+        if body == car.chassis {
+            return Some(Self::Chassis);
+        }
+        if body == car.axle {
+            return Some(Self::Axle);
+        }
+        for hub in car.front {
+            if body == hub.upright {
+                return Some(Self::Upright);
+            }
+            if body == hub.knuckle {
+                return Some(Self::Knuckle);
+            }
+            if let Some(level) = hub.arms.iter().position(|&k| k == body) {
+                return Some(Self::Wishbone(level));
+            }
+        }
+        for pair in car.rear {
+            if let Some(level) = pair.iter().position(|&k| k == body) {
+                return Some(Self::RearLink(level));
+            }
+        }
+        car.wheels.contains(&body).then_some(Self::Wheel)
     }
 }
 
@@ -98,7 +120,13 @@ pub(super) struct Truck {
     lamps: Part,
     tire: Part,
     rim: Part,
-    arm: Part,
+    axle: Part,
+    upright: Part,
+    knuckle: Part,
+    front: [Part; 2],
+    rear: [Part; 2],
+    shaft: Part,
+    drive: Option<Entity>,
     shock: Part,
     shade: Part,
     corners: Vec<Corner>,
@@ -151,8 +179,14 @@ impl Truck {
             lamps: Part::new(world, body.lamps, lit),
             tire: Part::new(world, tire, rubber),
             rim: Part::new(world, rim, metal.clone()),
-            arm: Part::new(world, wishbone(), metal.clone()),
-            shock: Part::new(world, coilover(), metal),
+            axle: Part::new(world, suspension::axle(), metal.clone()),
+            upright: Part::new(world, suspension::upright(), metal.clone()),
+            knuckle: Part::new(world, suspension::knuckle(), metal.clone()),
+            front: [0, 1].map(|level| Part::new(world, suspension::wishbone(level), metal.clone())),
+            rear: [0, 1].map(|level| Part::new(world, suspension::rear_link(level), metal.clone())),
+            shaft: Part::new(world, suspension::shaft(), metal.clone()),
+            drive: None,
+            shock: Part::new(world, suspension::coilover(), metal),
             shade: Part::new(world, Skin::shade(), shade),
             corners: Vec::new(),
         }
@@ -163,16 +197,27 @@ impl Truck {
         match mount {
             Mount::Chassis => self.paint.finish.clone(),
             Mount::Wheel => self.tire.finish.clone(),
+            _ => self.trim.finish.clone(),
         }
     }
 
     pub fn spawn(&mut self, world: &mut World, mount: Mount) -> Entity {
+        let part = match mount {
+            Mount::Chassis => &self.paint,
+            Mount::Wheel => &self.tire,
+            Mount::Axle => &self.axle,
+            Mount::Upright => &self.upright,
+            Mount::Knuckle => &self.knuckle,
+            Mount::Wishbone(level) => &self.front[level],
+            Mount::RearLink(level) => &self.rear[level],
+        };
+        let frame = part.spawn(world, Transform::IDENTITY);
         if let Mount::Wheel = mount {
-            let tire = self.tire.spawn(world, Transform::IDENTITY);
-            self.rim.attach(world, tire, Transform::IDENTITY);
-            return tire;
+            self.rim.attach(world, frame, Transform::IDENTITY);
         }
-        let frame = self.paint.spawn(world, Transform::IDENTITY);
+        if !matches!(mount, Mount::Chassis) {
+            return frame;
+        }
         let glass = self.glass.attach(world, frame, Transform::IDENTITY);
         world.entity_mut(glass).insert(NotShadowCaster);
         for part in [&self.trim, &self.lamps] {
@@ -181,27 +226,20 @@ impl Truck {
         for part in [&self.tire, &self.rim] {
             part.attach(world, frame, spare());
         }
-        // Bevy removes the links with the chassis on a reset.
+        // Bevy removes these children with the chassis on a reset.
+        self.drive = Some(self.shaft.attach(world, frame, Transform::IDENTITY));
         self.corners.clear();
         for _ in 0..4 {
-            let arm = self.arm.attach(world, frame, Transform::IDENTITY);
             let shock = self.shock.attach(world, frame, Transform::IDENTITY);
             let shade = self.shade.attach(world, frame, Transform::IDENTITY);
             world.entity_mut(shade).insert(NotShadowCaster);
-            self.corners.push(Corner { arm, shock, shade });
+            self.corners.push(Corner { shock, shade });
         }
         frame
     }
 
-    pub fn suspend(
-        &self,
-        world: &mut World,
-        sim: &Sim,
-        chassis: usize,
-        wheels: [usize; 4],
-        shadows: bool,
-    ) {
-        let (at, turn) = sim.shown(chassis);
+    pub fn suspend(&self, world: &mut World, sim: &Sim, car: &rig::Truck, shadows: bool) {
+        let (at, turn) = sim.shown(car.chassis);
         let inverse = turn.inverse();
         let span = |a: Vec3, b: Vec3| {
             let link = b - a;
@@ -209,19 +247,23 @@ impl Truck {
                 .with_rotation(Quat::from_rotation_arc(Vec3::Y, link.normalize_or(Vec3::Y)))
                 .with_scale(vec3(1.0, link.length(), 1.0))
         };
-        for (corner, wheel) in self.corners.iter().zip(wheels) {
-            let seat = sim.bodies[wheel].at - sim.bodies[chassis].at;
-            let (center, spin) = sim.shown(wheel);
-            let hub = inverse * (center - at);
-            let x = seat.x.signum();
-            let inner = vec3(0.28 * x, -0.17, seat.z);
-            let outer = hub - vec3(0.1 * x, 0.035, 0.0);
-            place(world, corner.arm, span(inner, outer));
+        let local = |body, pin| {
+            let (center, rotation) = sim.shown(body);
+            inverse * (center - at + rotation * pin)
+        };
+        if let Some(drive) = self.drive {
+            let input = local(car.axle, Vec3::Z * 0.195);
+            place(world, drive, span(vec3(0.0, -0.18, 0.27), input));
+        }
+        for (k, corner) in self.corners.iter().enumerate() {
+            let shock = car.shocks[k];
             place(
                 world,
                 corner.shock,
-                span(inner.lerp(outer, 0.76), tower(x, seat.z)),
+                span(local(shock.arm, shock.foot), shock.top),
             );
+            let wheel = car.wheels[k];
+            let (center, spin) = sim.shown(wheel);
 
             // Rest the patch on the track, independent of body roll and wheel spin.
             let radius = sim.bodies[wheel].shape.half_extents().y;
@@ -270,42 +312,4 @@ fn reflection(way: Vec3) -> Vec3 {
         .max(0.0)
         .powi(29);
     daylight(way) * (1.0 - wall * 0.95) + Vec3::splat(horizon * 2.6 + cloud * 6.0)
-}
-
-/// Each link runs from zero to one along y. Scaling only that axis keeps the thickness.
-fn wishbone() -> Skin {
-    let mut arm = Skin::default();
-    for z in [-0.21, 0.21] {
-        arm.rod(Vec3::Z * z, Vec3::Y, 0.035, STEEL);
-    }
-    arm.rod(
-        vec3(0.0, 0.47, -0.115),
-        vec3(0.0, 0.47, 0.115),
-        0.023,
-        ALLOY,
-    );
-    arm
-}
-
-fn coilover() -> Skin {
-    let mut shock = Skin::default();
-    shock.rod(Vec3::ZERO, Vec3::Y, 0.022, ALLOY);
-    shock.rod(Vec3::Y * 0.37, Vec3::Y, 0.041, STEEL);
-    for end in [0.12, 0.88] {
-        shock.rod(
-            Vec3::Y * (end - 0.03),
-            Vec3::Y * (end + 0.03),
-            0.078,
-            ORANGE,
-        );
-    }
-    let coil: Vec<_> = (0..=48)
-        .map(|k| {
-            let t = k as f32 / 48.0;
-            let (s, c) = (TAU * 6.0 * t).sin_cos();
-            vec3(0.064 * c, 0.15 + 0.7 * t, 0.064 * s)
-        })
-        .collect();
-    shock.tube(&coil, 0.012, 0xffb620);
-    shock
 }

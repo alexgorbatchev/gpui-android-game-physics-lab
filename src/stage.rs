@@ -543,8 +543,8 @@ impl Stage {
         self.light_up(sim, eye, turn);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
-        if let (Some(truck), Some((chassis, wheels))) = (&self.truck, sim.car()) {
-            truck.suspend(world, sim, chassis, wheels, tweaks.shadows);
+        if let (Some(truck), Some(car)) = (&self.truck, sim.car()) {
+            truck.suspend(world, sim, car, tweaks.shadows);
         }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);

@@ -46,7 +46,7 @@
   "G01": {
     "src/lab.rs#pub fn press(": "a86198a21de7",
     "src/sim.rs#pub fn grab(": "48f94a590256",
-    "src/sim.rs#fn tug(": "f171bff53141"
+    "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "G02": {
     "src/lab.rs#pub fn press(": "a86198a21de7",
@@ -77,7 +77,7 @@
     "src/painter.rs#pub fn stick(": "df7a6e7329ad",
     "src/lab.rs#const STICK: ": "c69823e4957e",
     "src/lab.rs#fn stick(": "dcc6a8347420",
-    "src/sim.rs#pub fn lean(": "57a85fc0bdbb"
+    "src/sim.rs#pub fn lean(": "f33a33751fc9"
   },
   "M01": {
     "src/painter.rs#if let Some([body, finger])": "c1add87242dc"
@@ -172,7 +172,7 @@
     "src/stage.rs#pub fn new(gpu": "ede8bee26521",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
-    "src/sim.rs#pub fn view(": "8ef07b71a904",
+    "src/sim.rs#pub fn view(": "9aee2f6a27c5",
     "src/scene.rs#fn floor(": "ec35e3bb2dfd"
   },
   "S03": {
@@ -227,16 +227,19 @@
     "src/worlds/rig.rs#pub fn breeze(": "72a912206843"
   },
   "S17": {
-    "src/scene.rs#fn car(": "67201d273fe2",
+    "src/scene.rs#fn car(": "4966ccf22c17",
     "src/scene.rs#pub fn tall(": "c2d17a4a2fd1",
-    "src/sim.rs#fn right(": "02cc33b0a102",
-    "src/sim.rs#pub fn behind(": "4a246b43136e",
-    "src/sim.rs#pub fn view(": "8ef07b71a904",
+    "src/sim.rs#fn right(": "02898c23b27a",
+    "src/sim.rs#pub fn behind(": "20f394e062c7",
+    "src/sim.rs#pub fn view(": "9aee2f6a27c5",
     "src/lab.rs#fn trail(": "54d2ce9a4367",
     "src/lab.rs#fn stow(": "9e81f9709213",
     "src/worlds/rig.rs#pub fn drive(": "7d9f8514f206",
-    "src/stage/truck.rs": "fe056c139961",
-    "src/stage/truck/body.rs": "ac9cba2ea99a",
+    "src/worlds/rig.rs#pub fn targets(": "824aa07cb31c",
+    "src/scene/truck.rs": "5a3b7491572e",
+    "src/stage/truck/suspension.rs": "b831e30d68c7",
+    "src/stage/truck.rs": "c0196423c971",
+    "src/stage/truck/body.rs": "40b5136fcbe7",
     "src/stage/truck/mesh.rs": "25c7a26a8b34",
     "src/stage/truck/wheel.rs": "7acaa843a7cc",
     "src/stage/light.rs": "9fa390a9fde2"
@@ -247,12 +250,12 @@
   },
   "S19": {
     "src/scene.rs#fn arm(": "113446d4fdbd",
-    "src/sim.rs#fn tug(": "f171bff53141"
+    "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
     "src/stage.rs#fn furnish(": "2ad09722add3",
-    "src/worlds/box3d.rs#fn work(": "251d5fe7b390"
+    "src/worlds/box3d.rs#fn work(": "666281f3d0fd"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",

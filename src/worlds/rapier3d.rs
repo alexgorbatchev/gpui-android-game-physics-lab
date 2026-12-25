@@ -1,9 +1,6 @@
 use bevy::math::{Mat3, Quat, Vec3};
 use rapier3d::{
-    control::{
-        CharacterAutostep, CharacterLength, DynamicRayCastVehicleController,
-        KinematicCharacterController, WheelTuning,
-    },
+    control::{CharacterAutostep, CharacterLength, KinematicCharacterController},
     math::DVector,
     prelude::*,
 };
@@ -13,7 +10,7 @@ use super::{
     rig::{self, Gait},
 };
 use crate::{
-    scene::{Body, Joint, Rig, Shape, Sheet},
+    scene::{Body, Joint, Rig, Shape, Sheet, truck::Shock},
     settings::Tweaks,
     sim::Ray,
 };
@@ -32,11 +29,6 @@ const HANDFUL: f32 = 0.35;
 /// Where a piece of cloth that fell off the floor is forgotten.
 const ABYSS: f32 = -15.0;
 
-/// How hard the car speeds up and how hard it brakes, in m/s².
-const ENGINE: f32 = 6.5;
-const BRAKE: f32 = 11.0;
-/// How well its tires hold for each unit of friction.
-const TIRES: f32 = 2.5;
 /// How firmly an arm's motors hold it.
 const STIFFNESS: f32 = 220.0;
 const DAMPING: f32 = 26.0;
@@ -45,12 +37,7 @@ const LUNGE: f32 = 1.2;
 
 /// A machine, and what it was last told.
 enum Machine {
-    Car {
-        car: DynamicRayCastVehicleController,
-        /// The bodies that show the wheels, which are only rays.
-        wheels: Vec<usize>,
-        to: Vec3,
-    },
+    Car(rig::Motors),
     Walker(Gait),
     Arm {
         hand: MultibodyJointHandle,
@@ -143,47 +130,30 @@ impl Rapier {
         let world = &mut self.world;
         match &mut self.machine {
             None => {}
-            Some(Machine::Car { car, wheels, to }) => {
-                let chassis = &mut world.bodies[car.chassis];
-                if *to != Vec3::ZERO {
+            Some(Machine::Car(car)) => {
+                let chassis = &mut world.bodies[self.bodies[car.chassis]];
+                if car.to != Vec3::ZERO {
                     chassis.wake_up(true);
                 }
-                let turn = chassis.position().rotation;
-                let speed = chassis.linvel().dot(turn * Vec3::Z);
-                let (lock, pedal) = rig::drive(speed, *to);
-                let mass = chassis.mass();
-                let short = pedal * rig::DRIVE - speed;
-                let brakes = pedal == 0.0 || rig::slows(short, speed);
-                for (k, wheel) in car.wheels_mut().iter_mut().enumerate() {
-                    // The most impulse a step or the force, for each wheel.
-                    (wheel.brake, wheel.engine_force) = if brakes {
-                        (BRAKE * mass * dt / 4.0, 0.0)
-                    } else {
-                        (0.0, short.clamp(-1.0, 1.0) * ENGINE * mass / 4.0)
-                    };
-                    wheel.friction_slip = self.tweaks.friction * TIRES;
-                    if k < 2 {
-                        wheel.steering += (lock - wheel.steering) * (dt * 8.0).min(1.0);
+                let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
+                let targets = car.targets(dt, speed);
+                let torque = if targets.braking { 46.0 } else { 32.0 };
+                for (k, rate) in car.spin.into_iter().zip(targets.rates) {
+                    if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
+                        hinge
+                            .data
+                            .set_motor_velocity(JointAxis::AngX, rate, 1e3)
+                            .set_motor_max_force(JointAxis::AngX, torque);
                     }
                 }
-                let filter = QueryFilter::exclude_kinematic().exclude_rigid_body(car.chassis);
-                let queries = world.broad_phase.as_query_pipeline_mut(
-                    world.narrow_phase.query_dispatcher(),
-                    &mut world.bodies,
-                    &mut world.colliders,
-                    filter,
-                );
-                car.update_vehicle(dt, queries);
-                let turn = world.bodies[car.chassis].position().rotation;
-                let drift = world.bodies[car.chassis].linvel() * dt;
-                for (wheel, body) in car.wheels().iter().zip(wheels) {
-                    let turn = turn
-                        * Quat::from_rotation_y(wheel.steering)
-                        * Quat::from_rotation_x(wheel.rotation);
-                    world.bodies[self.bodies[*body]].set_next_kinematic_position(Pose::from_parts(
-                        wheel.center() + drift,
-                        turn,
-                    ));
+                for (k, angle) in car.steer.into_iter().zip(targets.angles) {
+                    if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
+                        hinge
+                            .data
+                            .set_motor_model(JointAxis::AngX, MotorModel::ForceBased)
+                            .set_motor_position(JointAxis::AngX, angle, 700.0, 17.0)
+                            .set_motor_max_force(JointAxis::AngX, 180.0);
+                    }
                 }
             }
             Some(Machine::Walker(gait)) => {
@@ -441,32 +411,47 @@ impl World for Rapier {
 
     fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
         self.machine = match rig {
-            Rig::Car { chassis, wheels } => {
-                let mut car = DynamicRayCastVehicleController::new(self.bodies[*chassis]);
-                (car.index_up_axis, car.index_forward_axis) = (1, 2);
-                let tuning = WheelTuning {
-                    suspension_stiffness: 40.0,
-                    suspension_compression: 4.5,
-                    suspension_damping: 5.5,
-                    max_suspension_travel: 0.3,
-                    ..Default::default()
-                };
-                for &wheel in wheels {
-                    // The ray starts above the wheel, inside the chassis.
-                    let rest = 0.35;
-                    let from = bodies[wheel].at - bodies[*chassis].at + Vec3::Y * rest;
-                    let radius = bodies[wheel].shape.half_extents().y;
-                    car.add_wheel(from, Vec3::NEG_Y, Vec3::NEG_X, rest, radius, &tuning);
-                    let body = &mut self.world.bodies[self.bodies[wheel]];
-                    body.set_body_type(RigidBodyType::KinematicPositionBased, true);
-                    let collider = body.colliders()[0];
-                    self.world.remove_collider(collider);
+            Rig::Car(truck) => {
+                // The frame spans the wheel wells. Let the arms and tires move through
+                // that space while all parts still strike the track and the crates.
+                let group = InteractionGroups::new(
+                    Group::GROUP_2,
+                    !Group::GROUP_2,
+                    InteractionTestMode::And,
+                );
+                // Hard CCD can stop a single tire mid-step while its bearing travels on.
+                // Predict wheel contacts instead, so the solver reacts through the joints.
+                self.world.integration_parameters.max_ccd_substeps = 0;
+                for k in truck.wheels {
+                    let wheel = &mut self.world.bodies[self.bodies[k]];
+                    wheel.set_allow_fast_rotation(true);
+                    wheel.set_soft_ccd_prediction(0.25);
                 }
-                Some(Machine::Car {
-                    car,
-                    wheels: wheels.to_vec(),
-                    to: Vec3::ZERO,
-                })
+                for k in truck.bodies() {
+                    let handle = self.body(k).colliders()[0];
+                    self.world.colliders[handle].set_collision_groups(group);
+                }
+                for shock in truck.shocks {
+                    let a = self.bodies[truck.chassis];
+                    let b = self.bodies[shock.arm];
+                    let spring = SpringJointBuilder::new(shock.free_length(), 1000.0, 140.0)
+                        .local_anchor1(shock.top)
+                        .local_anchor2(shock.foot)
+                        .contacts_enabled(false);
+                    self.world.insert_impulse_joint(a, b, spring);
+                    // Bump stop and droop strap measure vertical travel in the frame.
+                    let height = shock.span.y;
+                    let stops = GenericJointBuilder::new(JointAxesMask::empty())
+                        .local_anchor1(shock.top)
+                        .local_anchor2(shock.foot)
+                        .limits(
+                            JointAxis::LinY,
+                            [height - Shock::DROOP, height + Shock::BUMP],
+                        )
+                        .contacts_enabled(false);
+                    self.world.insert_impulse_joint(a, b, stops);
+                }
+                Some(Machine::Car(rig::Motors::new(truck)))
             }
             Rig::Walker(body) => {
                 self.world.bodies[self.bodies[*body]]
@@ -500,7 +485,7 @@ impl World for Rapier {
 
     fn steer(&mut self, to: Vec3) {
         match &mut self.machine {
-            Some(Machine::Car { to: told, .. }) => *told = to,
+            Some(Machine::Car(car)) => car.to = to,
             Some(Machine::Walker(gait)) => gait.to = to,
             Some(Machine::Arm { to: told, .. }) => *told = Some(to),
             None => {}
@@ -511,7 +496,14 @@ impl World for Rapier {
         self.work(dt);
         self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = tweaks.substeps as usize;
-        self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
+        if let Some(Machine::Car(car)) = &self.machine {
+            // Keep closed loops together even at a coarse step rate. Only the
+            // island holding the truck needs the extra solver passes.
+            let extra = (dt * 360.0).round() as usize;
+            self.world.bodies[self.bodies[car.chassis]].set_additional_solver_iterations(extra);
+        } else {
+            self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
+        }
         self.world.step();
     }
 
