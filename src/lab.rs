@@ -500,18 +500,6 @@ impl Lab {
         let game = self.sim.game.as_ref();
         let front = game.and_then(|game| game.frame());
         let sight = game.and_then(|game| game.sight());
-        self.camera = match (front, sight) {
-            (Some(half), _) => Camera::front(area, half, self.tweaks.zoom),
-            (None, Some(sight)) => Camera::free(area, sight, self.tweaks.zoom),
-            (None, None) => Camera::new(
-                self.space(),
-                area,
-                self.sim.height(),
-                self.orbit,
-                self.view.0,
-                self.tweaks.zoom / self.view.1,
-            ),
-        };
         self.steer();
         self.touch(vec(bounds.origin), area, window);
 
@@ -524,6 +512,22 @@ impl Lab {
             // A long pause, such as a visit to another app, is not simulated.
             let elapsed = interval.min(Duration::from_millis(250));
             self.sim.advance(elapsed.as_secs_f32(), &self.tweaks)
+        };
+        // A seek or loop can move the truck the whole length of the course.
+        if std::mem::take(&mut self.sim.tape_jumped) && self.sim.car().is_some() {
+            self.view = self.sim.view(self.tweaks.zoom);
+        }
+        self.camera = match (front, sight) {
+            (Some(half), _) => Camera::front(area, half, self.tweaks.zoom),
+            (None, Some(sight)) => Camera::free(area, sight, self.tweaks.zoom),
+            (None, None) => Camera::new(
+                self.space(),
+                area,
+                self.sim.height(),
+                self.orbit,
+                self.view.0,
+                self.tweaks.zoom / self.view.1,
+            ),
         };
         let mut costs = Costs {
             physics: tick.cost,

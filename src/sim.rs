@@ -97,6 +97,8 @@ pub struct Sim {
     /// The hardest knock that the hand did not feel yet, up to 1.
     pub knock: f32,
     tape: Tape,
+    /// Playback changed position since the last frame. A following camera must catch up at once.
+    pub(crate) tape_jumped: bool,
     /// Seconds of the scene since it began.
     clock: f32,
     /// Seconds a car has been off its wheels.
@@ -167,6 +169,7 @@ impl Sim {
             feel: Feel::default(),
             knock: 0.0,
             tape: Tape::Off,
+            tape_jumped: false,
             clock: 0.0,
             rolled: 0.0,
             soft,
@@ -196,7 +199,10 @@ impl Sim {
     pub fn advance(&mut self, elapsed: f32, tweaks: &Tweaks) -> Tick {
         if let Tape::Playing { at, steps, dt } = &mut self.tape {
             let start = Instant::now();
-            *at = (*at + elapsed * tweaks.speed / *dt) % (*steps as f32 + 1.0);
+            let next = *at + elapsed * tweaks.speed / *dt;
+            let length = *steps as f32 + 1.0;
+            self.tape_jumped |= next >= length;
+            *at = next % length;
             self.world.seek(*at as u32);
             return Tick {
                 cost: start.elapsed().as_secs_f32() * 1000.0,
@@ -223,6 +229,7 @@ impl Sim {
     pub fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         if let Tape::Playing { at, steps, .. } = &mut self.tape {
             *at = (at.floor() + 1.0) % (*steps as f32 + 1.0);
+            self.tape_jumped |= *at == 0.0;
             self.world.seek(*at as u32);
             return;
         }
@@ -431,7 +438,9 @@ impl Sim {
     /// Ends the recording and plays it from the start. `dt` is what each step of it took.
     pub fn rewind(&mut self, dt: f32) {
         self.release();
-        self.tape = match self.world.rewind() {
+        let recording = self.world.rewind();
+        self.tape_jumped = recording.is_some();
+        self.tape = match recording {
             Some(steps) => Tape::Playing {
                 at: 0.0,
                 steps,
@@ -444,6 +453,7 @@ impl Sim {
     /// Shows the recording at `share` of its length.
     pub fn scrub(&mut self, share: f32) {
         if let Tape::Playing { at, steps, .. } = &mut self.tape {
+            self.tape_jumped = true;
             *at = (share.clamp(0.0, 1.0) * *steps as f32).round();
             self.world.seek(*at as u32);
         }
@@ -452,6 +462,7 @@ impl Sim {
     /// Leaves the recording and goes on from where the scene was when it ended.
     pub fn resume(&mut self) {
         self.world.resume();
+        self.tape_jumped = true;
         self.tape = Tape::Off;
     }
 

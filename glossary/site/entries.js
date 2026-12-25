@@ -805,7 +805,7 @@ export const entries = [
     code: "R03",
     name: "Replay bar",
     description:
-      "The bar while a recording plays, over and over, with a slider to any moment and the time. End replay returns to the scene where it was left.",
+      "The bar shows the time and lets you drag to any moment in a looping recording. In Car, the camera stays with the truck when you skip ahead or the recording starts over. End replay returns to the scene where it was left.",
     adjustments: [
       ["Touch", "The scene only turns during a replay; bodies cannot be moved."],
       ["Speed", "Plays at the speed it was recorded; it could offer slow motion."],
