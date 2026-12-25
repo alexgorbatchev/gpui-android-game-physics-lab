@@ -498,10 +498,24 @@ impl Sim {
         }
     }
 
+    /// How far an eye behind the car is turned, and how fast the car goes. `None` without a
+    /// car, and while it stands on its nose or tail.
+    pub fn behind(&self) -> Option<(f32, f32)> {
+        let Some(Rig::Car { chassis, .. }) = &self.rig else {
+            return None;
+        };
+        let back = self.world.pose(*chassis).1 * Vec3::NEG_Z;
+        let speed = self.world.velocity(*chassis).length();
+        (back.y.abs() < 0.9).then(|| (back.x.atan2(back.z), speed))
+    }
+
     /// From where the eye looks at the scene at first.
     pub fn orbit(&self) -> Orbit {
         let game = self.game.as_ref();
         let mut orbit = game.map_or(Orbit::default(), |game| game.orbit());
+        if let Some((yaw, _)) = self.behind() {
+            orbit.yaw = yaw;
+        }
         if self.scene == Scene::Fold && self.feel.across {
             // Its leaves lie the way the phone's halves do.
             orbit.yaw += std::f32::consts::FRAC_PI_2;

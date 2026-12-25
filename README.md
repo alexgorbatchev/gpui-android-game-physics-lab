@@ -32,7 +32,7 @@
 - In the Labyrinth, the way you hold the phone at first is level; Reset learns it again. In Dice, a tap rolls too. In Fold, a tap lifts the leaves on a phone that does not fold. In Pinball, tap to launch the ball. Where there is no motion sensor, as on a computer, drag to tilt the labyrinth and tap to turn the hourglass over.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
-- In the Car and Walker scenes, drag the stick at the bottom right. The car takes it from the driver's seat: up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The walker goes that way on the screen. In Box3D, Record at the bottom left starts a recording.
+- In the Car and Walker scenes, drag the stick at the bottom right. The car takes it from the driver's seat: up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The camera swings around behind it, and once it stands still you can circle it as usual. The walker goes that way on the screen. In Box3D, Record at the bottom left starts a recording.
 - Pause, step once, reset, and open the stats or the tweak panel at the bottom right.
 
 # How it Really Works

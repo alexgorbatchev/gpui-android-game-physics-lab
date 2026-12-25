@@ -152,7 +152,7 @@ export default {
       ...short,
     },
     S17: {
-      source: [...setup("fn car("), ...code("sim", "fn right("), ...code("worlds/rig", "pub fn drive(")],
+      source: [...setup("fn car("), ...code("sim", "fn right("), ...code("sim", "pub fn behind("), ...code("lab", "fn trail("), ...code("worlds/rig", "pub fn drive(")],
       scene: scene("car"),
       ...low,
     },

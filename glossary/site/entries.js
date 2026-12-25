@@ -329,9 +329,9 @@ export const entries = [
     code: "S17",
     name: "Car",
     description:
-      "A heavy car with grippy tires, to drive over ramps and a washboard and through walls of crates. The camera follows it, and a car on its roof is set back on its wheels. Rapier and Box3D have it.",
+      "A heavy car with grippy tires, to drive over ramps and a washboard and through walls of crates. The camera swings around behind it as it turns, and stays where a finger puts it while the car stands still. A car on its roof is set back on its wheels. Rapier and Box3D have it.",
     adjustments: [
-      ["Camera", "Follows at a fixed angle; it could turn with the car."],
+      ["Camera", "Comes around behind the car a little late in a turn; it could stay stiffer or lag more."],
       ["Course", "Three ramps and two walls; it could be a closed track."],
     ],
     keywords: "vehicle drive wheels suspension ramp crates 3d",

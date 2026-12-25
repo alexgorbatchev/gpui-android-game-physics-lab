@@ -512,7 +512,7 @@ fn setups() -> Vec<Shot> {
         shot("tank", SHORT, Box2d, Setup::Tank, plain(500)),
         shot("breeze", SHORT, Box2d, Setup::Breeze, plain(110)),
         shot("car", LOW, Rapier3d, Setup::Car, |driver| {
-            driven(driver, 200, |_| Vec3::Z)
+            driven(driver, 70, |_| Vec3::Z)
         }),
         shot("walker", LOW, Rapier3d, Setup::Walker, |driver| {
             driven(driver, 100, |_| Vec3::NEG_Z)

@@ -229,6 +229,8 @@
   "S17": {
     "src/scene.rs#fn car(": "087fe2cb008c",
     "src/sim.rs#fn right(": "02cc33b0a102",
+    "src/sim.rs#pub fn behind(": "4a246b43136e",
+    "src/lab.rs#fn trail(": "54d2ce9a4367",
     "src/worlds/rig.rs#pub fn drive(": "7d9f8514f206"
   },
   "S18": {

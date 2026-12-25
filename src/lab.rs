@@ -1,6 +1,7 @@
 //! The app: what is running, what a finger does to it, and one frame of it.
 
 use std::{
+    f32::consts::{PI, TAU},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -37,6 +38,9 @@ const STICK: f32 = 58.0;
 const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
 /// How fast the 3D eye catches up with what it follows, a second.
 const CHASE: f32 = 5.0;
+/// How quickly it comes around behind a car that goes at least this many m/s, per second.
+const TRAIL: f32 = 2.6;
+const BRISK: f32 = 3.0;
 
 /// How near a finger must land to the ball it plays, in points.
 const NEARBY: f32 = 90.0;
@@ -304,11 +308,14 @@ impl Lab {
         let height = height.max(scene.least_height());
         let same = (self.sim.scene, self.sim.level) == (scene, self.level(scene));
         let feel = std::mem::take(&mut self.sim.feel);
+        // Games and the car choose where the eye stands, which suits no other scene.
+        let placed = |sim: &Sim| sim.game.is_some() || sim.behind().is_some();
+        let left = placed(&self.sim);
         self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
         self.sim.feel = feel;
         self.view = self.sim.view();
-        // Another try is seen as the last one was.
-        if !same && (scene.game() || self.sim.game.is_some()) {
+        // Another try is seen as the last one was, but a car faces the way it did at first.
+        if !same && (left || placed(&self.sim)) || self.sim.behind().is_some() {
             self.orbit = self.sim.orbit();
         }
         self.broke = None;
@@ -428,6 +435,19 @@ impl Lab {
         self.sim.lean(lean, self.orbit.yaw);
     }
 
+    /// Swings the eye around behind a car that drives. Around one that stands still, it stays
+    /// where a finger turned it.
+    fn trail(&mut self, dt: f32) {
+        let held = self.paused || matches!(self.hold, Hold::Orbit(_) | Hold::Body);
+        let Some((yaw, speed)) = self.sim.behind().filter(|_| !held) else {
+            return;
+        };
+        // Slowly at first, so that setting off does not jerk it around.
+        let share = 1.0 - (-dt * TRAIL * ((speed - 0.5) / BRISK).clamp(0.0, 1.0)).exp();
+        let off = (yaw - self.orbit.yaw + PI).rem_euclid(TAU) - PI;
+        self.orbit.yaw += off * share;
+    }
+
     /// Whether a finger is on the scene.
     pub fn holding(&self) -> bool {
         !matches!(self.hold, Hold::Nothing)
@@ -476,6 +496,7 @@ impl Lab {
         let (focus, near) = self.sim.view();
         let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
         self.view = (self.view.0.lerp(focus, share), near);
+        self.trail(interval.as_secs_f32());
         let game = self.sim.game.as_ref();
         let front = game.and_then(|game| game.frame());
         let sight = game.and_then(|game| game.sight());
