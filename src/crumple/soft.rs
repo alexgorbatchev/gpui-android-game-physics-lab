@@ -7,6 +7,8 @@
 //! The method and many of its figures are from Deux Chevaux by markldn, which is calibrated
 //! against a crash test of 1976. See `src/crumple/LICENSE-DEUX-CHEVAUX`.
 
+use std::collections::VecDeque;
+
 use bevy::math::{Mat3, Mat4, Quat, Vec3, Vec4, Vec4Swizzles};
 
 /// Steps a second.
@@ -248,10 +250,10 @@ struct Batch {
     /// The same, but nothing on the side that a beam does not bear.
     floor: Vec4,
     top: Vec4,
-    /// How much of the way they go in one step. Broken ones do nothing.
-    pull: Vec4,
-    /// How much of what swings within them dies down in one step.
-    damp: Vec4,
+    /// How much of the way each end goes in one step. Broken ones do nothing.
+    pull: [Vec4; 2],
+    /// How much of what swings within them each end loses in one step.
+    damp: [Vec4; 2],
 }
 
 const NONE: u32 = u32::MAX;
@@ -259,9 +261,11 @@ const NONE: u32 = u32::MAX;
 /// A soft body. Call `ready` once all of its nodes and beams are there.
 #[derive(Clone, Debug, Default)]
 pub struct Soft {
-    /// Where each node is, and with it one over its mass, in 1/kg.
+    /// Where each node is and how fast it goes. Nothing is in the fourth place.
     at: Vec<Vec4>,
     velocity: Vec<Vec4>,
+    /// One over the mass of each, in 1/kg.
+    light: Vec<f32>,
     /// Where each was before the last step.
     from: Vec<Vec4>,
     /// How far around each node its skin is.
@@ -289,19 +293,45 @@ fn packed(share: f32) -> f32 {
     }
 }
 
+/// Moves batches that share a node apart, so that the processor need not wait for one to end
+/// before it begins with the next.
+fn spread(batches: Vec<Batch>) -> Vec<Batch> {
+    /// How many batches in a row share nothing.
+    const GAP: usize = 6;
+    /// How far ahead to look for one that fits.
+    const AHEAD: usize = 256;
+    let ends = |batch: &Batch| [batch.a, batch.b].concat();
+    let mut left: VecDeque<Batch> = batches.into();
+    let mut all: Vec<Batch> = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let last: Vec<u16> = all.iter().rev().take(GAP).flat_map(ends).collect();
+        let shared = |batch: &Batch| ends(batch).iter().filter(|k| last.contains(k)).count();
+        let ahead = left.len().min(AHEAD);
+        let next = (0..ahead)
+            .find(|&k| shared(&left[k]) == 0)
+            .or_else(|| (0..ahead).min_by_key(|&k| shared(&left[k])));
+        all.extend(next.and_then(|k| left.remove(k)));
+    }
+    all
+}
+
 impl Batch {
     /// Takes what beam `k` is now into its place.
-    fn take(&mut self, lane: usize, beam: &Beam, at: &[Vec4], h: f32) {
+    fn take(&mut self, lane: usize, beam: &Beam, light: &[f32], h: f32) {
         self.rest[lane] = beam.rest;
         self.half[lane] = 0.5 / beam.rest;
         self.square[lane] = 1.0 / (beam.rest * beam.rest);
         if beam.alive {
-            let weight = at[beam.a as usize].w + at[beam.b as usize].w;
+            let ends = [beam.a, beam.b].map(|k| light[k as usize]);
+            let weight = ends[0] + ends[1];
             self.low[lane] = -beam.squeeze * packed(beam.rest / beam.first) / beam.stiff;
             self.high[lane] = beam.stretch / beam.stiff;
             // The softer the beam, the less of the way it goes in one step.
-            self.pull[lane] = 1.0 / (weight + 1.0 / (beam.stiff * h * h));
-            self.damp[lane] = beam.damp / weight;
+            let pull = 1.0 / (weight + 1.0 / (beam.stiff * h * h));
+            for (end, light) in ends.into_iter().enumerate() {
+                self.pull[end][lane] = -2.0 * pull * light;
+                self.damp[end][lane] = -beam.damp / weight * light;
+            }
             (self.floor[lane], self.top[lane]) = (self.low[lane], self.high[lane]);
             match beam.bears {
                 Bears::Both => return,
@@ -309,35 +339,42 @@ impl Batch {
                 Bears::Push => (self.high[lane], self.top[lane]) = (f32::MAX, 0.0),
             }
             // It would drag at what it does not hold.
-            self.damp[lane] = 0.0;
+            self.damp.iter_mut().for_each(|end| end[lane] = 0.0);
         } else {
             self.low[lane] = f32::MIN;
             self.high[lane] = f32::MAX;
             (self.floor[lane], self.top[lane]) = (0.0, 0.0);
-            self.pull[lane] = 0.0;
-            self.damp[lane] = 0.0;
+            let both = self.pull.iter_mut().chain(&mut self.damp);
+            both.for_each(|end| end[lane] = 0.0);
         }
     }
 
-    fn gather(ends: &[u16; 4], all: &[Vec4]) -> Mat4 {
-        let [a, b, c, d] = ends.map(|k| all[usize::from(k)]);
-        Mat4::from_cols(a, b, c, d).transpose()
+    /// What lies between the ends of each beam.
+    fn between(&self, all: &[Vec4]) -> [Vec4; 4] {
+        std::array::from_fn(|k| all[usize::from(self.a[k])] - all[usize::from(self.b[k])])
     }
 
-    fn scatter(ends: &[u16; 4], all: &mut [Vec4], by: Mat4) {
-        let by = by.transpose();
-        for (k, by) in ends
-            .iter()
-            .zip([by.x_axis, by.y_axis, by.z_axis, by.w_axis])
-        {
-            all[usize::from(*k)] += by;
+    /// Moves both ends of each beam along it.
+    fn shift(&self, all: &mut [Vec4], along: &[Vec4; 4], by: [Vec4; 2]) {
+        let by = by.map(|by| by.to_array());
+        for k in 0..4 {
+            all[usize::from(self.a[k])] += along[k] * by[0][k];
+            all[usize::from(self.b[k])] -= along[k] * by[1][k];
         }
     }
 }
 
+/// The dot product of each of four pairs.
+fn dots(one: &[Vec4; 4], two: &[Vec4; 4]) -> Vec4 {
+    let [a, b, c, d] = std::array::from_fn(|k| one[k] * two[k]);
+    let all = Mat4::from_cols(a, b, c, d).transpose();
+    all.x_axis + all.y_axis + all.z_axis
+}
+
 impl Soft {
     pub fn node(&mut self, at: Vec3, mass: f32, radius: f32) -> u32 {
-        self.at.push(at.extend(1.0 / mass));
+        self.at.push(at.extend(0.0));
+        self.light.push(1.0 / mass);
         self.velocity.push(Vec4::ZERO);
         self.radius.push(radius);
         self.hit.push(0.0);
@@ -381,8 +418,8 @@ impl Soft {
             high: Vec4::MAX,
             floor: Vec4::ZERO,
             top: Vec4::ZERO,
-            pull: Vec4::ZERO,
-            damp: Vec4::ZERO,
+            pull: [Vec4::ZERO; 2],
+            damp: [Vec4::ZERO; 2],
         };
         let mut batches: Vec<Batch> = Vec::new();
         for (k, beam) in self.beams.iter().enumerate() {
@@ -413,7 +450,7 @@ impl Soft {
                 }
             }
         }
-        self.batches = batches;
+        self.batches = spread(batches);
         self.from = self.at.clone();
         self.h = 0.0;
     }
@@ -432,11 +469,11 @@ impl Soft {
 
     /// One over the mass of a node, in 1/kg.
     pub fn light(&self, k: usize) -> f32 {
-        self.at[k].w
+        self.light[k]
     }
 
     pub fn put(&mut self, k: usize, at: Vec3) {
-        self.at[k] = at.extend(self.at[k].w);
+        self.at[k] = at.extend(0.0);
     }
 
     pub fn set(&mut self, k: usize, velocity: Vec3) {
@@ -445,7 +482,7 @@ impl Soft {
 
     /// Gives a node an impulse, in newton seconds.
     pub fn push(&mut self, k: usize, impulse: Vec3) {
-        self.velocity[k] += (impulse * self.at[k].w).extend(0.0);
+        self.velocity[k] += (impulse * self.light[k]).extend(0.0);
     }
 
     /// Makes a beam `long` meters at rest.
@@ -463,15 +500,15 @@ impl Soft {
 
     /// Takes a node that nothing holds any more out of the world.
     pub fn drop(&mut self, k: usize) {
-        self.at[k].w = 0.0;
+        self.light[k] = 0.0;
         self.velocity[k] = Vec4::ZERO;
         self.radius[k] = 0.0;
     }
 
     /// Makes all of it faster by the same.
     pub fn waft(&mut self, by: Vec3) {
-        for (velocity, at) in self.velocity.iter_mut().zip(&self.at) {
-            if at.w > 0.0 {
+        for (velocity, light) in self.velocity.iter_mut().zip(&self.light) {
+            if *light > 0.0 {
                 *velocity += by.extend(0.0);
             }
         }
@@ -480,8 +517,9 @@ impl Soft {
     /// Lets everything fall for one step of `h` seconds.
     pub fn fall(&mut self, h: f32, gravity: f32) {
         self.from.clone_from(&self.at);
-        for (at, velocity) in self.at.iter_mut().zip(&mut self.velocity) {
-            if at.w <= 0.0 {
+        let all = self.at.iter_mut().zip(&mut self.velocity);
+        for ((at, velocity), light) in all.zip(&self.light) {
+            if *light <= 0.0 {
                 continue;
             }
             velocity.y -= gravity * h;
@@ -501,7 +539,7 @@ impl Soft {
             for batch in &mut self.batches {
                 for lane in 0..4 {
                     if let Some(beam) = self.beams.get(batch.which[lane] as usize) {
-                        batch.take(lane, beam, &self.at, h);
+                        batch.take(lane, beam, &self.light, h);
                     }
                 }
             }
@@ -509,12 +547,8 @@ impl Soft {
         let count = self.batches.len();
         for k in 0..count {
             let batch = &mut self.batches[k];
-            let one = Batch::gather(&batch.a, &self.at);
-            let two = Batch::gather(&batch.b, &self.at);
-            let along = one - two;
-            let long = along.x_axis * along.x_axis
-                + along.y_axis * along.y_axis
-                + along.z_axis * along.z_axis;
+            let along = batch.between(&self.at);
+            let long = dots(&along, &along);
             // As good as the root, for as little as a beam gives before it flows.
             let mut off = (long * batch.square - Vec4::ONE) * batch.rest * 0.5;
             let mut half = batch.half;
@@ -529,30 +563,15 @@ impl Soft {
                         if broke {
                             self.broken.push(batch.which[lane]);
                         }
-                        batch.take(lane, beam, &self.at, h);
+                        batch.take(lane, beam, &self.light, h);
                         off[lane] = give;
                         half[lane] = 0.5 / long.max(1e-6);
                     }
                 }
             }
             let off = off.clamp(batch.floor, batch.top);
-            let step = off * batch.pull * half * -2.0;
-            let way = Mat4::from_cols(
-                along.x_axis * step,
-                along.y_axis * step,
-                along.z_axis * step,
-                Vec4::ZERO,
-            );
-            let by = |light: Vec4| {
-                Mat4::from_cols(
-                    way.x_axis * light,
-                    way.y_axis * light,
-                    way.z_axis * light,
-                    Vec4::ZERO,
-                )
-            };
-            Batch::scatter(&batch.a, &mut self.at, by(one.w_axis));
-            Batch::scatter(&batch.b, &mut self.at, by(-two.w_axis));
+            let step = off * half;
+            batch.shift(&mut self.at, &along, batch.pull.map(|pull| pull * step));
         }
         for ((velocity, at), from) in self.velocity.iter_mut().zip(&self.at).zip(&self.from) {
             *velocity = (*at - *from) / h;
@@ -563,25 +582,10 @@ impl Soft {
     /// them, nodes move in ways that they will not end up moving.
     pub fn calm(&mut self) {
         for batch in &self.batches {
-            let one = Batch::gather(&batch.a, &self.at);
-            let two = Batch::gather(&batch.b, &self.at);
-            let along = one - two;
-            let swing =
-                Batch::gather(&batch.a, &self.velocity) - Batch::gather(&batch.b, &self.velocity);
-            let swing = swing.x_axis * along.x_axis
-                + swing.y_axis * along.y_axis
-                + swing.z_axis * along.z_axis;
-            let step = -swing * batch.damp * batch.square;
-            let by = |light: Vec4| {
-                Mat4::from_cols(
-                    along.x_axis * light,
-                    along.y_axis * light,
-                    along.z_axis * light,
-                    Vec4::ZERO,
-                )
-            };
-            Batch::scatter(&batch.a, &mut self.velocity, by(step * one.w_axis));
-            Batch::scatter(&batch.b, &mut self.velocity, by(-step * two.w_axis));
+            let along = batch.between(&self.at);
+            let swing = dots(&batch.between(&self.velocity), &along) * batch.square;
+            let by = batch.damp.map(|damp| damp * swing);
+            batch.shift(&mut self.velocity, &along, by);
         }
     }
 
@@ -658,7 +662,10 @@ impl Soft {
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        let all = || self.at.iter().copied().filter(|at| at.w > 0.0);
+        let all = || {
+            let held = self.at.iter().zip(&self.light);
+            held.filter(|(_, light)| **light > 0.0).map(|(at, _)| *at)
+        };
         let low = all().fold(Vec4::MAX, Vec4::min);
         let high = all().fold(Vec4::MIN, Vec4::max);
         (low.xyz(), high.xyz())

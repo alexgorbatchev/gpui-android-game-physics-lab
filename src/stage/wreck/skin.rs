@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::OnceLock};
 
 use bevy::{
     asset::RenderAssetUsages,
-    math::{Mat3, Quat, Vec3},
+    math::{Affine3A, Mat3A, Quat, Vec3, Vec3A},
     mesh::{Indices, Mesh, PrimitiveTopology},
 };
 
@@ -198,7 +198,8 @@ pub struct Frame<'a> {
     pub lattice: &'static Lattice,
     pub wear: &'a Wear,
     pub pose: &'a Pose,
-    pub turns: Vec<Mat3>,
+    /// What moves a point of the car when it was new along with each node.
+    moves: Vec<Affine3A>,
     /// The wheels that are still on, with the turn that takes a point into their axes.
     wheels: Vec<(Vec3, Quat)>,
     /// Of the paint, linear.
@@ -209,14 +210,21 @@ pub struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     pub fn new(make: Make, wear: &'a Wear, pose: &'a Pose, color: Vec3, strain: bool) -> Self {
+        let lattice = lattice(make);
+        let nodes = lattice.nodes.iter().zip(&pose.nodes).zip(&pose.turns);
         Self {
-            lattice: lattice(make),
+            lattice,
             wear,
             pose,
-            turns: pose
-                .turns
-                .iter()
-                .map(|&turn| Mat3::from_quat(turn))
+            moves: nodes
+                .map(|((node, &at), &turn)| {
+                    let turn = Mat3A::from_quat(turn);
+                    let translation = Vec3A::from(at) - turn * Vec3A::from(node.at);
+                    Affine3A {
+                        matrix3: turn,
+                        translation,
+                    }
+                })
                 .collect(),
             wheels: pose
                 .wheels
@@ -284,8 +292,7 @@ impl Panel {
         if let Some(pane) = self.pane {
             return self.glazed(frame, pane);
         }
-        let lattice = frame.lattice;
-        let (hurt, pose, piece) = (frame.wear, frame.pose, self.piece);
+        let (hurt, piece) = (frame.wear, self.piece);
         let count = piece.points.len();
         let mut points = Vec::with_capacity(count);
         let mut normals = Vec::with_capacity(count);
@@ -296,22 +303,22 @@ impl Panel {
         let mut worst = 0.0_f32;
         for k in 0..count {
             let (rest, normal, bond) = (piece.points[k], piece.normals[k], &self.bonds[k]);
-            let (mut at, mut out) = (Vec3::ZERO, Vec3::ZERO);
+            let (mut turn, mut from) = (Mat3A::ZERO, Vec3A::ZERO);
             let mut worn = 0.0;
             for (&node, &share) in bond.nodes.iter().zip(&bond.shares) {
                 if share <= 0.0 {
                     continue;
                 }
-                let node = usize::from(node);
-                let turn = &frame.turns[node];
-                at += (pose.nodes[node] + *turn * (rest - lattice.nodes[node].at)) * share;
-                out += *turn * normal * share;
-                worn += hurt.bent[node] * share;
+                let k = usize::from(node);
+                let node = &frame.moves[k];
+                turn += node.matrix3 * share;
+                from += node.translation * share;
+                worn += hurt.bent[k] * share;
             }
-            let out = out.normalize_or(Vec3::Y);
+            let out = (turn * Vec3A::from(normal)).normalize_or(Vec3A::Y);
             worst = worst.max(worn);
-            points.push(at);
-            normals.push(out);
+            points.push(Vec3::from(from + turn * Vec3A::from(rest)));
+            normals.push(Vec3::from(out));
             wear.push(worn);
         }
         if metal && worst > 0.05 {
@@ -397,30 +404,33 @@ impl Panel {
     /// bend as sharply as its few nodes do, and folds it where it was pushed together.
     fn fold(&self, points: &mut [Vec3], normals: &[Vec3], wear: &[f32]) {
         let count = self.rest.len();
-        let mut spots = vec![Vec3::ZERO; count];
+        let mut spots = vec![Vec3A::ZERO; count];
         let mut soft = vec![0.0_f32; count];
         for (k, &spot) in self.spots.iter().enumerate() {
-            spots[spot as usize] = points[k];
+            spots[spot as usize] = points[k].into();
             soft[spot as usize] = smooth(0.05, 0.35, wear[k]) * 0.8;
         }
         let around =
             |spot: usize| &self.next[self.starts[spot] as usize..self.starts[spot + 1] as usize];
-        for _ in 0..7 {
-            let was = spots.clone();
-            for (spot, at) in spots.iter_mut().enumerate() {
+        let bends = |spot: &usize| soft[*spot] > 0.0 && !around(*spot).is_empty();
+        let bent: Vec<usize> = (0..count).filter(bends).collect();
+        let mut was = spots.clone();
+        for round in 0..7 {
+            if round > 0 {
+                was.clone_from(&spots);
+            }
+            for &spot in &bent {
                 let next = around(spot);
-                if soft[spot] > 0.0 && !next.is_empty() {
-                    let (mut sum, mut whole) = (Vec3::ZERO, 0.0);
-                    for &other in next {
-                        let other = other as usize;
-                        // What tore off elsewhere does not pull.
-                        let far = was[other].distance_squared(was[spot]);
-                        let weight = 1.0 / (1.0 + far * 12.0);
-                        sum += was[other] * weight;
-                        whole += weight;
-                    }
-                    *at = at.lerp(sum / whole, soft[spot]);
+                let (mut sum, mut whole) = (Vec3A::ZERO, 0.0);
+                for &other in next {
+                    let other = other as usize;
+                    // What tore off elsewhere does not pull.
+                    let far = was[other].distance_squared(was[spot]);
+                    let weight = 1.0 / (1.0 + far * 12.0);
+                    sum += was[other] * weight;
+                    whole += weight;
                 }
+                spots[spot] = was[spot].lerp(sum / whole, soft[spot]);
             }
         }
         // How much shorter the sheet got along each axis of the car, around every spot.
@@ -462,7 +472,8 @@ impl Panel {
             let high =
                 short[spot].map(|short| (FOLD / std::f32::consts::PI * short.sqrt()).min(HIGHEST));
             let far = self.folds[k].dot(high) + self.ridge[k] * CREASE * smooth(0.05, 0.8, wear[k]);
-            *at = spots[spot] + out[spot].normalize_or(Vec3::Y) * (far * self.inner[spot]);
+            *at = Vec3::from(spots[spot])
+                + out[spot].normalize_or(Vec3::Y) * (far * self.inner[spot]);
         }
     }
 
