@@ -46,7 +46,7 @@ export default {
       scene: scene("tweaks-solid"),
       parts: { T06: box(12, 741, 140, 40), T07: box(12, 798, 84, 24) },
     },
-    "Driving, with a recorder": { scene: scene("stick"), parts: { R01: box(12, 779, 82, 40) } },
+    "Driving, with a recorder": { scene: scene("stick"), parts: { R01: box(318, 779, 82, 40) } },
     "A replay": { scene: scene("replay") },
     Paused: { scene: scene("paused") },
     "First start of 3D": { scene: scene("starting") },
@@ -55,9 +55,9 @@ export default {
     "Golf, aiming": { scene: scene("golf") },
     "Flying in space": {
       scene: scene("space"),
-      parts: { P01: box(6, 119, 400, 28), G07: box(240, 613, 120, 120) },
+      parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) },
     },
-    "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(230, 643, 120, 120) } },
+    "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) } },
     "A level won": { scene: scene("won") },
     "Tilting a maze": { scene: scene("labyrinth"), parts: { P01: box(6, 119, 400, 28) } },
   },
@@ -278,9 +278,9 @@ export default {
       poster: 0.3,
     },
     G07: {
-      source: [...painter("pub fn stick("), ...code("lab", "const STICK: ", "fn stick("), ...code("sim", "pub fn lean(")],
+      source: [...painter("pub fn stick("), ...code("lab", "const STICK: ", "const STICK_SIZES: ", "pub fn stick(", "fn lean(", "fn steer("), ...code("sim", "pub fn lean(")],
       scene: scene("stick"),
-      target: box(270, 689, 120, 120),
+      target: box(8, 650, 173, 173),
       spotlight: true,
     },
 

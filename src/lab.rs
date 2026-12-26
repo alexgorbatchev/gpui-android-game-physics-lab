@@ -32,10 +32,20 @@ const WARM_UP: u32 = 20;
 const CHARGE: f32 = 1.5;
 /// Seconds a blast stays visible.
 const FLASH: f32 = 0.35;
-/// How far the stick reaches, and how far its middle is from the corner of the scene, in
-/// points.
-const STICK: f32 = 58.0;
-const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
+/// How large the stick is as a share of the scene's shorter side, its smallest and largest
+/// radius, and how far it stays from the edges, in points.
+const STICK: f32 = 0.2;
+const STICK_SIZES: (f32, f32) = (72.0, 96.0);
+const STICK_EDGE: f32 = 12.0;
+/// How much of its radius a finger pushes to lean it all the way.
+const STICK_TRAVEL: f32 = 0.8;
+/// How far up or down it leans for all of the throttle or the brakes, which leaves room to
+/// steer without letting go of them.
+const FULL: f32 = 0.7;
+/// Bends the steering, so that a small push to a side turns a car a little.
+const GENTLE: f32 = 1.4;
+/// The radius of a pad that a game shows by itself.
+const KNOB: f32 = 58.0;
 /// How fast the 3D eye catches up with what it follows, a second.
 const CHASE: f32 = 5.0;
 /// What the eye follows cannot go farther than this between two frames, in meters.
@@ -388,7 +398,7 @@ impl Lab {
     pub fn press(&mut self, at: Vec2) {
         self.strayed = 0.0;
         let ray = self.camera.ray(at);
-        if self.sim.driven() && at.distance(self.stick()) < STICK * 1.25 {
+        if self.sim.driven() && self.on_stick(at) {
             self.hold = Hold::Stick(Vec2::ZERO);
             return self.drag(at);
         }
@@ -408,12 +418,19 @@ impl Lab {
                 Spot::Anywhere => true,
                 Spot::Near(_) => near.is_some_and(|ball| ball.distance(at) < NEARBY),
             };
-            self.hold = if ours {
+            let steers = game.steers();
+            if ours {
                 game.press();
-                Hold::Play(at, at)
-            } else {
-                Hold::Orbit(at)
+            }
+            self.hold = match ours {
+                // The finger pushes the stick where it rests, and anywhere else brings it along.
+                true if steers && self.on_stick(at) => Hold::Play(self.stick().0, at),
+                true => Hold::Play(at, at),
+                false => Hold::Orbit(at),
             };
+            if ours && steers {
+                self.drag(at);
+            }
             return;
         }
         self.hold = match self.tool {
@@ -439,8 +456,10 @@ impl Lab {
             }
             Hold::Play(from, _) => {
                 self.hold = Hold::Play(from, at);
+                let lean = self.lean(from, at);
                 if let Some(game) = &mut self.sim.game {
-                    game.aim(at - from, self.orbit.yaw);
+                    let by = if game.steers() { lean } else { at - from };
+                    game.aim(by, self.orbit.yaw);
                 }
             }
             Hold::Finger(_) => {
@@ -455,8 +474,7 @@ impl Lab {
             }
             Hold::Charge(_, since) => self.hold = Hold::Charge(at, since),
             Hold::Stick(_) => {
-                let lean = ((at - self.stick()) / (STICK * 0.8)).clamp_length_max(1.0);
-                self.hold = Hold::Stick(lean);
+                self.hold = Hold::Stick(self.lean(self.stick().0, at));
             }
         }
     }
@@ -466,15 +484,45 @@ impl Lab {
         self.camera.size
     }
 
-    /// The middle of the stick, in the bottom right corner.
-    fn stick(&self) -> Vec2 {
-        self.camera.size - STICK_INSET
+    /// Whether the scene shows a stick to drive or to fly with.
+    pub fn sticks(&self) -> bool {
+        let flies =
+            |game: &dyn games::Game| game.steers() && matches!(game.reach(), Spot::Anywhere);
+        self.sim.driven() || self.sim.game.as_deref().is_some_and(flies)
+    }
+
+    /// The middle of the stick, in the bottom left corner, and its radius.
+    pub fn stick(&self) -> (Vec2, f32) {
+        let area = self.camera.size;
+        let radius = (area.min_element() * STICK).clamp(STICK_SIZES.0, STICK_SIZES.1);
+        let off = radius + STICK_EDGE;
+        (Vec2::new(off, area.y - off), radius)
+    }
+
+    fn on_stick(&self, at: Vec2) -> bool {
+        let (middle, radius) = self.stick();
+        at.distance(middle) < radius * 1.3
+    }
+
+    /// How far a finger at `at` pushes a stick around `from`, up to 1.
+    fn lean(&self, from: Vec2, at: Vec2) -> Vec2 {
+        ((at - from) / (self.stick().1 * STICK_TRAVEL)).clamp_length_max(1.0)
+    }
+
+    /// Where a finger pushes the stick to lean it by `lean`.
+    pub fn push(&self, lean: Vec2) -> Vec2 {
+        let (middle, radius) = self.stick();
+        middle + lean * radius * STICK_TRAVEL
     }
 
     /// Passes the stick on.
     fn steer(&mut self) {
         let lean = match self.hold {
-            Hold::Stick(lean) => lean,
+            Hold::Stick(lean) if self.sim.scene == Scene::Walker => lean,
+            Hold::Stick(lean) => Vec2::new(
+                lean.x.abs().powf(GENTLE).copysign(lean.x),
+                (lean.y / FULL).clamp(-1.0, 1.0),
+            ),
             _ => Vec2::ZERO,
         };
         self.sim.lean(lean, self.orbit.yaw);
@@ -663,23 +711,19 @@ impl Lab {
         }
         if self.space() == Space::Flat || self.rendered.is_some() {
             painter.marks(&shocks, window);
-            painter.signs(window);
-            if self.sim.driven() {
-                let lean = match self.hold {
-                    Hold::Stick(lean) => lean,
-                    _ => Vec2::ZERO,
+            let (rest, radius) = self.stick();
+            if self.sticks() {
+                let (at, lean) = match self.hold {
+                    Hold::Stick(lean) => (rest, lean),
+                    Hold::Play(from, at) => (from, self.lean(from, at)),
+                    _ => (rest, Vec2::ZERO),
                 };
-                painter.stick(self.stick(), STICK, lean, window);
+                painter.stick(at, radius, lean, window);
             }
             if let Some((at, lean)) = self.sim.game.as_ref().and_then(|game| game.knob()) {
-                painter.stick(at, STICK, lean, window);
+                painter.stick(at, KNOB, lean, window);
             }
-            if let Hold::Play(from, at) = self.hold
-                && self.sim.game.as_ref().is_some_and(|game| game.steers())
-            {
-                let lean = ((at - from) / (STICK * 0.8)).clamp_length_max(1.0);
-                painter.stick(from, STICK, lean, window);
-            }
+            painter.signs(window);
             if let Some(cab) = self.sim.game.as_ref().and_then(|game| game.cab()) {
                 painter.cab(&cab, window, cx);
             }

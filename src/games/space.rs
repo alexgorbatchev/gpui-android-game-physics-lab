@@ -392,7 +392,8 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
             },
         }
     };
-    let ships = [ship(-0.62 * half.x, true), ship(0.66 * half.x, false)];
+    // The player's takes off from the right, for the stick hides the left.
+    let ships = [ship(0.62 * half.x, true), ship(-0.66 * half.x, false)];
     let mut spare = 0;
     let mut store = |shape: Shape, color: u8, density: f32| {
         spare += 1;
@@ -1149,11 +1150,11 @@ impl Game for Space {
     fn aim(&mut self, by: Vec2, _yaw: f32) {
         let by = by * Vec2::new(1.0, -1.0);
         // A finger that rests has not chosen a way yet.
-        self.ships[0].lean = if by.length() < 8.0 {
+        self.ships[0].lean = if by.length() < 0.13 {
             Vec2::ZERO
         } else {
             self.flown = true;
-            (by / 46.0).clamp_length_max(1.0)
+            by.clamp_length_max(1.0)
         };
     }
 
@@ -1316,7 +1317,7 @@ impl Game for Space {
         let hint = match &self.note {
             Some((note, _)) => Some(note.clone()),
             None if !self.flown && self.clock > 1.5 => {
-                Some("Hold anywhere and drag to fly. It shoots by itself.".into())
+                Some("Fly with the stick. It shoots by itself.".into())
             }
             None => None,
         };

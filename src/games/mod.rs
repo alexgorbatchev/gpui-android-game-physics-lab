@@ -207,6 +207,7 @@ pub trait Game {
     /// A finger landed.
     fn press(&mut self) {}
     /// It is `by` points from there now, to the right and down, seen by an eye turned by `yaw`.
+    /// Where it works as a stick, `by` is how far that leans, up to 1.
     fn aim(&mut self, _by: Vec2, _yaw: f32) {}
     /// It lifted.
     fn release(&mut self, _field: &mut Field) {}

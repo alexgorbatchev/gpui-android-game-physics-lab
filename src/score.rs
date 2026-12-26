@@ -100,7 +100,7 @@ impl Lab {
                 .game
                 .as_ref()
                 .is_some_and(|game| game.cab().is_some());
-            let high = !keys.is_empty() || self.sim.driven() || cab;
+            let high = !keys.is_empty() || self.sticks() || cab;
             let hint = div()
                 .absolute()
                 .map(|hint| {
@@ -146,6 +146,11 @@ impl Lab {
         let radius = cx.theme().radius(Radius::Lg);
         let edge = cx.theme().colors.border.opacity(0.6);
         let chosen = cx.theme().colors.fg.opacity(0.8);
+        // Clear of the stick, near the other thumb.
+        let beside = self.sticks().then(|| {
+            let (middle, radius) = self.stick();
+            middle.x + radius + 12.0
+        });
         let rows = rows.into_iter().map(|row| {
             let keys = row.into_iter().map(|key| {
                 div()
@@ -160,14 +165,14 @@ impl Lab {
             div()
                 .flex()
                 .flex_wrap()
+                .when(beside.is_some(), |row| row.justify_end())
                 .gap(px(6.0))
                 .children(keys.collect::<Vec<_>>())
         });
         div()
             .absolute()
-            .left(px(12.0))
-            // Clear of the stick.
-            .right(px(if self.sim.driven() { 152.0 } else { 12.0 }))
+            .left(px(beside.unwrap_or(12.0)))
+            .right(px(12.0))
             .bottom(px(12.0))
             .flex()
             .flex_col()

@@ -754,10 +754,10 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower right in the Car and Walker scenes. In the car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The upper half of the throttle adds power for jumps. The walker goes the way the knob points on the screen. Letting go stops both. In Space and Flight it appears wherever the finger lands, and letting go drifts.",
+      "A round pad at the lower left of Car, Walker, RC race, Crash, Space and Flight. In a car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The throttle is all the way open before the knob reaches the rim, which leaves room to steer, and a small push to a side turns a little. The walker goes the way the knob points on the screen, and so does the ship in Space. In Flight it climbs, dives and turns. Letting go stops the cars and the walker, and the ships drift. In Space and Flight a finger elsewhere on the scene brings the pad along.",
     adjustments: [
-      ["Side", "At the lower right for the car and the walker; it could sit at the left or appear under the finger as in Space and Flight."],
-      ["Size", "A little wider than a thumb's reach; a smaller one would hide less of the scene."],
+      ["Side", "At the lower left, with the buttons at the right; it could swap sides."],
+      ["Size", "Two fifths of the scene's shorter side, between 144 and 192 points across; a smaller one would hide less of the scene and steer less finely."],
     ],
     keywords: "joystick thumb drive steer walk pad control knob",
   },
@@ -897,7 +897,7 @@ export const entries = [
     code: "P06",
     name: "Game buttons",
     description:
-      "Rows of buttons at the lower left of a game that needs more than a finger on the scene. The chosen one is lit, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
+      "Rows of buttons at the lower left of a game that needs more than a finger on the scene, or at the lower right beside a stick. The chosen one is lit, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
     adjustments: [
       ["Place", "At the bottom, near the thumb; they cover the lower part of the scene."],
       ["Labels", "Words; icons would take less room and need learning."],
@@ -908,7 +908,7 @@ export const entries = [
     code: "R01",
     name: "Record button",
     description:
-      "The button over the lower left of the scene that starts a recording. Only Box3D can record, so it shows for that engine alone, in every scene.",
+      "The button over the lower left of the scene that starts a recording, or over the lower right where a stick takes the left. Only Box3D can record, so it shows for that engine alone, in every scene.",
     adjustments: [
       ["Place", "Over the lower left of the scene; it could join the toolbar."],
       ["Label", "One word; a red dot could go with it."],

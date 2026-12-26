@@ -253,7 +253,14 @@ impl Lab {
         let bar = div()
             .absolute()
             .bottom(px(12.0))
-            .left(px(12.0))
+            .map(|bar| {
+                // The stick takes the left.
+                if self.sticks() {
+                    bar.right(px(12.0))
+                } else {
+                    bar.left(px(12.0))
+                }
+            })
             .flex()
             .items_center()
             .rounded(theme.radius(Radius::Lg))

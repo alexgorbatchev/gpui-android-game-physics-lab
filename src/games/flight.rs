@@ -1123,7 +1123,7 @@ impl Game for Flight {
     fn aim(&mut self, by: Vec2, _yaw: f32) {
         let by = by * Vec2::new(1.0, -1.0);
         // A finger that rests flies straight on, and a small push turns a little.
-        let far = ((by.length() - 6.0) / 44.0).clamp(0.0, 1.0);
+        let far = ((by.length() - 0.1) / 0.9).clamp(0.0, 1.0);
         self.ships[0].lean = by.normalize_or_zero() * far;
         if far > 0.0 && !self.flown {
             self.flown = true;
@@ -1271,9 +1271,7 @@ impl Game for Flight {
     fn hud(&self) -> Hud {
         let hint = match &self.note {
             Some((note, _)) => Some(note.clone()),
-            None if !self.flown => {
-                Some("Hold anywhere and drag to steer. It shoots by itself.".into())
-            }
+            None if !self.flown => Some("Steer with the stick. It shoots by itself.".into()),
             None => None,
         };
         Hud {

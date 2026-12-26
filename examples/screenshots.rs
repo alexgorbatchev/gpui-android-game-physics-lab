@@ -774,10 +774,9 @@ fn voyage(driver: Hand, seconds: f32) -> anyhow::Result<()> {
     play(driver, 3)?;
     with(driver, |lab| {
         lab.show_stats = false;
-        let from = Vec2::new(300.0, 560.0);
-        lab.press(from);
+        lab.press(lab.stick().0);
         for _ in 0..(seconds * lab.tweaks.hertz as f32) as u32 {
-            lab.drag(from + chase(&lab.sim) * 46.0);
+            lab.drag(lab.push(chase(&lab.sim)));
             lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
         }
         lab.sim.bangs.clear();
@@ -813,10 +812,9 @@ fn flight(driver: Hand) -> anyhow::Result<()> {
     play(driver, 3)?;
     with(driver, |lab| {
         lab.show_stats = false;
-        let from = Vec2::new(290.0, 590.0);
-        lab.press(from);
+        lab.press(lab.stick().0);
         for _ in 0..60 * lab.tweaks.hertz {
-            lab.drag(from + hunt(&lab.sim) * 50.0);
+            lab.drag(lab.push(hunt(&lab.sim)));
             lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
             let Some(game) = &lab.sim.game else { break };
             let (signs, sight) = (game.signs(), game.sight());
@@ -1048,7 +1046,7 @@ fn setups() -> Vec<Shot> {
                         if game.verdict().is_some() {
                             break;
                         }
-                        game.aim(by.normalize_or_zero() * 46.0, 0.0);
+                        game.aim(by.normalize_or_zero(), 0.0);
                     }
                     lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
                 }
@@ -1067,9 +1065,8 @@ fn setups() -> Vec<Shot> {
             // Catch the truck breaking through the wall while the stick is still clear.
             driven(driver, 103, |_| Vec3::Z)?;
             with(driver, |lab| {
-                let at = Vec2::new(PHONE.x, PHONE.y - BARS) - Vec2::splat(82.0);
-                lab.press(at);
-                lab.drag(at + Vec2::new(18.0, -36.0));
+                lab.press(lab.stick().0);
+                lab.drag(lab.push(Vec2::new(0.4, -0.8)));
             })?;
             play(driver, 2)
         }),
@@ -1870,9 +1867,8 @@ fn clips() -> Vec<Shot> {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
             film(driver, "voyage", 18.0, |lab, t| {
-                let from = Vec2::new(300.0, 560.0);
                 if t > 2.2 {
-                    hold(lab, from, from + chase(&lab.sim) * 46.0);
+                    push(lab, chase(&lab.sim));
                 }
             })
         }),
@@ -1880,9 +1876,8 @@ fn clips() -> Vec<Shot> {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
             film(driver, "sortie", 20.0, |lab, t| {
-                let from = Vec2::new(290.0, 590.0);
                 if t > 0.8 {
-                    hold(lab, from, from + hunt(&lab.sim) * 50.0);
+                    push(lab, hunt(&lab.sim));
                 }
             })
         }),
@@ -1984,6 +1979,11 @@ fn hold(lab: &mut Lab, from: Vec2, at: Vec2) {
     lab.drag(at);
 }
 
+/// Holds the stick and leans it by `lean`.
+fn push(lab: &mut Lab, lean: Vec2) {
+    hold(lab, lab.stick().0, lab.push(lean));
+}
+
 /// Where the highest body near the middle of a flat scene is on the screen.
 fn topmost(driver: Hand, window: Vec2) -> anyhow::Result<Vec2> {
     driver.read_view(|lab, _| {
@@ -2026,15 +2026,16 @@ fn film(driver: Hand, name: &str, seconds: f32, act: impl Fn(&mut Lab, f32)) -> 
 }
 
 /// Holds the stick the way a good driver does, at `pace` as a share of the best.
-fn race_on(lab: &mut Lab, window: Vec2, pace: f32) {
-    let stick = Vec2::new(window.x, window.y - BARS) - Vec2::splat(82.0);
+fn race_on(lab: &mut Lab, pace: f32) {
+    // Undoes what the stick does to a finger's push on its way to the car.
     let lean = race::lean(&lab.sim, pace);
-    hold(lab, stick, stick + lean * 46.0);
+    let side = lean.x.abs().powf(1.0 / 1.4).copysign(lean.x);
+    push(lab, Vec2::new(side, lean.y * 0.7).clamp_length_max(1.0));
 }
 
 /// Races on a track until `seconds` after the lamps begin, or until just after the finish.
 /// Only the end of it is drawn.
-fn raced(driver: Hand, window: Vec2, level: isize, pace: f32, seconds: f32) -> anyhow::Result<()> {
+fn raced(driver: Hand, level: isize, pace: f32, seconds: f32) -> anyhow::Result<()> {
     const DRAWN: u32 = 90;
     with(driver, |lab| {
         lab.turn_to(level);
@@ -2059,7 +2060,7 @@ fn raced(driver: Hand, window: Vec2, level: isize, pace: f32, seconds: f32) -> a
         lab.sim.bangs.clear();
     })?;
     for _ in 0..DRAWN {
-        with(driver, |lab| race_on(lab, window, pace))?;
+        with(driver, |lab| race_on(lab, pace))?;
         play(driver, 1)?;
     }
     whole(driver)
@@ -2071,48 +2072,47 @@ fn races() -> Vec<Shot> {
     const OPEN: Vec2 = Vec2::new(850.0, 880.0);
     vec![
         shot("race-grid", PHONE, Rapier3d, Setup::Race, |driver| {
-            raced(driver, PHONE, 0, 0.9, 2.4)
+            raced(driver, 0, 0.9, 2.4)
         }),
         shot("race", PHONE, Rapier3d, Setup::Race, |driver| {
-            raced(driver, PHONE, 2, 0.95, 14.0)
+            raced(driver, 2, 0.95, 14.0)
         }),
         shot("race-won", PHONE, Box3d, Setup::Race, |driver| {
-            raced(driver, PHONE, 0, 1.0, 200.0)
+            raced(driver, 0, 1.0, 200.0)
         }),
         shot("race-lost", PHONE, Rapier3d, Setup::Race, |driver| {
-            raced(driver, PHONE, 0, 0.5, 200.0)
+            raced(driver, 0, 0.5, 200.0)
         }),
         shot("race-open", OPEN, Rapier3d, Setup::Race, |driver| {
-            raced(driver, OPEN, 3, 0.95, 20.0)
+            raced(driver, 3, 0.95, 20.0)
         }),
         shot("race-far", OPEN, Rapier3d, Setup::Race, |driver| {
             with(driver, |lab| lab.tweaks.zoom = 0.4)?;
-            raced(driver, OPEN, 3, 0.95, 20.0)
+            raced(driver, 3, 0.95, 20.0)
         }),
         shot("racing", PHONE, Rapier3d, Setup::Race, |driver| {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
-            film(driver, "racing", 24.0, |lab, _| race_on(lab, PHONE, 1.0))
+            film(driver, "racing", 24.0, |lab, _| race_on(lab, 1.0))
         }),
     ]
 }
 
 /// Holds the throttle in Crash until the car hit something.
-fn floor_it(lab: &mut Lab, window: Vec2) {
+fn floor_it(lab: &mut Lab) {
     let game = lab.sim.game.as_ref();
     let done = game
         .and_then(|game| game.crash())
         .is_none_or(|crash| crash.hit());
-    let stick = Vec2::new(window.x, window.y - BARS) - Vec2::splat(82.0);
     if done {
         lab.release();
     } else {
-        hold(lab, stick, stick - Vec2::Y * 46.0);
+        push(lab, Vec2::NEG_Y);
     }
 }
 
 /// Drives at full throttle until time slows down for a crash, and shows `frames` frames of it.
-fn crashed(driver: Hand, window: Vec2, level: isize, frames: u32) -> anyhow::Result<()> {
+fn crashed(driver: Hand, level: isize, frames: u32) -> anyhow::Result<()> {
     with(driver, |lab| {
         lab.turn_to(level);
         lab.show_stats = false;
@@ -2130,7 +2130,7 @@ fn crashed(driver: Hand, window: Vec2, level: isize, frames: u32) -> anyhow::Res
         lab.sim.bangs.clear();
     })?;
     for _ in 0..frames {
-        with(driver, |lab| floor_it(lab, window))?;
+        with(driver, floor_it)?;
         play(driver, 1)?;
     }
     whole(driver)
@@ -2141,7 +2141,7 @@ fn crashes() -> Vec<Shot> {
     use Engine::Rapier3d;
     let wreck = |name, window: Vec2, level, frames| {
         shot(name, window, Rapier3d, Setup::Crash, move |driver| {
-            crashed(driver, window, level, frames)
+            crashed(driver, level, frames)
         })
     };
     vec![
@@ -2168,7 +2168,7 @@ fn crashes() -> Vec<Shot> {
             whole(driver)
         }),
         shot("crash-xray", PHONE, Rapier3d, Setup::Crash, |driver| {
-            crashed(driver, PHONE, 0, 90)?;
+            crashed(driver, 0, 90)?;
             with(driver, |lab| lab.sim.strike(3))?;
             play(driver, 1)?;
             whole(driver)
@@ -2176,7 +2176,7 @@ fn crashes() -> Vec<Shot> {
         shot("crashing", PHONE, Rapier3d, Setup::Crash, |driver| {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
-            film(driver, "crashing", 11.0, |lab, _| floor_it(lab, PHONE))
+            film(driver, "crashing", 11.0, |lab, _| floor_it(lab))
         }),
     ]
 }

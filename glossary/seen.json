@@ -44,13 +44,13 @@
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "487dab3df7ab",
+    "src/lab.rs#pub fn press(": "3ede6b7bbae6",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "487dab3df7ab",
-    "src/lab.rs#pub fn drag(": "6e9cb1b3950d",
+    "src/lab.rs#pub fn press(": "3ede6b7bbae6",
+    "src/lab.rs#pub fn drag(": "bf6e34de5a14",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "6e9cb1b3950d"
+    "src/lab.rs#pub fn drag(": "bf6e34de5a14"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -75,8 +75,11 @@
   },
   "G07": {
     "src/painter.rs#pub fn stick(": "df7a6e7329ad",
-    "src/lab.rs#const STICK: ": "c69823e4957e",
-    "src/lab.rs#fn stick(": "dcc6a8347420",
+    "src/lab.rs#const STICK: ": "52582b3fd852",
+    "src/lab.rs#const STICK_SIZES: ": "9fc9e19ddefc",
+    "src/lab.rs#pub fn stick(": "3a882f0aeebf",
+    "src/lab.rs#fn lean(": "e58d413edcf1",
+    "src/lab.rs#fn steer(": "8c59be4dbf31",
     "src/sim.rs#pub fn lean(": "7aff581c2044"
   },
   "M01": {
@@ -134,10 +137,10 @@
     "src/ui.rs#fn figures(": "5873525f2865"
   },
   "P01": {
-    "src/score.rs#pub fn score(": "46f164896d1f"
+    "src/score.rs#pub fn score(": "d6e81864f3a0"
   },
   "P02": {
-    "src/score.rs#if let Some(hint) = hud.hint": "67594f927442"
+    "src/score.rs#if let Some(hint) = hud.hint": "19d3ca75eb59"
   },
   "P03": {
     "src/score.rs#fn card(": "5e273e5e2651",
@@ -153,7 +156,7 @@
     "src/games/flight.rs#fn trace(": "fbe912fed695"
   },
   "P06": {
-    "src/score.rs#fn deck(": "9a0f2bb10a99"
+    "src/score.rs#fn deck(": "a5e7a9d18e81"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -292,11 +295,11 @@
     "src/games/tower.rs": "b036d6b3e153"
   },
   "S28": {
-    "src/games/space.rs": "b6f68707503f",
+    "src/games/space.rs": "72ea0668c143",
     "src/stage/sky.rs": "8c0ad477f5e4"
   },
   "S29": {
-    "src/games/flight.rs": "d345fa4dba52",
+    "src/games/flight.rs": "4beaee55b84e",
     "src/stage/sky.rs": "8c0ad477f5e4"
   },
   "S30": {
