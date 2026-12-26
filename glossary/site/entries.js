@@ -560,6 +560,21 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S39",
+    name: "Chain reaction",
+    description:
+      "A game with eighteen levels. Half a machine hangs on a pegboard, and the missing parts lie on a shelf, below it on a phone and beside it on a wide screen. A finger drags them to the board, where dots show the free places, and a tap chooses a part to turn or put away. Run starts the machine and Stop puts everything back. The player's parts are red; what hung there from the start is gray or a color of its own, and cannot be moved. Some levels have a second row in front of the first. Few parts and few runs earn three stars, and a hint is on offer after two failed runs. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Grid", "Half a meter; a finer one would allow more answers and harder aim."],
+      ["Lift", "A part hangs 58 points above the finger; less would feel closer to it."],
+      ["Stars", "One goes for parts that were not needed, one for a hint or more than four runs."],
+      ["Hint", "Shows where one part goes, after two failed runs; it could be there from the start."],
+    ],
+    keywords:
+      "game puzzle machine contraption pegboard shelf parts ramp chute dominoes seesaw trampoline spring conveyor belt fan buckets burner magnet passage run stop hint stars 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

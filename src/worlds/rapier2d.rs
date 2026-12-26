@@ -91,6 +91,7 @@ impl World for Rapier {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
+            | Shape::Bin(_, r)
             | Shape::Die(r) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }

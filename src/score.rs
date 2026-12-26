@@ -104,10 +104,12 @@ impl Lab {
                 .justify_center()
                 .child(
                     div()
+                        .min_w_0()
                         .px(px(14.0))
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
                         .bg(dark())
+                        .text_center()
                         .child(hint),
                 );
             all.push(hint.into_any_element());
