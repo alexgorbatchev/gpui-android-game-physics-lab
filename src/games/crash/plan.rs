@@ -5,18 +5,77 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::math::{Quat, Vec3, vec3};
 
-use crate::scene::{Body, Recipe, Shape, UNSEEN};
+use super::{
+    road,
+    toys::{Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HEAD, Press, Tool, Toy},
+};
+use crate::scene::{Body, Layer, Recipe, Scene, Shape, UNSEEN, Weld};
 
-pub const NAMES: [&str; 8] = [
-    "Wall",
-    "Pole",
-    "Head-on",
-    "Broadside",
-    "Big jump",
-    "Off the deck",
-    "Crusher",
-    "Junkyard",
-];
+/// What there is to do in one level of one of the scenes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    Punch,
+    Swing,
+    Hammer,
+    Cannon,
+    Drop(Under),
+    Press,
+    Street,
+    Wall,
+    Pole,
+    Head,
+    Side,
+    Jump,
+    Deck,
+    Yard,
+}
+
+/// What the car is dropped on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Under {
+    Ground,
+    Car,
+    Posts,
+}
+
+impl Stand {
+    pub fn of(scene: Scene, level: usize) -> Self {
+        let pick = |all: &[Self]| all[level % all.len()];
+        match scene {
+            Scene::Punch => Self::Punch,
+            Scene::Swing => Self::Swing,
+            Scene::Hammer => Self::Hammer,
+            Scene::Cannon => Self::Cannon,
+            Scene::Drop => pick(&[
+                Self::Drop(Under::Ground),
+                Self::Drop(Under::Car),
+                Self::Drop(Under::Posts),
+            ]),
+            Scene::Crusher => Self::Press,
+            Scene::Street => Self::Street,
+            Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
+            _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
+        }
+    }
+
+    /// Whether the player drives, rather than sets something on the car.
+    pub fn drives(self) -> bool {
+        !matches!(
+            self,
+            Self::Punch | Self::Swing | Self::Hammer | Self::Cannon | Self::Drop(_) | Self::Press
+        )
+    }
+}
+
+/// The names of a scene's levels, if it has several.
+pub fn names(scene: Scene) -> &'static [&'static str] {
+    match scene {
+        Scene::Drop => &["On the ground", "On another car", "On bollards"],
+        Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
+        Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
+        _ => &[],
+    }
+}
 
 /// How far the ground reaches from the middle of the road, and along it.
 pub const SIDE: f32 = 34.0;
@@ -48,6 +107,58 @@ pub enum Prop {
     Crown,
     /// A wheel that came off a car.
     Wheel,
+    /// The stand of a fist or a mallet, and what it hits with.
+    Stand,
+    Glove,
+    Mallet,
+    /// A wrecking ball and the block that its rope runs over.
+    Ball,
+    Hook,
+    Cannon,
+    Shot,
+    Magnet,
+    Bollard,
+    /// What stands along a street.
+    Street(Thing),
+}
+
+/// What stands along a street, and most of what a car can knock over there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thing {
+    Post,
+    Stop,
+    Limit,
+    Plate,
+    MailPost,
+    Mailbox,
+    Bin,
+    Drum,
+    Cone,
+    Barricade,
+    Hydrant,
+    LampPost,
+    Lamp,
+    Fence,
+    Cart,
+    Bagel,
+    News,
+    Bench,
+    Sapling,
+    Gnome,
+    Pumpkin,
+    House,
+}
+
+/// Something that stands fast until it is pushed harder than `bears`, in newtons.
+#[derive(Clone, Copy, Debug)]
+pub struct Plant {
+    pub body: usize,
+    pub at: Vec3,
+    pub turn: Quat,
+    pub bears: f32,
+    /// What gives way together.
+    pub group: usize,
+    pub loose: bool,
 }
 
 pub struct Plan {
@@ -55,24 +166,44 @@ pub struct Plan {
     pub props: Vec<Prop>,
     /// Where cars stand, and how they are turned. The first is the player's.
     pub cars: Vec<(Vec3, Quat)>,
-    /// The plate of the press.
-    pub plate: Option<usize>,
+    pub toy: Toy,
+    pub plants: Vec<Plant>,
 }
 
 impl Plan {
-    fn add(&mut self, prop: Prop, shape: Shape, at: Vec3, turn: Quat) -> usize {
+    pub fn add(&mut self, prop: Prop, shape: Shape, at: Vec3, turn: Quat) -> usize {
         let density = match prop {
             Prop::Barrel => 90.0,
             Prop::Tire => 110.0,
             Prop::Crate => 120.0,
+            Prop::Street(thing) => thing.density(),
             _ => 1000.0,
         };
-        let loose = matches!(prop, Prop::Barrel | Prop::Tire | Prop::Crate);
+        let loose = match prop {
+            Prop::Barrel | Prop::Tire | Prop::Crate => true,
+            Prop::Street(thing) => thing != Thing::House,
+            _ => false,
+        };
+        let moved = matches!(
+            prop,
+            Prop::Plate
+                | Prop::Stand
+                | Prop::Glove
+                | Prop::Mallet
+                | Prop::Ball
+                | Prop::Hook
+                | Prop::Cannon
+                | Prop::Magnet
+        );
         let mut body = Body::new(shape, at);
         body.turn = turn;
         body.density = density;
-        body.fixed = !loose && prop != Prop::Plate;
-        body.guided = prop == Prop::Plate;
+        body.fixed = !loose && !moved;
+        body.guided = moved;
+        if matches!(prop, Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet) {
+            // Nothing runs into these.
+            body.layer = Layer::Ghost;
+        }
         body.bounce = Some(0.05);
         body.drag = 0.1;
         if prop == Prop::Ground {
@@ -84,7 +215,7 @@ impl Plan {
     }
 
     /// Stands on the ground.
-    fn block(&mut self, prop: Prop, x: f32, z: f32, half: Vec3, yaw: f32) -> usize {
+    pub fn block(&mut self, prop: Prop, x: f32, z: f32, half: Vec3, yaw: f32) -> usize {
         self.add(
             prop,
             Shape::Cuboid(half),
@@ -144,17 +275,42 @@ impl Plan {
         }
     }
 
-    fn car(&mut self, x: f32, y: f32, z: f32, yaw: f32) {
+    /// Something that breaks off where it stands once it is pushed harder than `bears`.
+    pub fn plant(&mut self, thing: Thing, shape: Shape, at: Vec3, turn: Quat, bears: f32) -> usize {
+        let body = self.add(Prop::Street(thing), shape, at, turn);
+        self.plants.push(Plant {
+            body,
+            at,
+            turn,
+            bears,
+            group: body,
+            loose: false,
+        });
+        body
+    }
+
+    /// Fastens a planted thing to another one, with which it breaks off.
+    pub fn mount(&mut self, thing: Thing, shape: Shape, at: Vec3, turn: Quat, on: usize) {
+        let post = self.plants.iter().find(|plant| plant.body == on);
+        let bears = post.map_or(0.0, |post| post.bears);
+        let body = self.plant(thing, shape, at, turn, bears);
+        let own = self.plants.last_mut().expect("it was just planted");
+        own.group = on;
+        self.recipe.welds.push(Weld { a: on, b: body, at });
+    }
+
+    pub fn car(&mut self, x: f32, y: f32, z: f32, yaw: f32) {
         self.cars.push((vec3(x, y, z), Quat::from_rotation_y(yaw)));
     }
 }
 
-pub fn plan(level: usize) -> Plan {
+pub fn plan(stand: Stand) -> Plan {
     let mut plan = Plan {
         recipe: Recipe::default(),
         props: Vec::new(),
         cars: Vec::new(),
-        plate: None,
+        toy: Toy::None,
+        plants: Vec::new(),
     };
     let middle = (BACK + FAR) / 2.0;
     let ground = Shape::Cuboid(vec3(120.0, 1.0, 200.0));
@@ -172,18 +328,18 @@ pub fn plan(level: usize) -> Plan {
         let across = vec3(0.32, 0.5, wide);
         plan.block(Prop::Concrete, 0.0, middle + side * long, across, FRAC_PI_2);
     }
-    let deck = level == 5;
+    let deck = stand == Stand::Deck;
     plan.car(0.0, if deck { DECK.0 } else { 0.0 }, 0.0, 0.0);
-    match level {
-        0 => {
+    match stand {
+        Stand::Wall => {
             plan.block(Prop::Target, 0.0, 62.0, vec3(2.6, 1.1, 0.9), 0.0);
         }
-        1 => {
+        Stand::Pole => {
             plan.pole(0.0, 60.0);
             plan.pole(-5.0, 78.0);
             plan.pole(5.0, 78.0);
         }
-        2 => {
+        Stand::Head => {
             plan.car(0.0, 0.0, 118.0, PI);
             for side in [-1.0, 1.0] {
                 for k in 0..7 {
@@ -192,18 +348,18 @@ pub fn plan(level: usize) -> Plan {
                 }
             }
         }
-        3 => {
+        Stand::Side => {
             plan.car(0.0, 0.0, 60.0, -FRAC_PI_2);
             plan.tires(-6.0, 80.0, 4);
             plan.tires(6.0, 80.0, 4);
         }
-        4 => {
+        Stand::Jump => {
             plan.rise(0.0, 28.0, 2.4);
             plan.car(0.0, 0.0, 111.0, FRAC_PI_2);
             plan.car(0.3, 0.0, 114.6, -FRAC_PI_2);
             plan.stack(0.0, 124.0);
         }
-        5 => {
+        Stand::Deck => {
             let (high, end) = DECK;
             let half = vec3(5.0, high / 2.0, (end + 14.0) / 2.0);
             plan.block(Prop::Deck, 0.0, end - half.z, half, 0.0);
@@ -211,12 +367,12 @@ pub fn plan(level: usize) -> Plan {
             plan.car(-0.5, 0.0, end + 33.0, FRAC_PI_2);
             plan.stack(0.0, end + 42.0);
         }
-        6 => {
+        Stand::Press => {
             // It hangs over the car from the start.
-            let half = vec3(1.7, 0.35, 2.9);
+            let half = vec3(1.75, 0.35, 2.9);
             let at = vec3(0.0, HIGH + half.y, 0.25);
             let plate = plan.add(Prop::Plate, Shape::Cuboid(half), at, Quat::IDENTITY);
-            plan.plate = Some(plate);
+            plan.toy = Toy::Press(Press::new(plate, at));
             for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let at = vec3(x * 2.0, 2.5, 0.25 + z * 2.4);
                 let half = vec3(0.16, 2.5, 0.16);
@@ -227,7 +383,7 @@ pub fn plan(level: usize) -> Plan {
             let at = vec3(0.0, 5.0 + half.y, 0.25);
             plan.add(Prop::Crown, Shape::Cuboid(half), at, Quat::IDENTITY);
         }
-        _ => {
+        Stand::Yard => {
             plan.rise(-9.0, 20.0, 2.2);
             plan.car(-9.0, 0.0, 70.0, 1.2);
             plan.block(Prop::Target, 10.0, 48.0, vec3(2.6, 1.1, 0.9), 0.0);
@@ -256,6 +412,57 @@ pub fn plan(level: usize) -> Plan {
                 plan.add(Prop::Crate, shape, at, Quat::IDENTITY);
             }
         }
+        Stand::Punch | Stand::Hammer => {
+            let ground = Vec3::Y;
+            let still = Quat::IDENTITY;
+            let post = Shape::Cuboid(vec3(0.3, 0.6, 0.3));
+            let base = plan.add(Prop::Stand, post, ground, still);
+            let (tool, prop, shape) = if stand == Stand::Punch {
+                (Tool::Fist, Prop::Glove, Shape::Ball(GLOVE))
+            } else {
+                (Tool::Mallet, Prop::Mallet, Shape::Cuboid(HEAD))
+            };
+            let head = plan.add(prop, shape, ground, still);
+            plan.toy = Toy::Arm(Arm::new(tool, head, base));
+        }
+        Stand::Swing => {
+            let up = Vec3::Y * 8.0;
+            let ball = plan.add(Prop::Ball, Shape::Ball(BALL_SIZE), up, Quat::IDENTITY);
+            let shape = Shape::Cuboid(vec3(0.2, 0.3, 0.2));
+            let hook = plan.add(Prop::Hook, shape, up, Quat::IDENTITY);
+            plan.toy = Toy::Crane(Crane::new(ball, hook));
+        }
+        Stand::Cannon => {
+            let shape = Shape::Cuboid(vec3(0.4, 0.4, 1.0));
+            let cannon = plan.add(Prop::Cannon, shape, Vec3::Y, Quat::IDENTITY);
+            plan.toy = Toy::Cannon(Cannon::new(cannon));
+            // What misses should hit something as well.
+            plan.stack(0.0, 9.0);
+            plan.stack(-9.0, 0.0);
+        }
+        Stand::Drop(under) => {
+            let shape = Shape::Wheel(0.12, 0.62);
+            let magnet = plan.add(Prop::Magnet, shape, Vec3::Y * 9.0, Quat::IDENTITY);
+            plan.toy = Toy::Drop(Drop::new(magnet));
+            match under {
+                Under::Ground => {}
+                Under::Car => plan.car(0.25, 0.0, 0.3, 0.5),
+                Under::Posts => {
+                    for (x, z) in [
+                        (-0.7, 0.9),
+                        (0.45, 1.3),
+                        (0.1, -0.2),
+                        (-0.4, -1.2),
+                        (0.8, -1.0),
+                    ] {
+                        let upright = Quat::from_rotation_z(FRAC_PI_2);
+                        let shape = Shape::Wheel(0.5, 0.13);
+                        plan.add(Prop::Bollard, shape, vec3(x, 0.5, z), upright);
+                    }
+                }
+            }
+        }
+        Stand::Street => road::lay(&mut plan),
     }
     plan
 }

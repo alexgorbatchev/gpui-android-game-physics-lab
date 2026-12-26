@@ -1,8 +1,8 @@
 //! What a car looks like before anything hits it: its panels, by who holds them up and what
 //! they are made of. `examples/bake_car.rs` writes the file this reads.
 //!
-//! The car is "Car Concept" by Eric Chadwick of Darmstadt Graphics Group GmbH, after a model by
-//! Unity Fan, under CC BY 4.0. See `assets/car/README.md`.
+//! The car is made from "Hyundai ix35 (Tucson)" by savelliy07, under CC BY 4.0. See
+//! `assets/car/README.md`.
 
 use std::sync::OnceLock;
 
@@ -13,24 +13,42 @@ use bevy::math::Vec3;
 #[repr(u8)]
 pub enum Owner {
     Frame,
-    Nose,
-    Tail,
-    DoorLeft,
-    DoorRight,
+    /// The bumper with the grille and the headlights.
+    Front,
+    Hood,
+    /// Doors by side and row.
+    FrontLeft,
+    FrontRight,
+    RearLeft,
+    RearRight,
+    Hatch,
+    /// The rear bumper.
+    Back,
     Wheel,
     Caliper,
 }
 
 impl Owner {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
         Self::Frame,
-        Self::Nose,
-        Self::Tail,
-        Self::DoorLeft,
-        Self::DoorRight,
+        Self::Front,
+        Self::Hood,
+        Self::FrontLeft,
+        Self::FrontRight,
+        Self::RearLeft,
+        Self::RearRight,
+        Self::Hatch,
+        Self::Back,
         Self::Wheel,
         Self::Caliper,
     ];
+
+    pub fn door(self) -> bool {
+        matches!(
+            self,
+            Self::FrontLeft | Self::FrontRight | Self::RearLeft | Self::RearRight
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,16 +64,20 @@ pub enum Finish {
     Cabin,
     Leather,
     Headlight,
+    /// Clear plastic in front of a lamp.
+    Lens,
     Brakelight,
     Signal,
     Rubber,
     Rim,
     Disc,
     Caliper,
+    /// Behind the grille. It bends with what is around it and bears nothing.
+    Radiator,
 }
 
 impl Finish {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Paint,
         Self::Trim,
         Self::Plastic,
@@ -66,16 +88,18 @@ impl Finish {
         Self::Cabin,
         Self::Leather,
         Self::Headlight,
+        Self::Lens,
         Self::Brakelight,
         Self::Signal,
         Self::Rubber,
         Self::Rim,
         Self::Disc,
         Self::Caliper,
+        Self::Radiator,
     ];
 }
 
-/// All triangles that share an owner and a finish. In meters, facing positive z, with the
+/// All triangles that share an owner and a finish, or one pane of glass. In meters, facing positive z, with the
 /// ground at y = 0. Wheels are around their own middle, with the outside at positive x.
 #[derive(Clone, Debug)]
 pub struct Piece {
@@ -168,12 +192,71 @@ fn read(bytes: &[u8]) -> Vec<Piece> {
 /// The car as it left the factory.
 pub fn shell() -> &'static [Piece] {
     static SHELL: OnceLock<Vec<Piece>> = OnceLock::new();
-    SHELL.get_or_init(|| read(include_bytes!("../../assets/car/car.bin")))
+    SHELL.get_or_init(|| {
+        let mut all = read(include_bytes!("../../assets/car/car.bin"));
+        all.push(radiator());
+        all
+    })
+}
+
+/// A thin box of fins between two tanks, fine enough to bend.
+fn radiator() -> Piece {
+    const MIDDLE: Vec3 = Vec3::new(0.0, 0.55, 1.83);
+    const HALF: Vec3 = Vec3::new(0.35, 0.2, 0.018);
+    const ACROSS: usize = 20;
+    const UP: usize = 24;
+    let mut piece = Piece {
+        owner: Owner::Frame,
+        finish: Finish::Radiator,
+        points: Vec::new(),
+        normals: Vec::new(),
+        shade: Vec::new(),
+        indices: Vec::new(),
+    };
+    for side in [1.0, -1.0] {
+        let first = piece.points.len() as u32;
+        for i in 0..=UP {
+            for k in 0..=ACROSS {
+                let x = k as f32 / ACROSS as f32 * 2.0 - 1.0;
+                let y = i as f32 / UP as f32 * 2.0 - 1.0;
+                piece.points.push(MIDDLE + Vec3::new(x, y, side) * HALF);
+                piece.normals.push(Vec3::Z * side);
+                let tank = x.abs() > 0.89 || y.abs() > 0.95;
+                piece.shade.push(match (tank, i % 2) {
+                    (true, _) => 0.12,
+                    (_, 0) => 1.0,
+                    _ => 0.3,
+                });
+            }
+        }
+        let row = ACROSS as u32 + 1;
+        for i in 0..UP as u32 {
+            for k in 0..ACROSS as u32 {
+                let a = first + i * row + k;
+                piece
+                    .indices
+                    .extend([a, a + 1, a + row + 1, a, a + row + 1, a + row]);
+            }
+        }
+    }
+    piece
 }
 
 impl Piece {
     /// Whether it is on a wheel, and not on the car itself.
     pub fn rolls(&self) -> bool {
         matches!(self.owner, Owner::Wheel | Owner::Caliper)
+    }
+
+    pub fn glass(&self) -> bool {
+        matches!(self.finish, Finish::Windshield | Finish::Glass)
+    }
+
+    /// Whether it is the clear or colored plastic of a lamp.
+    pub fn lamp(&self) -> bool {
+        matches!(
+            self.finish,
+            Finish::Lens | Finish::Brakelight | Finish::Signal
+        )
     }
 }

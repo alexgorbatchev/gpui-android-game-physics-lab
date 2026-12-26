@@ -14,9 +14,8 @@ use gpui::{
 };
 
 use crate::{
-    games::Key,
+    games::{Key, Wind},
     lab::{Lab, Reach, Tab, Tool, supports},
-    scene::Scene,
     settings::{Engine, Paint, Route, Space, Tweaks},
     sim::Tape,
     stats::{Bar, GRAPH},
@@ -24,6 +23,8 @@ use crate::{
 
 /// How tall a control is, in points: about a fingertip.
 const TARGET: f32 = 40.0;
+/// Behind a button that is on.
+const CHOSEN: u32 = 0x2f_6f_de;
 
 /// The dark theme, with controls large enough for a finger.
 pub fn init(cx: &mut App) -> anyhow::Result<()> {
@@ -89,7 +90,7 @@ impl Render for Lab {
                         })
                     })
                     .when(self.notice().is_none(), |area| {
-                        area.children(self.score(cx))
+                        area.children(self.score(cx)).children(self.reeler(cx))
                     })
                     .children(self.updates.view(&cx.entity(), cx)),
             )
@@ -116,6 +117,7 @@ impl Lab {
                 ("3D", Tab::Solid),
                 ("Games", Tab::Games),
                 ("Toys", Tab::Toys),
+                ("Crash", Tab::Wreck),
             ],
             self.tab(),
             |_| false,
@@ -325,6 +327,124 @@ impl Lab {
                     )))
             }
         }
+    }
+
+    /// Goes back through the last while, in a game that keeps it.
+    fn reeler(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let reel = self.sim.reel()?;
+        let lab = cx.entity();
+        let theme = cx.theme();
+        let length = f64::from(reel.length.max(0.1));
+        let scrub = {
+            let lab = lab.clone();
+            move |value: f64, _: &mut Window, cx: &mut App| {
+                lab.update(cx, |lab, cx| {
+                    lab.sim.wind(Wind::To(value as f32));
+                    cx.notify();
+                });
+            }
+        };
+        let marks: Vec<f32> = reel.marks.iter().map(|at| at / reel.length).collect();
+        // Where something hit hard.
+        let ticks = canvas(
+            |_, _, _| {},
+            move |bounds: Bounds<Pixels>, (), window, _| {
+                for share in &marks {
+                    let inset = px(8.0);
+                    let x = bounds.left() + inset + (bounds.size.width - inset * 2.0) * *share;
+                    let corner = point(x - px(1.5), bounds.top() + px(2.0));
+                    let tick = Bounds::new(corner, size(px(3.0), px(7.0)));
+                    window.paint_quad(fill(tick, rgb(0xff_c8_57)).corner_radii(px(1.5)));
+                }
+            },
+        );
+        let play = if reel.plays {
+            icon_button(
+                &lab,
+                "hold",
+                IconName::Pause,
+                "Hold the replay",
+                false,
+                |lab| lab.sim.wind(Wind::Pause),
+                cx,
+            )
+            .into_any_element()
+        } else {
+            let (icon, name) = match reel.live {
+                true => (IconName::History, "Replay the last hit"),
+                false => (IconName::Play, "Play on"),
+            };
+            let act = |lab: &mut Lab| {
+                lab.paused = false;
+                lab.sim.wind(Wind::Play);
+            };
+            icon_button(&lab, "replay", icon, name, false, act, cx).into_any_element()
+        };
+        let shown = format!("{:.1} s", reel.at);
+        Some(
+            div()
+                .absolute()
+                .left(px(12.0))
+                .right(px(12.0))
+                .bottom(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(4.0))
+                .rounded(theme.radius(Radius::Lg))
+                .bg(gpui::hsla(0.61, 0.28, 0.06, 0.85))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(shield())
+                .child(play)
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .child(slider(
+                            "reel",
+                            "Go back in time",
+                            f64::from(reel.at),
+                            (0.0, length, 0.01),
+                            scrub,
+                        ))
+                        .child(ticks.absolute().inset_0()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(58.0))
+                        .text_right()
+                        .font_family(theme.mono_family.clone())
+                        .text_size(theme.text_size(TextSize::Sm))
+                        .child(shown),
+                )
+                // Always there, as the slider must not move away from the finger on it.
+                .child(
+                    button("live", "Live", Look::Plain, cx)
+                        .px(px(8.0))
+                        .border_1()
+                        .border_color(if reel.live {
+                            gpui::transparent_black()
+                        } else {
+                            theme.colors.fg_muted
+                        })
+                        .child(
+                            div()
+                                .ml(px(6.0))
+                                .size(px(7.0))
+                                .rounded_full()
+                                .bg(if reel.live {
+                                    rgb(0xff_54_4a).into()
+                                } else {
+                                    theme.colors.fg_muted
+                                }),
+                        )
+                        .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
+                            lab.sim.wind(Wind::Live);
+                        })),
+                ),
+        )
     }
 
     /// The panel over the scene. Shorter while the tweak sheet is open.
@@ -716,9 +836,9 @@ impl Lab {
                     ))
                     .child(self.updates.about(&lab, cx))
                     // The license of the model asks for this.
-                    .children((self.sim.scene == Scene::Crash).then(|| {
+                    .children(self.sim.scene.wreck().then(|| {
                         div().text_color(colors.fg_muted).child(
-                            "Car model by Eric Chadwick, Darmstadt Graphics Group, CC BY 4.0",
+                            "Car model made from \"Hyundai ix35 (Tucson)\" by savelliy07, CC BY 4.0",
                         )
                     })),
             )
@@ -799,7 +919,8 @@ pub fn key(lab: &Entity<Lab>, key: Key, cx: &App) -> impl IntoElement + use<> {
     let colors = &theme.colors;
     let (rest, fg) = match (key.main, key.on) {
         (true, _) => (colors.accent, colors.on_accent),
-        (_, true) => (colors.active, colors.fg),
+        // Has to stand out from the ones that are off, over any scene.
+        (_, true) => (rgb(CHOSEN).into(), gpui::white()),
         _ => (gpui::transparent_black(), colors.fg),
     };
     let pressed = if key.main {
@@ -1025,7 +1146,7 @@ impl Lab {
             .sim
             .game
             .as_ref()
-            .is_some_and(|game| game.cab().is_some())
+            .is_some_and(|game| game.cab().is_some() || game.reel().is_some() && game.stick())
         {
             window.focus(&focus, cx);
         }

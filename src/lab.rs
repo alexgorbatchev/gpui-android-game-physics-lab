@@ -59,6 +59,11 @@ const BRISK: f32 = 3.0;
 /// How near a finger must land to the ball it plays, in points.
 const NEARBY: f32 = 90.0;
 
+/// What the bar takes at the bottom that goes back in time, in points.
+const REEL: f32 = 54.0;
+/// How near and far one may zoom.
+const ZOOMS: (f32, f32) = (0.4, 3.0);
+
 /// How far a finger may stray and still tap the scene, in points.
 const TAP: f32 = 9.0;
 
@@ -69,12 +74,14 @@ pub enum Tab {
     Solid,
     Games,
     Toys,
+    Wreck,
 }
 
 impl Tab {
     pub fn of(scene: Scene) -> Self {
         match scene.space() {
             _ if scene.toy() => Self::Toys,
+            _ if scene.wreck() => Self::Wreck,
             Space::Flat => Self::Flat,
             Space::Solid if scene.game() => Self::Games,
             Space::Solid => Self::Solid,
@@ -137,7 +144,7 @@ pub struct Lab {
     /// How far the bar of scenes is scrolled.
     pub strip: ScrollHandle,
     /// The scene each tab last showed, to return to.
-    last_seen: [(Engine, Scene); 4],
+    last_seen: [(Engine, Scene); 5],
     /// The level each game is at.
     levels: Vec<(Scene, usize)>,
     pub records: Records,
@@ -157,6 +164,8 @@ pub struct Lab {
     hold: Hold,
     /// How far the finger that turns the eye went, in points.
     strayed: f32,
+    /// How far two fingers that zoom are apart, in points.
+    pinch: Option<f32>,
     /// Where blasts went off, how far they reached, and when.
     blasts: Vec<(Vec3, f32, Instant)>,
     single: bool,
@@ -198,6 +207,7 @@ impl Lab {
                 (Engine::Rapier3d, Scene::Heap),
                 (Engine::Rapier3d, Scene::Siege),
                 (Engine::Rapier3d, Scene::Labyrinth),
+                (Engine::Rapier3d, Scene::Punch),
             ],
             levels: Vec::new(),
             records: Records::default(),
@@ -216,6 +226,7 @@ impl Lab {
             orbit,
             hold: Hold::Nothing,
             strayed: 0.0,
+            pinch: None,
             blasts: Vec::new(),
             single: false,
             listening: false,
@@ -290,11 +301,22 @@ impl Lab {
         }
     }
 
-    /// Scrolls the bar of scenes to the one on screen.
+    /// Scrolls the bar of scenes to the one on screen, and far enough to show that there are
+    /// more beside it.
     pub fn unveil(&self) {
-        if let Some(at) = self.scenes().position(|scene| scene == self.sim.scene) {
-            self.strip.scroll_to_item(at);
-        }
+        let Some(at) = self.scenes().position(|scene| scene == self.sim.scene) else {
+            return;
+        };
+        let hidden = self
+            .strip
+            .bounds_for_item(at)
+            .is_some_and(|item| item.left() + self.strip.offset().x < self.strip.bounds().left());
+        let last = self.scenes().count() - 1;
+        self.strip.scroll_to_item(if hidden {
+            at.saturating_sub(1)
+        } else {
+            (at + 1).min(last)
+        });
     }
 
     pub fn enter(&mut self, tab: Tab) {
@@ -451,7 +473,9 @@ impl Lab {
             Hold::Body => self.sim.drag(self.camera.ray(at)),
             Hold::Orbit(from) => {
                 self.strayed += at.distance(from);
-                self.orbit.turn(at - from);
+                if self.pinch.is_none() {
+                    self.orbit.turn(at - from);
+                }
                 self.hold = Hold::Orbit(at);
             }
             Hold::Play(from, _) => {
@@ -496,7 +520,15 @@ impl Lab {
         let area = self.camera.size;
         let radius = (area.min_element() * STICK).clamp(STICK_SIZES.0, STICK_SIZES.1);
         let off = radius + STICK_EDGE;
-        (Vec2::new(off, area.y - off), radius)
+        (Vec2::new(off, area.y - off - self.reel()), radius)
+    }
+
+    /// What the bar that goes back in time takes at the bottom, if the scene has it.
+    pub fn reel(&self) -> f32 {
+        match self.sim.reel() {
+            Some(_) => REEL,
+            None => 0.0,
+        }
     }
 
     fn on_stick(&self, at: Vec2) -> bool {
@@ -535,7 +567,9 @@ impl Lab {
         if from.distance(to) > LEAP {
             // It did not travel there: it started over.
             self.view.0 = to;
-            self.orbit = self.sim.orbit();
+            if self.sim.reel().is_none() {
+                self.orbit = self.sim.orbit();
+            }
         } else if dt > 0.0 {
             // As if what it follows went there evenly. However long each frame takes, the eye
             // then stays as far behind.
@@ -543,7 +577,12 @@ impl Lab {
             let at = to - behind + (self.view.0 - from + behind) * (-dt * CHASE).exp();
             self.view.0 = at;
         }
-        self.view.1 = near;
+        // It goes closer to a spot in a moment, and not at once.
+        self.view.1 = if self.sim.reel().is_some() {
+            near + (self.view.1 - near) * (-dt * CHASE).exp()
+        } else {
+            near
+        };
     }
 
     /// Swings the eye around behind a car that drives. Around one that stands still, it stays
@@ -623,6 +662,9 @@ impl Lab {
         if self.sim.remake(&self.tweaks) {
             if let Some(stage) = &mut self.stage {
                 stage.clear();
+            }
+            if self.sim.reel().is_some() && self.sim.driven() {
+                self.orbit = self.sim.orbit();
             }
             // Paused, what is new still needs its first step to show.
             self.single = self.paused;
@@ -766,6 +808,18 @@ impl Lab {
             (None, Hold::Play(_, at) | Hold::Finger(at)) => vec![at],
             _ => Vec::new(),
         };
+        let zooms = matches!(self.hold, Hold::Orbit(_) | Hold::Nothing) && game.reel().is_some();
+        let apart = match fingers[..] {
+            [a, b] if zooms => Some(a.distance(b).max(1.0)),
+            _ => None,
+        };
+        if let Some(now) = apart {
+            // This is no tap.
+            self.strayed = TAP * 2.0;
+            let by = self.pinch.map_or(1.0, |was| now / was);
+            self.tweaks.zoom = (self.tweaks.zoom * by).clamp(ZOOMS.0, ZOOMS.1);
+        }
+        self.pinch = apart;
         let mut down = [false; 2];
         for at in &fingers {
             down[usize::from(at.x > area.x / 2.0)] = true;

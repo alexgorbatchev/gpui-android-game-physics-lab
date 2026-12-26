@@ -28,6 +28,8 @@ pub struct Matter {
     pub damp: f32,
     /// Breaks without flowing, as glass does.
     pub brittle: bool,
+    /// Has a film within, which still holds a little once it broke.
+    pub laminated: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -45,13 +47,14 @@ pub struct Beam {
     /// How far it flowed, as a share of its first length.
     pub flow: f32,
     pub brittle: bool,
+    pub laminated: bool,
     pub alive: bool,
 }
 
 impl Beam {
-    /// Flows or breaks, now that it is `long`. Gives how far it still is from its rest length, and
-    /// the work that took.
-    fn flow(&mut self, long: f32) -> (f32, f32) {
+    /// Flows or breaks, now that it is `long`. Gives how far it still is from its rest length,
+    /// the work that took, and whether it broke.
+    fn flow(&mut self, long: f32) -> (f32, f32, bool) {
         let off = long - self.rest;
         let most = if off < 0.0 {
             self.squeeze * packed(self.rest / self.first)
@@ -60,19 +63,33 @@ impl Beam {
         };
         let give = most / self.stiff;
         if off.abs() <= give {
-            return (off, 0.0);
+            return (off, 0.0, false);
         }
         if self.brittle {
-            self.alive = false;
-            return (0.0, 0.0);
+            if self.laminated {
+                self.brittle = false;
+                self.stiff *= 0.06;
+                (self.squeeze, self.stretch, self.snap) = (350.0, 1_500.0, 0.5);
+            } else {
+                self.alive = false;
+            }
+            return (0.0, 0.0, true);
         }
         let rest = (self.rest + off - give.copysign(off)).max(self.first * PACKED);
         let moved = (rest - self.rest).abs();
         self.flow += moved / self.first;
         self.rest = rest;
         self.alive = rest <= self.first * (1.0 + self.snap) && self.flow <= self.snap * 5.0 + 2.0;
-        (long - rest, moved * most)
+        (long - rest, moved * most, !self.alive)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Box,
+    /// Round about its y.
+    Drum,
+    Ball,
 }
 
 /// Something hard that nodes run into.
@@ -80,9 +97,10 @@ impl Beam {
 pub struct Block {
     pub at: Vec3,
     pub turn: Mat3,
-    /// Half its size. Of a round one, x is the radius and y half the height.
+    /// Half its size. Of a drum, x is the radius and y half the height. Of a ball, x is the
+    /// radius.
     pub half: Vec3,
-    pub round: bool,
+    pub form: Form,
     /// A road runs on over it, so what is just under its top only goes back up. Otherwise a car
     /// would snag on the seam with the next one.
     pub road: bool,
@@ -105,12 +123,12 @@ impl Block {
         self.weight += after.weight - before.weight;
     }
 
-    pub fn new(at: Vec3, turn: Quat, half: Vec3, round: bool) -> Self {
+    pub fn new(at: Vec3, turn: Quat, half: Vec3, form: Form) -> Self {
         Self {
             at,
             turn: Mat3::from_quat(turn),
             half,
-            round,
+            form,
             road: false,
             grip: 0.55,
             light: 0.0,
@@ -123,22 +141,27 @@ impl Block {
 
     /// How far it reaches from its middle.
     pub fn reach(&self) -> f32 {
-        if self.round {
-            self.half.x.hypot(self.half.y)
-        } else {
-            self.half.length()
+        match self.form {
+            Form::Box => self.half.length(),
+            Form::Drum => self.half.x.hypot(self.half.y),
+            Form::Ball => self.half.x,
         }
     }
 
     /// The way out for a ball of `radius` at `at`, and how far that is, if it is inside.
     pub fn out(&self, at: Vec3, radius: f32) -> Option<(Vec3, f32)> {
         let from = at - self.at;
+        if self.form == Form::Ball {
+            let far = from.length();
+            let deep = self.half.x + radius - far;
+            return (deep > 0.0).then(|| (from / far.max(1e-5), deep));
+        }
         let local = Vec3::new(
             self.turn.x_axis.dot(from),
             self.turn.y_axis.dot(from),
             self.turn.z_axis.dot(from),
         );
-        if self.round {
+        if self.form == Form::Drum {
             let up = local.y.abs() - self.half.y - radius;
             let flat = Vec3::new(local.x, 0.0, local.z);
             let far = flat.length();
@@ -311,6 +334,7 @@ impl Soft {
             damp: matter.damp,
             flow: 0.0,
             brittle: matter.brittle,
+            laminated: matter.laminated,
             alive: true,
         });
         self.beams.len() - 1
@@ -396,10 +420,36 @@ impl Soft {
         self.velocity[k] += (impulse * self.at[k].w).extend(0.0);
     }
 
+    /// Breaks a beam.
+    pub fn cut(&mut self, beam: usize) {
+        self.beams[beam].alive = false;
+        // Its batch must hear of it.
+        self.h = 0.0;
+    }
+
+    /// Takes a node that nothing holds any more out of the world.
+    pub fn drop(&mut self, k: usize) {
+        self.at[k].w = 0.0;
+        self.velocity[k] = Vec4::ZERO;
+        self.radius[k] = 0.0;
+    }
+
+    /// Makes all of it faster by the same.
+    pub fn waft(&mut self, by: Vec3) {
+        for (velocity, at) in self.velocity.iter_mut().zip(&self.at) {
+            if at.w > 0.0 {
+                *velocity += by.extend(0.0);
+            }
+        }
+    }
+
     /// Lets everything fall for one step of `h` seconds.
     pub fn fall(&mut self, h: f32, gravity: f32) {
         self.from.clone_from(&self.at);
         for (at, velocity) in self.at.iter_mut().zip(&mut self.velocity) {
+            if at.w <= 0.0 {
+                continue;
+            }
             velocity.y -= gravity * h;
             let speed = velocity.length_squared();
             if speed > FASTEST * FASTEST {
@@ -440,9 +490,9 @@ impl Soft {
                     if past.test(lane) {
                         let beam = &mut self.beams[batch.which[lane] as usize];
                         let long = long[lane].sqrt();
-                        let (give, work) = beam.flow(long);
+                        let (give, work, broke) = beam.flow(long);
                         self.work += work;
-                        if !beam.alive {
+                        if broke {
                             self.broken.push(batch.which[lane]);
                         }
                         batch.take(lane, beam, &self.at, h);
@@ -574,8 +624,9 @@ impl Soft {
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        let low = self.at.iter().copied().fold(Vec4::MAX, Vec4::min);
-        let high = self.at.iter().copied().fold(Vec4::MIN, Vec4::max);
+        let all = || self.at.iter().copied().filter(|at| at.w > 0.0);
+        let low = all().fold(Vec4::MAX, Vec4::min);
+        let high = all().fold(Vec4::MIN, Vec4::max);
         (low.xyz(), high.xyz())
     }
 }

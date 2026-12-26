@@ -17,14 +17,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 186,
+        "width": 240,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 206,
+        "x": 260,
         "y": 8,
-        "width": 194,
+        "width": 140,
         "height": 44
       },
       {
@@ -95,14 +95,14 @@ export const screens = [
         "code": "B02",
         "x": 12,
         "y": 8,
-        "width": 186,
+        "width": 240,
         "height": 44
       },
       {
         "code": "B03",
-        "x": 206,
+        "x": 260,
         "y": 8,
-        "width": 194,
+        "width": 140,
         "height": 44
       },
       {
@@ -491,6 +491,50 @@ export const screens = [
         "y": 113,
         "width": 412,
         "height": 718
+      },
+      {
+        "code": "P01",
+        "x": 6,
+        "y": 119,
+        "width": 400,
+        "height": 28
+      }
+    ]
+  },
+  {
+    "name": "Punching a car",
+    "file": "punching-a-car.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "P06",
+        "x": 12,
+        "y": 676,
+        "width": 336,
+        "height": 88
+      },
+      {
+        "code": "R04",
+        "x": 12,
+        "y": 781,
+        "width": 388,
+        "height": 40
+      }
+    ]
+  },
+  {
+    "name": "Driving along a road",
+    "file": "driving-along-a-road.webp",
+    "width": 412,
+    "height": 892,
+    "parts": [
+      {
+        "code": "G07",
+        "x": 12,
+        "y": 600,
+        "width": 164,
+        "height": 164
       },
       {
         "code": "P01",

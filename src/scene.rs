@@ -717,7 +717,15 @@ pub enum Scene {
     Gadgets,
     Parking,
     Elevators,
+    Punch,
+    Swing,
+    Hammer,
+    Cannon,
+    Drop,
+    Crusher,
+    Street,
     Crash,
+    Stunts,
     Labyrinth,
     Dice,
     Fold,
@@ -726,7 +734,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 47] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -760,7 +768,15 @@ impl Scene {
         Self::Gadgets,
         Self::Parking,
         Self::Elevators,
+        Self::Punch,
+        Self::Swing,
+        Self::Hammer,
+        Self::Cannon,
+        Self::Drop,
+        Self::Crusher,
+        Self::Street,
         Self::Crash,
+        Self::Stunts,
         Self::Labyrinth,
         Self::Dice,
         Self::Fold,
@@ -798,7 +814,15 @@ impl Scene {
             | Self::Workshop
             | Self::Gadgets
             | Self::Elevators
+            | Self::Punch
+            | Self::Swing
+            | Self::Hammer
+            | Self::Cannon
+            | Self::Drop
+            | Self::Crusher
+            | Self::Street
             | Self::Crash
+            | Self::Stunts
             | Self::Labyrinth
             | Self::Dice
             | Self::Fold
@@ -845,7 +869,15 @@ impl Scene {
             Self::Gadgets => "Chain reaction",
             Self::Parking => "Truck parking",
             Self::Elevators => "Elevators",
-            Self::Crash => "Crash",
+            Self::Punch => "Punch",
+            Self::Swing => "Wrecking ball",
+            Self::Hammer => "Hammer",
+            Self::Cannon => "Cannon",
+            Self::Drop => "Drop",
+            Self::Crusher => "Crusher",
+            Self::Street => "Road",
+            Self::Crash => "Crash test",
+            Self::Stunts => "Stunts",
             Self::Labyrinth => "Labyrinth",
             Self::Dice => "Dice",
             Self::Fold => "Fold",
@@ -870,8 +902,24 @@ impl Scene {
                 | Self::Gadgets
                 | Self::Parking
                 | Self::Elevators
-                | Self::Crash
         ) || self.toy()
+            || self.wreck()
+    }
+
+    /// Whether it is about cars that crumple.
+    pub fn wreck(self) -> bool {
+        matches!(
+            self,
+            Self::Punch
+                | Self::Swing
+                | Self::Hammer
+                | Self::Cannon
+                | Self::Drop
+                | Self::Crusher
+                | Self::Street
+                | Self::Crash
+                | Self::Stunts
+        )
     }
 
     /// Whether it is a game played with what the phone feels.
@@ -895,9 +943,9 @@ impl Scene {
     pub fn pace(self) -> f32 {
         match self {
             Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
-            Self::Race | Self::Span | Self::Parking | Self::Elevators | Self::Crash => 1.0,
+            Self::Race | Self::Span | Self::Parking | Self::Elevators => 1.0,
             // They say themselves how fast things fall.
-            _ if self.toy() => 1.0,
+            _ if self.toy() || self.wreck() => 1.0,
             _ if self.space() == Space::Solid => 2.0,
             _ => 1.0,
         }

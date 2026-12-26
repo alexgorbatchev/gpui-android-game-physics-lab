@@ -18,7 +18,7 @@ use crate::{
 
 /// Behind what lies over the scene.
 fn dark() -> gpui::Hsla {
-    gpui::hsla(0.61, 0.28, 0.06, 0.8)
+    gpui::hsla(0.61, 0.28, 0.06, 0.88)
 }
 
 const GOLD: u32 = 0xff_c8_57;
@@ -145,7 +145,6 @@ impl Lab {
         let lab = cx.entity();
         let radius = cx.theme().radius(Radius::Lg);
         let edge = cx.theme().colors.border.opacity(0.6);
-        let chosen = cx.theme().colors.fg.opacity(0.8);
         // Clear of the stick, near the other thumb.
         let beside = self.sticks().then(|| {
             let (middle, radius) = self.stick();
@@ -154,12 +153,14 @@ impl Lab {
         let rows = rows.into_iter().map(|row| {
             let keys = row.into_iter().map(|key| {
                 div()
+                    // Beside the stick there are a few rows, whose ends line up.
+                    .when(beside.is_some(), |key| key.flex_grow_1())
                     .when(key.apart, |key| key.ml(px(10.0)))
                     .rounded(radius)
                     .bg(dark())
                     // The scene may be as dark.
                     .border_1()
-                    .border_color(if key.on { chosen } else { edge })
+                    .border_color(edge)
                     .child(ui::key(&lab, key, cx))
             });
             div()
@@ -173,7 +174,7 @@ impl Lab {
             .absolute()
             .left(px(beside.unwrap_or(12.0)))
             .right(px(12.0))
-            .bottom(px(12.0))
+            .bottom(px(12.0 + self.reel()))
             .flex()
             .flex_col()
             .gap(px(6.0))

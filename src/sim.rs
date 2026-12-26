@@ -7,7 +7,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::Orbit,
     feel::Feel,
-    games::{self, Field, Game, Tip, Touch},
+    games::{self, Field, Game, Reel, Tip, Touch, Wind},
     scene::{self, Body, Dice, FLAT_HALF_WIDTH, Layer, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
     works::Works,
@@ -315,6 +315,13 @@ impl Sim {
                 ..Tick::default()
             };
         }
+        if self.rewound()
+            && let Some(game) = &mut self.game
+        {
+            game.watch(elapsed * tweaks.speed);
+            (self.owed, self.blend) = (0.0, 1.0);
+            return Tick::default();
+        }
         let haste = self.game.as_ref().map_or(1, |game| game.haste());
         let pace = self.scene.pace() * haste as f32;
         let slow = self.game.as_ref().map_or(1.0, |game| game.slow());
@@ -336,6 +343,24 @@ impl Sim {
             steps,
             dropped: due - steps,
             cost: start.elapsed().as_secs_f32() * 1000.0,
+        }
+    }
+
+    /// What the game remembers, if it does.
+    pub fn reel(&self) -> Option<Reel> {
+        self.game.as_ref().and_then(|game| game.reel())
+    }
+
+    /// Whether the game shows something that is over.
+    pub fn rewound(&self) -> bool {
+        self.reel().is_some_and(|reel| !reel.live)
+    }
+
+    /// Goes to another moment that the game remembers.
+    pub fn wind(&mut self, wind: Wind) {
+        self.blend = 1.0;
+        if let Some(game) = &mut self.game {
+            game.wind(wind);
         }
     }
 
@@ -361,6 +386,10 @@ impl Sim {
             *at = (at.floor() + 1.0) % (*steps as f32 + 1.0);
             self.tape_jumped |= *at == 0.0;
             self.world.seek(*at as u32);
+            return;
+        }
+        if self.rewound() {
+            self.wind(Wind::Next);
             return;
         }
         self.clock += dt;
@@ -542,8 +571,9 @@ impl Sim {
 
     /// Where a body is drawn, which a game may tilt for looks.
     pub fn shown(&self, body: usize) -> (Vec3, Quat) {
-        let (at, turn) = self.midway(body);
         let game = self.game.as_ref();
+        let placed = game.and_then(|game| game.placed(body, self.blend));
+        let (at, turn) = placed.unwrap_or_else(|| self.midway(body));
         (at, game.map_or(turn, |game| game.shown(body, turn)))
     }
 

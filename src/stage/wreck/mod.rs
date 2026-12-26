@@ -1,7 +1,10 @@
-//! The cars, the track and the debris in Crash.
+//! The cars that crumple, where they do, and the debris.
 
+mod glass;
+mod machine;
 mod props;
 mod skin;
+mod street;
 
 use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
@@ -14,7 +17,7 @@ use bevy::{
     math::{Mat3, Quat, Vec3, vec3},
     mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology},
     pbr::{MeshMaterial3d, StandardMaterial},
-    prelude::{Transform, Visibility},
+    prelude::{Cylinder, Transform, Visibility},
     tasks::ComputeTaskPool,
 };
 
@@ -27,18 +30,18 @@ use super::{
 };
 use crate::{
     crumple::{
-        car::{Car, Pose},
+        car::{Pose, Shot, pose},
         lattice::{Class, Kind, lattice},
         shell::{Finish, Owner, shell},
     },
-    games::crash::{Crash, Grain, Matter, Prop},
+    games::crash::{Crash, Grain, Link, Matter, Prop, Stand, Thing, View},
     sim::Sim,
 };
 
 pub const SUN: f32 = 6_400.0;
 
 /// The player's car, and then the others.
-const PAINTS: [u32; 4] = [0xc4_12_0c, 0xe6_e8_ea, 0x1d_4f_a8, 0xe0_a4_10];
+const PAINTS: [u32; 4] = [0x1f_5c_9e, 0xd8_da_dc, 0x4a_4e_54, 0xa8_98_7c];
 
 type Paint = Handle<StandardMaterial>;
 
@@ -54,6 +57,19 @@ struct Paints {
     grains: Paint,
     marks: Paint,
     bones: Paint,
+    yellow: Paint,
+    /// Cast iron, and glazed or varnished things.
+    iron: Paint,
+    glossy: Paint,
+}
+
+/// What a car was drawn from last: the moments, how far between them, and how it was shown.
+#[derive(Clone, PartialEq)]
+struct Drawn {
+    moments: [usize; 3],
+    part: f32,
+    xray: bool,
+    strain: bool,
 }
 
 /// One car as it stands on the stage.
@@ -67,6 +83,9 @@ struct Shown {
     bones: Option<(Entity, Handle<Mesh>)>,
     braking: bool,
     seen: bool,
+    /// Kept, so that no other moment gets the same address.
+    shots: Option<[Shot; 2]>,
+    drawn: Option<Drawn>,
 }
 
 pub struct Wreck {
@@ -75,10 +94,15 @@ pub struct Wreck {
     /// What a wheel is made of, by owner.
     wheel: Vec<(Owner, Handle<Mesh>, Finish)>,
     motor: Handle<Mesh>,
+    /// What a wheel turns on.
+    hub: Handle<Mesh>,
     cars: Vec<Shown>,
     extra: Vec<Entity>,
     grains: Option<(Entity, Handle<Mesh>)>,
     marks: Option<(Entity, Handle<Mesh>, usize)>,
+    /// Ropes, arms and beams, all of one mesh.
+    rod: Handle<Mesh>,
+    links: Vec<Entity>,
 }
 
 fn paints(world: &mut World) -> Paints {
@@ -88,15 +112,16 @@ fn paints(world: &mut World) -> Paints {
             Finish::Paint => (0.32, 0.25),
             Finish::Trim | Finish::Plastic => (0.5, 0.0),
             Finish::Metal | Finish::Rim => (0.28, 0.9),
-            Finish::Disc => (0.35, 0.9),
-            Finish::Mechanical => (0.55, 0.4),
+            Finish::Disc => (0.5, 0.6),
+            Finish::Mechanical | Finish::Radiator => (0.55, 0.4),
             Finish::Windshield | Finish::Glass => (0.06, 0.0),
             Finish::Headlight => (0.12, 0.5),
-            Finish::Brakelight | Finish::Signal => (0.18, 0.0),
+            Finish::Brakelight | Finish::Signal => (0.4, 0.0),
+            Finish::Lens => (0.18, 0.0),
             Finish::Caliper => (0.4, 0.2),
             _ => (0.75, 0.0),
         };
-        let glass = matches!(finish, Finish::Windshield | Finish::Glass);
+        let glass = matches!(finish, Finish::Windshield | Finish::Glass | Finish::Lens);
         all.add(StandardMaterial {
             perceptual_roughness: rough,
             metallic,
@@ -122,10 +147,7 @@ fn paints(world: &mut World) -> Paints {
             ..Default::default()
         })
     };
-    let lit = [
-        lit(Vec3::new(3.2, 3.1, 2.8)),
-        lit(Vec3::new(3.4, 0.08, 0.05)),
-    ];
+    let lit = [lit(Vec3::new(3.2, 3.1, 2.8)), lit(Vec3::new(0.9, 0.0, 0.0))];
     let mut plain = |rough: f32, metallic: f32| {
         all.add(StandardMaterial {
             perceptual_roughness: rough,
@@ -134,6 +156,12 @@ fn paints(world: &mut World) -> Paints {
         })
     };
     let (dull, metal) = (plain(0.8, 0.0), plain(0.42, 0.55));
+    let (iron, glossy) = (plain(0.5, 0.6), plain(0.3, 0.0));
+    let yellow = all.add(StandardMaterial {
+        base_color: rgb(0xd8_9c_14),
+        perceptual_roughness: 0.5,
+        ..Default::default()
+    });
     let mut flat = |blend: bool, depth_bias: f32| {
         all.add(StandardMaterial {
             unlit: true,
@@ -156,6 +184,9 @@ fn paints(world: &mut World) -> Paints {
         grains: flat(true, 0.0),
         marks: flat(true, 4.0),
         bones: flat(false, 0.0),
+        yellow,
+        iron,
+        glossy,
     }
 }
 
@@ -228,7 +259,7 @@ impl Wreck {
             let color = match piece.finish {
                 Finish::Rubber => Vec3::splat(0.018),
                 Finish::Rim => Vec3::splat(0.55),
-                Finish::Disc => Vec3::splat(0.4),
+                Finish::Disc => Vec3::splat(0.16),
                 Finish::Caliper => linear(0xd0_9a_10),
                 _ => Vec3::splat(0.08),
             };
@@ -245,16 +276,21 @@ impl Wreck {
             (piece.owner, mesh, piece.finish)
         });
         let wheel = wheel.collect();
-        let motor = meshes.add(props::motor().mesh());
+        let motor = meshes.add(machine::motor().mesh());
+        let hub = meshes.add(machine::hub().mesh());
+        let rod = meshes.add(Cylinder::new(1.0, 1.0));
         Self {
             sky,
             paints,
             wheel,
             motor,
+            hub,
             cars: Vec::new(),
             extra: Vec::new(),
             grains: None,
             marks: None,
+            rod,
+            links: Vec::new(),
         }
     }
 
@@ -267,7 +303,8 @@ impl Wreck {
         });
         let grains = self.grains.take().map(|(grains, _)| grains);
         let marks = self.marks.take().map(|(marks, ..)| marks);
-        let all = cars.chain(self.extra.drain(..)).chain(grains).chain(marks);
+        let all = cars.chain(self.extra.drain(..)).chain(self.links.drain(..));
+        let all = all.chain(grains).chain(marks);
         for old in all.collect::<Vec<_>>() {
             world.despawn(old);
         }
@@ -278,7 +315,7 @@ impl Wreck {
         let prop = crash.props[body];
         match prop {
             Prop::Ground => {
-                self.lay(world);
+                self.lay(world, crash.stand);
                 world.spawn((Transform::IDENTITY, Visibility::Hidden)).id()
             }
             Prop::Wheel => {
@@ -287,16 +324,26 @@ impl Wreck {
                 root
             }
             _ => {
-                let skin = props::prop(prop, sim.bodies[body].shape, body);
+                let own = &sim.bodies[body];
+                let skin = props::prop(prop, own.shape, own.at, body);
                 let mesh = world.resource_mut::<Assets<Mesh>>().add(skin.mesh());
-                let steel = matches!(
-                    prop,
-                    Prop::Barrel | Prop::Pole | Prop::Plate | Prop::Post | Prop::Crown
-                );
-                let paint = if steel {
-                    &self.paints.metal
-                } else {
-                    &self.paints.dull
+                let paint = match prop {
+                    Prop::Barrel | Prop::Pole | Prop::Plate | Prop::Post | Prop::Crown => {
+                        &self.paints.metal
+                    }
+                    Prop::Mallet | Prop::Magnet | Prop::Hook => &self.paints.metal,
+                    Prop::Ball | Prop::Shot | Prop::Cannon => &self.paints.iron,
+                    Prop::Glove | Prop::Stand | Prop::Bollard => &self.paints.glossy,
+                    Prop::Street(
+                        Thing::Stop
+                        | Thing::Limit
+                        | Thing::Hydrant
+                        | Thing::Mailbox
+                        | Thing::News
+                        | Thing::Gnome
+                        | Thing::Bagel,
+                    ) => &self.paints.glossy,
+                    _ => &self.paints.dull,
                 };
                 world
                     .spawn((
@@ -309,10 +356,18 @@ impl Wreck {
         }
     }
 
-    fn lay(&mut self, world: &mut World) {
+    fn lay(&mut self, world: &mut World, stand: Stand) {
         let finishes = [&self.paints.dull, &self.paints.shining];
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let ground = props::ground().map(|skin| meshes.add(skin.mesh()));
+        let ground = if stand == Stand::Street {
+            vec![street::ground()]
+        } else {
+            props::ground().into()
+        };
+        let ground: Vec<_> = ground
+            .into_iter()
+            .map(|skin| meshes.add(skin.mesh()))
+            .collect();
         let dome = meshes.add(yard::dome(false).mesh());
         for (mesh, finish) in ground.into_iter().zip(finishes) {
             let part = world.spawn((
@@ -360,7 +415,7 @@ impl Wreck {
                 // Its bounds would have to follow it.
                 NoFrustumCulling,
             ));
-            if panel.glass() {
+            if panel.piece.glass() || panel.piece.finish == Finish::Lens {
                 entity.insert(NotShadowCaster);
             }
             (entity.id(), mesh, Fit::default())
@@ -370,6 +425,14 @@ impl Wreck {
             [Owner::Wheel, Owner::Caliper].map(|owner| {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
                 self.shoe(world, root, owner);
+                if owner == Owner::Caliper {
+                    world.spawn((
+                        Mesh3d(self.hub.clone()),
+                        MeshMaterial3d(self.paints.metal.clone()),
+                        Transform::IDENTITY,
+                        ChildOf(root),
+                    ));
+                }
                 root
             })
         });
@@ -387,6 +450,8 @@ impl Wreck {
             bones: None,
             braking: false,
             seen: true,
+            shots: None,
+            drawn: None,
         }
     }
 
@@ -396,21 +461,60 @@ impl Wreck {
             let car = self.park(world);
             self.cars.push(car);
         }
-        for (k, (shown, car)) in self.cars.iter_mut().zip(&crash.cars).enumerate() {
+        let view = crash.seen(sim.blend());
+        for (k, shown) in self.cars.iter_mut().enumerate() {
             let paint = linear(PAINTS[k % PAINTS.len()]);
-            shown.follow(world, car, sim.blend(), paint, crash.xray, &self.paints);
+            let shots = [&view.from.cars[k], &view.to.cars[k]];
+            shown.follow(
+                world,
+                shots,
+                view.part,
+                paint,
+                (crash.xray, crash.strain),
+                &self.paints,
+            );
         }
-        self.scatter(world, sim, crash, eye);
-        self.mark(world, crash);
+        self.link(world, crash, &view);
+        self.scatter(world, crash, view.clock(), eye);
+        self.mark(world, crash, view.to.laid);
     }
 
-    fn scatter(&mut self, world: &mut World, sim: &Sim, crash: &Crash, (eye, turn): (Vec3, Quat)) {
-        let now = crash.now() + (sim.blend() - 1.0) / 60.0;
+    /// Shows what joins two bodies.
+    fn link(&mut self, world: &mut World, crash: &Crash, view: &View) {
+        let links = crash.links(view);
+        for (k, &(from, to, r, link)) in links.iter().enumerate() {
+            let long = from.distance(to).max(1e-3);
+            let place = Transform::from_translation((from + to) / 2.0)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from) / long))
+                .with_scale(vec3(r, long, r));
+            if let Some(&old) = self.links.get(k) {
+                if let Some(mut now) = world.get_mut::<Transform>(old)
+                    && *now != place
+                {
+                    *now = place;
+                }
+                continue;
+            }
+            let paint = match link {
+                Link::Steel => &self.paints.metal,
+                Link::Yellow => &self.paints.yellow,
+                Link::Rope => &self.paints.iron,
+            };
+            let rod = world.spawn((
+                Mesh3d(self.rod.clone()),
+                MeshMaterial3d(paint.clone()),
+                place,
+            ));
+            self.links.push(rod.id());
+        }
+    }
+
+    fn scatter(&mut self, world: &mut World, crash: &Crash, now: f32, (eye, turn): (Vec3, Quat)) {
         let mut sheet = Sheet::default();
         let mut all: Vec<(f32, &Grain)> = crash
             .grains
             .iter()
-            .filter(|grain| grain.born <= now)
+            .filter(|grain| grain.born <= now && now < grain.born + grain.life)
             .map(|grain| (grain.place(now).distance_squared(eye), grain))
             .collect();
         // The farthest first, for they show through each other.
@@ -438,22 +542,20 @@ impl Wreck {
     }
 
     /// Shows tire marks.
-    fn mark(&mut self, world: &mut World, crash: &Crash) {
-        if self
-            .marks
-            .as_ref()
-            .is_some_and(|marks| marks.2 == crash.laid)
-        {
+    fn mark(&mut self, world: &mut World, crash: &Crash, laid: usize) {
+        if self.marks.as_ref().is_some_and(|marks| marks.2 == laid) {
             return;
         }
         let mut sheet = Sheet::default();
-        for &(corners, dark) in &crash.skids {
+        // The last of them is number `crash.laid`.
+        let later = (crash.laid - laid).min(crash.skids.len());
+        for &(corners, dark) in crash.skids.iter().take(crash.skids.len() - later) {
             sheet.quad(corners, [[0.012, 0.012, 0.014, dark]; 4]);
         }
         let mesh = sheet.mesh(PrimitiveTopology::TriangleList);
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        if let Some((_, old, laid)) = &mut self.marks {
-            *laid = crash.laid;
+        if let Some((_, old, shown)) = &mut self.marks {
+            *shown = laid;
             if let Some(mut old) = meshes.get_mut(&*old) {
                 *old = mesh;
             }
@@ -467,7 +569,7 @@ impl Wreck {
             NotShadowCaster,
             NoFrustumCulling,
         ));
-        self.marks = Some((marks.id(), mesh, crash.laid));
+        self.marks = Some((marks.id(), mesh, laid));
     }
 }
 
@@ -494,8 +596,8 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
     };
     match grain.matter {
         Matter::Dust => {
-            let size = grain.size * (0.6 + 2.2 * age);
-            puff(sheet, size, vec3(0.42, 0.4, 0.37), 0.3 * (1.0 - age));
+            let size = grain.size * (0.6 + 1.8 * age);
+            puff(sheet, size, vec3(0.42, 0.4, 0.37), 0.22 * (1.0 - age));
         }
         Matter::Steam => {
             let size = grain.size * (0.5 + 2.4 * age);
@@ -503,7 +605,7 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
                 sheet,
                 size,
                 Vec3::splat(0.86),
-                0.17 * (1.0 - age) * (age * 8.0).min(1.0),
+                0.11 * (1.0 - age) * (age * 5.0).min(1.0),
             );
         }
         Matter::Smoke => {
@@ -522,33 +624,53 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
                 [tail, tail, head, head],
             );
         }
-        Matter::Glass | Matter::Flake(_) => {
+        Matter::Water => {
+            let size = grain.size * (0.6 + 1.9 * age);
+            let color = vec3(0.72, 0.8, 0.86);
+            puff(sheet, size, color, 0.34 * (1.0 - age * age));
+        }
+        Matter::Glass | Matter::Plastic(_) | Matter::Splinter => {
             let t = now - grain.born;
-            let still = at.y <= 0.011;
-            let spin = if still {
-                grain.luck * 9.0
-            } else {
-                t * 14.0 + grain.luck * 9.0
-            };
+            let still = at.y <= 0.0081;
+            let spin = grain.luck * 9.0;
             let turn = if still {
                 Quat::from_rotation_y(spin)
             } else {
+                let spin = spin + t * 13.0;
                 Quat::from_rotation_y(spin) * Quat::from_rotation_x(spin * 1.7)
             };
-            let (u, v) = (
-                turn * Vec3::X * grain.size,
-                turn * Vec3::Z * grain.size * 0.7,
-            );
-            let glint = (turn * Vec3::Y).dot(vec3(-0.49, 0.79, -0.37)).abs().powi(6);
-            let (color, alpha) = match grain.matter {
-                Matter::Flake(car) => (
-                    linear(PAINTS[car as usize % PAINTS.len()]) * (0.35 + 0.6 * glint),
-                    1.0,
-                ),
-                _ => (vec3(0.5, 0.62, 0.62) * (0.5 + 1.8 * glint), 0.75),
-            };
-            let color = color.extend(alpha * (1.0 - age.powi(6))).to_array();
-            sheet.quad([at - u - v, at + u - v, at + u + v, at - u + v], [color; 4]);
+            // How long, high and wide it is.
+            let size = grain.size
+                * match grain.matter {
+                    Matter::Glass => vec3(1.0, 0.45, 0.8) * (0.5 + grain.luck),
+                    Matter::Splinter => vec3(1.0, 0.08, 0.14),
+                    _ => vec3(1.0, 0.09, 0.7),
+                };
+            let at = at.with_y(at.y.max(size.y));
+            let [u, v, w] = [turn * Vec3::X, turn * Vec3::Y, turn * Vec3::Z];
+            const SUN: Vec3 = vec3(-0.49, 0.79, -0.37);
+            let look = eye * Vec3::Z;
+            for (out, a, b, long) in [
+                (u, v * size.y, w * size.z, size.x),
+                (v, u * size.x, w * size.z, size.y),
+                (w, u * size.x, v * size.y, size.z),
+            ] {
+                // Only the side that the eye sees.
+                let out = if out.dot(look) < 0.0 { -out } else { out };
+                let lit = 0.35 + 0.65 * out.dot(SUN).max(0.0);
+                let glint = (out + look).normalize_or_zero().dot(SUN);
+                let glint = (2.0 * out.dot(SUN).max(0.0) * out.dot(look) - 0.2).max(0.0) * 0.3
+                    + glint.max(0.0).powi(24) * 2.2;
+                let (color, alpha) = match grain.matter {
+                    Matter::Glass => (vec3(0.55, 0.72, 0.7) * lit + glint * 1.8, 0.4),
+                    Matter::Splinter => (vec3(0.52, 0.36, 0.2) * lit, 1.0),
+                    Matter::Plastic(color) => (linear(color) * lit + glint * 0.4, 0.92),
+                    _ => (Vec3::ONE, 1.0),
+                };
+                let color = color.extend(alpha).to_array();
+                let at = at + out * long;
+                sheet.quad([at - a - b, at + a - b, at + a + b, at - a + b], [color; 4]);
+            }
         }
     }
 }
@@ -579,13 +701,32 @@ impl Shown {
     fn follow(
         &mut self,
         world: &mut World,
-        car: &Car,
+        [from, to]: [&Shot; 2],
         part: f32,
         paint: Vec3,
-        xray: bool,
+        (xray, strain): (bool, bool),
         paints: &Paints,
     ) {
-        car.pose(part, &mut self.pose);
+        let address = |of: &Shot| std::sync::Arc::as_ptr(&of.moment).addr();
+        let still = address(from) == address(to);
+        let drawn = Drawn {
+            moments: [
+                address(from),
+                address(to),
+                std::sync::Arc::as_ptr(&to.wear).addr(),
+            ],
+            // A car that stands is the same all along.
+            part: if still { 1.0 } else { part },
+            xray,
+            strain,
+        };
+        if self.drawn.as_ref() == Some(&drawn) && self.braking == to.braking {
+            return;
+        }
+        self.drawn = Some(drawn);
+        self.shots = Some([from.clone(), to.clone()]);
+        let wear = &*to.wear;
+        pose(&from.moment, &to.moment, part, &mut self.pose);
         let pose = &self.pose;
         place(world, self.root, pose.at, pose.turn);
         for (k, [wheel, caliper]) in self.wheels.iter().enumerate() {
@@ -594,12 +735,20 @@ impl Shown {
             let turn = pose.turn * turn;
             place(world, *wheel, at, turn * roll);
             place(world, *caliper, at, turn);
-            show(world, *wheel, !car.wheels[k].lost);
-            show(world, *caliper, !car.wheels[k].lost);
+            show(world, *wheel, !wear.lost[k]);
+            show(world, *caliper, !wear.lost[k]);
         }
         let motor = lattice().motor.iter().map(|&k| k as usize);
         let count = lattice().motor.len() as f32;
-        let middle = motor.clone().map(|k| pose.nodes[k]).sum::<Vec3>() / count;
+        let mut middle = motor.clone().map(|k| pose.nodes[k]).sum::<Vec3>() / count;
+        // It gives way with the nose, as it cannot bend itself.
+        const REACH: f32 = 0.34;
+        let nose = lattice().nodes.iter().zip(&pose.nodes);
+        let nose = nose.filter(|(node, _)| {
+            node.class == Class::Bumper && node.at.z > 0.0 && node.at.x.abs() < 0.4
+        });
+        let nose = nose.map(|(_, at)| at.z).fold(f32::MAX, f32::min);
+        middle.z = middle.z.min(nose - REACH);
         let turn = motor.fold(Quat::from_xyzw(0.0, 0.0, 0.0, 0.0), |all, k| {
             let turn = pose.turns[k];
             all + if turn.w < 0.0 { -turn } else { turn }
@@ -617,7 +766,7 @@ impl Shown {
                 show(world, *panel, !xray);
             }
         }
-        let braking = car.stick.y < 0.0 && car.speed() > 0.5 || car.handbrake;
+        let braking = to.braking;
         if braking != self.braking {
             self.braking = braking;
             for ((entity, ..), panel) in self.panels.iter().zip(panels()) {
@@ -630,11 +779,11 @@ impl Shown {
                 }
             }
         }
-        bone(&mut self.bones, world, (car, pose), xray, paints);
+        bone(&mut self.bones, world, (&wear.flow, pose), xray, paints);
         if xray {
             return;
         }
-        let frame = Frame::new(car, pose, paint);
+        let frame = Frame::new(wear, pose, paint, strain);
         let frame = &frame;
         // Bent panels are many corners, so all cores help.
         let bent: Vec<(usize, Mesh)> = ComputeTaskPool::get()
@@ -661,7 +810,7 @@ impl Shown {
 fn bone(
     shown: &mut Option<(Entity, Handle<Mesh>)>,
     world: &mut World,
-    (car, pose): (&Car, &Pose),
+    (flow, pose): (&[u8], &Pose),
     xray: bool,
     paints: &Paints,
 ) {
@@ -683,8 +832,8 @@ fn bone(
     };
     // Each beam has corners of its own, for its color.
     let nodes = std::mem::take(&mut sheet.points);
-    for (beam, kind) in car.soft.beams.iter().zip(&lattice.kinds) {
-        if !beam.alive || *kind == Kind::Bend {
+    for ((beam, kind), &flow) in lattice.soft.beams.iter().zip(&lattice.kinds).zip(flow) {
+        if flow == 255 || *kind == Kind::Bend {
             continue;
         }
         let (a, b) = (beam.a as usize, beam.b as usize);
@@ -697,9 +846,10 @@ fn bone(
             _ if strong => vec3(0.42, 0.5, 0.62),
             _ => vec3(0.12, 0.17, 0.26),
         };
-        let share = (beam.flow * 2.4).min(1.0);
+        let flow = f32::from(flow) / 254.0;
+        let share = (flow * 2.4).min(1.0);
         let hot = vec3(1.0, 0.62, 0.05).lerp(vec3(0.95, 0.06, 0.03), share);
-        let color = calm.lerp(hot, smooth(0.01, 0.12, beam.flow));
+        let color = calm.lerp(hot, smooth(0.01, 0.12, flow));
         let k = sheet.points.len() as u32;
         sheet.points.extend([nodes[a], nodes[b]]);
         sheet.colors.extend([color.extend(1.0).to_array(); 2]);

@@ -18,8 +18,8 @@ const phone = { target: box(0, 113, 412, 718), padding: 0 };
 // The lower part of a phone's screen, with the update card.
 const card = box(12, 600, 388, 219);
 
-const spaces = box(12, 8, 186, 44);
-const engines = box(206, 8, 194, 44);
+const spaces = box(12, 8, 240, 44);
+const engines = box(260, 8, 140, 44);
 
 export default {
   root: new URL("..", import.meta.url),
@@ -58,6 +58,8 @@ export default {
       parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) },
     },
     "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) } },
+    "Punching a car": { scene: scene("punch-hit"), parts: { P06: box(12, 676, 336, 88), R04: box(12, 781, 388, 40) } },
+    "Driving along a road": { scene: scene("road-far"), parts: { P01: box(6, 119, 400, 28), G07: box(12, 600, 164, 164) } },
     "A level won": { scene: scene("won") },
     "Tilting a maze": { scene: scene("labyrinth"), parts: { P01: box(6, 119, 400, 28) } },
   },
@@ -222,18 +224,27 @@ export default {
       source: [
         "src/games/crash/mod.rs",
         "src/games/crash/plan.rs",
-        "src/games/crash/bill.rs",
         "src/crumple/car.rs",
+        "src/crumple/drive.rs",
         "src/crumple/lattice.rs",
         "src/stage/wreck/mod.rs",
         "src/stage/wreck/skin.rs",
+        "src/stage/wreck/glass.rs",
         "src/stage/wreck/props.rs",
       ],
       scene: scene("crashing"),
       ...phone,
-      seconds: 17,
+      seconds: 11,
       poster: 0.45,
     },
+    S43: { source: [...code("games/crash/toys", "impl Arm {", "const FIST: "), ...code("stage/wreck/machine", "fn glove(")], scene: scene("punching"), ...phone, seconds: 9, poster: 0.25 },
+    S44: { source: [...code("games/crash/toys", "impl Crane {", "const BALL: "), ...code("stage/wreck/machine", "fn ball(")], scene: scene("swinging"), ...phone, seconds: 9, poster: 0.45 },
+    S45: { source: [...code("games/crash/toys", "const MALLET: "), ...code("stage/wreck/machine", "fn mallet(")], scene: scene("hammering"), ...phone, seconds: 9, poster: 0.35 },
+    S46: { source: [...code("games/crash/toys", "impl Cannon {", "const SHOTS: "), ...code("stage/wreck/machine", "fn cannon(")], scene: scene("firing"), ...phone, seconds: 9, poster: 0.35 },
+    S47: { source: [...code("games/crash/toys", "impl Drop {", "pub const HEIGHTS: "), ...code("stage/wreck/machine", "fn magnet(")], scene: scene("dropping"), ...phone, seconds: 9, poster: 0.4 },
+    S48: { source: [...code("games/crash/toys", "impl Press {"), ...code("stage/wreck/machine", "pub fn part(")], scene: scene("crushing"), ...phone, seconds: 9, poster: 0.55 },
+    S49: { source: ["src/games/crash/road.rs", "src/stage/wreck/street.rs"], scene: scene("strolling"), ...phone, seconds: 13, poster: 0.6 },
+    S50: { source: ["src/games/crash/plan.rs", "src/stage/wreck/props.rs"], scene: scene("leaping"), ...phone, seconds: 11, poster: 0.55 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
@@ -284,6 +295,7 @@ export default {
       spotlight: true,
     },
 
+    G08: { source: code("games/crash/mod", "fn tap("), scene: scene("crash-close"), ...phone },
     M01: {
       source: painter("if let Some([body, finger])"),
       scene: scene("pull"),
@@ -321,6 +333,8 @@ export default {
       ...phone,
     },
 
+    M10: { source: code("stage/wreck/skin", "if frame.strain {"), scene: scene("crash-strain"), ...phone },
+    M11: { source: code("stage/wreck/mod", "fn bone("), scene: scene("crash-xray"), ...phone },
     P01: { source: score("pub fn score("), scene: scene("won"), target: box(6, 119, 400, 28), spotlight: true },
     P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
@@ -347,6 +361,7 @@ export default {
       spotlight: true,
     },
 
+    R04: { source: [...ui("fn reeler("), ...code("games/crash/tape", "const LONG")], scene: scene("rewinding"), ...phone, seconds: 8, poster: 0.3 },
     N01: { source: ui("fn nerd_stats(", "fn figures("), scene: scene("stats"), target: box(12, 121, 276, 252), spotlight: true },
     N02: {
       source: [...ui("fn graph("), ...code("stats", "const REFRESH", "pub const GRAPH")],

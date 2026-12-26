@@ -200,6 +200,30 @@ pub enum Touch {
     Cancel,
 }
 
+/// The last while of a game that can be gone back to, in seconds as watched.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reel {
+    pub at: f32,
+    pub length: f32,
+    /// Shows the present.
+    pub live: bool,
+    pub plays: bool,
+    /// When something worth a look happened.
+    pub marks: Vec<f32>,
+}
+
+/// Where to go on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wind {
+    To(f32),
+    /// Plays on from where it is, or from a little before the last mark.
+    Play,
+    Pause,
+    /// To the next moment.
+    Next,
+    Live,
+}
+
 pub trait Game {
     /// Watches what the last step of the engine did.
     fn step(&mut self, field: &mut Field, dt: f32, gravity: f32);
@@ -248,6 +272,19 @@ pub trait Game {
     /// How fast time goes, as a share of the usual, in a game that slows it down to show more.
     fn slow(&self) -> f32 {
         1.0
+    }
+    /// What there is to go back to, in a game that keeps it. While that does not show the
+    /// present, the engine rests.
+    fn reel(&self) -> Option<Reel> {
+        None
+    }
+    fn wind(&mut self, _wind: Wind) {}
+    /// Plays the past on by `dt` seconds as watched.
+    fn watch(&mut self, _dt: f32) {}
+    /// Where a body is drawn, `blend` of the way from the last step but one to the last, in a
+    /// game that remembers.
+    fn placed(&self, _body: usize, _blend: f32) -> Option<(Vec3, Quat)> {
+        None
     }
     /// Whether the stick in the corner drives something of the game's own, through `drives`.
     fn stick(&self) -> bool {
@@ -363,7 +400,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Gadgets => Some(gadgets::build(level)),
         Scene::Parking => Some(parking::build(level)),
         Scene::Elevators => Some(elevators::build(level)),
-        Scene::Crash => Some(crash::build(level)),
+        _ if scene.wreck() => Some(crash::build(scene, level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
         Scene::Fold => Some(fold::build()),
@@ -384,7 +421,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Labyrinth => &labyrinth::NAMES,
         Scene::Elevators => &elevators::NAMES,
         Scene::Parking => &parking::NAMES,
-        Scene::Crash => &crash::NAMES,
+        _ if scene.wreck() => crash::names(scene),
         Scene::Race => &race::NAMES,
         _ => &[],
     }
@@ -404,7 +441,6 @@ pub fn figure(scene: Scene, score: u32) -> String {
         Scene::Span => format!("${score}"),
         Scene::Race => race::clock(score as f32 / 100.0),
         Scene::Parking => parking::clock(score),
-        Scene::Crash => crash::dollars(score),
         Scene::Gadgets => match score {
             1 => "1 part".into(),
             _ => format!("{score} parts"),
@@ -417,7 +453,7 @@ pub fn figure(scene: Scene, score: u32) -> String {
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
         Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
-        Scene::Elevators | Scene::Crash => new > old,
+        Scene::Elevators => new > old,
         _ => new < old,
     }
 }

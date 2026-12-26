@@ -1,7 +1,7 @@
-//! Makes the panels of a car follow its nodes. Bent metal gets creases, its paint comes off,
-//! and what is stretched too far tears.
+//! Makes the panels of a car follow its nodes. Bent metal gets creases, and what is stretched
+//! too far tears.
 
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -9,29 +9,46 @@ use bevy::{
     mesh::{Indices, Mesh, PrimitiveTopology},
 };
 
-use super::super::sky::{noise, smooth};
+use super::{
+    super::sky::{noise, smooth},
+    glass::Screen,
+};
 use crate::crumple::{
-    car::{Car, Pose},
-    lattice::{Bond, TIRE, TREAD, lattice},
+    car::{Pose, Wear},
+    lattice::{Bond, Lattice, TIRE, TREAD, lattice},
     shell::{Finish, Piece, shell},
 };
 
-/// How far creases stand out of a panel that is bent all it can be, in meters.
-const CREASE: f32 = 0.026;
+/// How far dents stand out of a panel that is bent all it can be, in meters.
+const CREASE: f32 = 0.014;
+/// How long the folds of a panel are before it is crushed, in meters. Pushed together, it keeps
+/// its length by folding.
+const FOLD: f32 = 0.32;
+/// The highest that a fold gets.
+const HIGHEST: f32 = 0.04;
 /// A triangle whose edge gets this many times as long is torn.
-const TORN: f32 = 2.1;
-/// How much of a node's glass must break before a window falls out, and a windshield does.
-const FALLS: f32 = 1.5;
-const GIVES: f32 = 26.0;
+const TORN: f32 = 1.8;
 
 /// What does not change about a panel.
 pub struct Panel {
     pub piece: &'static Piece,
     bonds: &'static [Bond],
-    /// How far each corner stands out once it is creased, from -1 to 1, and what decides where
-    /// its paint goes first, from 0 to 1.
+    /// Which of the car's panes it is.
+    pane: Option<usize>,
+    screen: Option<Screen>,
+    /// How far each corner stands out once it is dented, from -1 to 1.
     ridge: Vec<f32>,
-    grain: Vec<f32>,
+    /// The same for folds across each axis.
+    folds: Vec<Vec3>,
+    /// Which spot each corner is at. Corners of parts that meet share one.
+    spots: Vec<u32>,
+    /// The spots next to each spot, from `starts[spot]` to `starts[spot + 1]`.
+    starts: Vec<u32>,
+    next: Vec<u32>,
+    /// From 0 at the edge of a sheet to 1 well within it. Edges are flanged and stay straighter.
+    inner: Vec<f32>,
+    /// Where each spot was when the car was new.
+    rest: Vec<Vec3>,
     /// The longest edge of each triangle, squared.
     long: Vec<f32>,
     /// All nodes that it follows.
@@ -39,17 +56,52 @@ pub struct Panel {
 }
 
 impl Panel {
-    fn new(piece: &'static Piece, bonds: &'static [Bond]) -> Self {
-        // Creases run along lines, in two sizes.
-        let fold = |at: Vec3| 1.0 - (noise(at) * 2.0 - 1.0).abs() * 2.0;
+    fn new(panel: usize, piece: &'static Piece, bonds: &'static [Bond]) -> Self {
         let ridge = piece.points.iter().map(|&at| {
-            0.68 * fold(at * Vec3::new(5.1, 6.3, 4.7) + 3.1)
-                + 0.42 * fold(at * Vec3::new(12.7, 9.1, 11.3) + 17.3)
+            let crease = noise(at * Vec3::new(5.1, 6.3, 4.7) + 3.1) * 2.0 - 1.0;
+            1.0 - crease.abs() * 2.0
         });
-        let grain = piece
-            .points
+        // No fold is quite straight, or as wide as the next.
+        let folds = piece.points.iter().map(|&at| {
+            let astray = |k: f32| (noise(at * 2.7 + k) * 2.0 - 1.0) * 0.16;
+            let at = at + Vec3::new(astray(5.0), astray(21.0), astray(43.0));
+            (at * (std::f32::consts::TAU / FOLD)).map(f32::sin)
+        });
+        let (spots, rest) = welded(&piece.points);
+        let mut pairs: Vec<(u32, u32)> = piece
+            .indices
+            .as_chunks::<3>()
+            .0
             .iter()
-            .map(|&at| 0.6 * noise(at * 9.0 + 5.0) + 0.4 * noise(at * 31.0 + 9.0));
+            .flat_map(|t| {
+                let [a, b, c] = t.map(|k| spots[k as usize]);
+                [(a, b), (b, c), (c, a), (b, a), (c, b), (a, c)]
+            })
+            .filter(|(a, b)| a != b)
+            .collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        // An edge of the sheet has a triangle on one side only.
+        let mut inner = vec![3.0_f32; rest.len()];
+        let mut sides: HashMap<(u32, u32), u32> = HashMap::new();
+        for t in piece.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|k| spots[k as usize]);
+            for (a, b) in [(a, b), (b, c), (c, a)] {
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        for ((a, b), _) in sides.into_iter().filter(|(_, count)| *count == 1) {
+            (inner[a as usize], inner[b as usize]) = (0.0, 0.0);
+        }
+        for _ in 0..3 {
+            for &(a, b) in &pairs {
+                inner[b as usize] = inner[b as usize].min(inner[a as usize] + 1.0);
+            }
+        }
+        let inner = inner.into_iter().map(|rings| (rings / 3.0).powf(1.5));
+        let starts = (0..=rest.len() as u32)
+            .map(|spot| pairs.partition_point(|&(a, _)| a < spot) as u32)
+            .collect();
         let long = piece.indices.as_chunks::<3>().0.iter().map(|t| {
             let [a, b, c] = [0, 1, 2].map(|k| piece.points[t[k] as usize]);
             let long = a.distance_squared(b).max(b.distance_squared(c));
@@ -61,8 +113,15 @@ impl Panel {
         Self {
             piece,
             bonds,
+            pane: lattice().panes.iter().position(|pane| pane.panel == panel),
+            screen: (piece.finish == Finish::Windshield).then(|| Screen::cut(piece, bonds)),
             ridge: ridge.collect(),
-            grain: grain.collect(),
+            folds: folds.collect(),
+            inner: inner.collect(),
+            starts,
+            next: pairs.into_iter().map(|(_, b)| b).collect(),
+            spots,
+            rest,
             long: long.collect(),
             nodes,
         }
@@ -71,10 +130,20 @@ impl Panel {
     pub fn metal(&self) -> bool {
         matches!(self.piece.finish, Finish::Paint | Finish::Trim)
     }
+}
 
-    pub fn glass(&self) -> bool {
-        matches!(self.piece.finish, Finish::Windshield | Finish::Glass)
-    }
+/// Which corners are at the same spot, and where the spots are.
+fn welded(points: &[Vec3]) -> (Vec<u32>, Vec<Vec3>) {
+    let mut known = HashMap::new();
+    let mut rest = Vec::new();
+    let spots = points.iter().map(|at| {
+        let key = (*at * 2_000.0).round().as_ivec3();
+        *known.entry(key).or_insert_with(|| {
+            rest.push(*at);
+            rest.len() as u32 - 1
+        })
+    });
+    (spots.collect(), rest)
 }
 
 /// All panels that crumple, in the order of `Lattice::bonds`.
@@ -86,7 +155,8 @@ pub fn panels() -> &'static [Panel] {
             .iter()
             .filter(|piece| !piece.rolls())
             .zip(bonds)
-            .map(|(piece, bonds)| Panel::new(piece, bonds))
+            .enumerate()
+            .map(|(k, (piece, bonds))| Panel::new(k, piece, bonds))
             .collect()
     })
 }
@@ -96,23 +166,27 @@ pub fn panels() -> &'static [Panel] {
 pub struct Fit {
     nodes: Vec<Vec3>,
     wear: f32,
+    gone: bool,
+    strain: bool,
 }
 
 /// What every node of a car adds to the panels.
 pub struct Frame<'a> {
-    pub car: &'a Car,
+    pub wear: &'a Wear,
     pub pose: &'a Pose,
     pub turns: Vec<Mat3>,
     /// The wheels that are still on, with the turn that takes a point into their axes.
     wheels: Vec<(Vec3, Quat)>,
     /// Of the paint, linear.
     pub color: Vec3,
+    /// Shows how far everything is bent instead of its own colors.
+    pub strain: bool,
 }
 
 impl<'a> Frame<'a> {
-    pub fn new(car: &'a Car, pose: &'a Pose, color: Vec3) -> Self {
+    pub fn new(wear: &'a Wear, pose: &'a Pose, color: Vec3, strain: bool) -> Self {
         Self {
-            car,
+            wear,
             pose,
             turns: pose
                 .turns
@@ -122,11 +196,12 @@ impl<'a> Frame<'a> {
             wheels: pose
                 .wheels
                 .iter()
-                .zip(&car.wheels)
-                .filter(|(_, wheel)| !wheel.lost)
+                .zip(&wear.lost)
+                .filter(|(_, lost)| !**lost)
                 .map(|(&(at, turn, _), _)| (at, turn.inverse()))
                 .collect(),
             color,
+            strain,
         }
     }
 
@@ -158,18 +233,20 @@ impl Panel {
     pub fn moved(&self, frame: &Frame, fit: &mut Fit) -> bool {
         /// Nobody sees less, and panels tremble as a car drives.
         const SEEN: f32 = 0.006;
-        let car = frame.car;
         let nodes = || self.nodes.iter().map(|&k| usize::from(k));
-        let wear = nodes().map(|k| car.worn[k] + car.scratched[k] + car.cracked[k]);
+        let wear = nodes().map(|k| frame.wear.bent[k] + frame.wear.cracked[k]);
         let wear: f32 = wear.sum();
+        let gone = self.pane.is_some_and(|pane| frame.wear.gone[pane]);
         let same = fit.nodes.len() == self.nodes.len()
             && (wear - fit.wear).abs() < 0.02
+            && (gone, frame.strain) == (fit.gone, fit.strain)
             && nodes()
                 .zip(&fit.nodes)
                 .all(|(k, was)| frame.pose.nodes[k].distance_squared(*was) < SEEN * SEEN);
         if same {
             return false;
         }
+        (fit.gone, fit.strain) = (gone, frame.strain);
         fit.wear = wear;
         fit.nodes.clear();
         fit.nodes.extend(nodes().map(|k| frame.pose.nodes[k]));
@@ -178,18 +255,21 @@ impl Panel {
 
     /// The panel as it is now, in the axes of the car.
     pub fn fitted(&self, frame: &Frame) -> Mesh {
+        if let Some(pane) = self.pane {
+            return self.glazed(frame, pane);
+        }
         let lattice = lattice();
-        let (car, pose, piece) = (frame.car, frame.pose, self.piece);
+        let (hurt, pose, piece) = (frame.wear, frame.pose, self.piece);
         let count = piece.points.len();
         let mut points = Vec::with_capacity(count);
         let mut normals = Vec::with_capacity(count);
         let mut wear = Vec::with_capacity(count);
-        let (metal, glass) = (self.metal(), self.glass());
+        let (metal, lamp) = (self.metal(), piece.lamp());
         let mut worst = 0.0_f32;
         for k in 0..count {
             let (rest, normal, bond) = (piece.points[k], piece.normals[k], &self.bonds[k]);
             let (mut at, mut out) = (Vec3::ZERO, Vec3::ZERO);
-            let (mut worn, mut scratched, mut cracked) = (0.0, 0.0, 0.0);
+            let mut worn = 0.0;
             for (&node, &share) in bond.nodes.iter().zip(&bond.shares) {
                 if share <= 0.0 {
                     continue;
@@ -198,27 +278,27 @@ impl Panel {
                 let turn = &frame.turns[node];
                 at += (pose.nodes[node] + *turn * (rest - lattice.nodes[node].at)) * share;
                 out += *turn * normal * share;
-                worn += car.worn[node] * share;
-                scratched += car.scratched[node] * share;
-                cracked += car.cracked[node] * share;
+                worn += hurt.bent[node] * share;
             }
             let out = out.normalize_or(Vec3::Y);
-            if metal {
-                at += out * (self.ridge[k] * CREASE * smooth(0.03, 0.8, worn));
-            }
+            worst = worst.max(worn);
+            points.push(at);
+            normals.push(out);
+            wear.push(worn);
+        }
+        if metal && worst > 0.05 {
+            self.fold(&mut points, &normals, &wear);
+        }
+        for (at, &worn) in points.iter_mut().zip(&wear) {
             let bent = smooth(0.03, 0.12, worn);
             if bent > 0.0 {
-                at = at.lerp(frame.clear(at), bent);
+                *at = at.lerp(frame.clear(*at), bent);
             }
-            worst = worst.max(worn).max(cracked);
-            points.push(at.to_array());
-            normals.push(out);
-            wear.push([worn, scratched, cracked]);
         }
         let mut indices = Vec::with_capacity(piece.indices.len());
         let bends = worst > 0.02;
         let mut smoothed = if bends {
-            vec![Vec3::ZERO; count]
+            vec![Vec3::ZERO; self.rest.len()]
         } else {
             Vec::new()
         };
@@ -228,109 +308,205 @@ impl Panel {
                 continue;
             }
             let [i, j, k] = [t[0] as usize, t[1] as usize, t[2] as usize];
-            let [a, b, c] = [i, j, k].map(|k| Vec3::from_array(points[k]));
+            let [a, b, c] = [i, j, k].map(|k| points[k]);
             let now = a.distance_squared(b).max(b.distance_squared(c));
             let now = now.max(c.distance_squared(a));
             if now > (long.sqrt() * TORN + 0.02).powi(2) {
                 continue;
             }
-            if glass {
-                let cracked = (wear[i][2] + wear[j][2] + wear[k][2]) / 3.0;
-                let most = if piece.finish == Finish::Glass {
-                    FALLS
-                } else {
-                    GIVES
-                };
-                // Not all of it at once: jagged bits stay in the frame.
-                if cracked > most * (0.5 + self.grain[i]) {
-                    continue;
-                }
+            if lamp && wear[i].max(wear[j]).max(wear[k]) > Lattice::LAMPS {
+                continue;
             }
             // As long as the triangle is large, so that large ones count for more.
             let normal = (b - a).cross(c - a);
             // Between corners on either side of a wheel, it would run through the rim.
-            if metal && wear[i][0] + wear[j][0] + wear[k][0] > 0.3 {
+            if metal && wear[i] + wear[j] + wear[k] > 0.3 {
                 let middle = (a + b + c) / 3.0;
                 if middle.distance_squared(frame.clear(middle)) > 0.06 * 0.06 {
                     continue;
                 }
             }
             for k in [i, j, k] {
-                smoothed[k] += normal;
+                let way = &mut smoothed[self.spots[k] as usize];
+                *way += normal;
             }
             indices.extend_from_slice(t);
         }
         let normals: Vec<[f32; 3]> = (0..count)
             .map(|k| {
                 let share = if bends {
-                    smooth(0.02, 0.25, wear[k][0])
+                    smooth(0.02, 0.25, wear[k])
                 } else {
                     0.0
                 };
                 if share <= 0.0 {
                     return normals[k].to_array();
                 }
-                let bent = smoothed[k].normalize_or(normals[k]);
+                let bent = smoothed[self.spots[k] as usize].normalize_or(normals[k]);
                 normals[k]
                     .lerp(bent, share)
                     .normalize_or(Vec3::Y)
                     .to_array()
             })
             .collect();
-        let colors: Vec<[f32; 4]> = (0..count)
-            .map(|k| self.color(k, wear[k], frame.color))
-            .collect();
+        let colors: Vec<[f32; 4]> = (0..count).map(|k| self.color(k, wear[k], frame)).collect();
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            points.iter().map(Vec3::to_array).collect::<Vec<_>>(),
+        )
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
     }
 
-    fn color(&self, k: usize, [worn, scratched, cracked]: [f32; 3], paint: Vec3) -> [f32; 4] {
+    /// Makes sheet metal of what the lattice left of a panel: evens it out, for a sheet does not
+    /// bend as sharply as its few nodes do, and folds it where it was pushed together.
+    fn fold(&self, points: &mut [Vec3], normals: &[Vec3], wear: &[f32]) {
+        let count = self.rest.len();
+        let mut spots = vec![Vec3::ZERO; count];
+        let mut soft = vec![0.0_f32; count];
+        for (k, &spot) in self.spots.iter().enumerate() {
+            spots[spot as usize] = points[k];
+            soft[spot as usize] = smooth(0.05, 0.35, wear[k]) * 0.8;
+        }
+        let around =
+            |spot: usize| &self.next[self.starts[spot] as usize..self.starts[spot + 1] as usize];
+        for _ in 0..7 {
+            let was = spots.clone();
+            for (spot, at) in spots.iter_mut().enumerate() {
+                let next = around(spot);
+                if soft[spot] > 0.0 && !next.is_empty() {
+                    let (mut sum, mut whole) = (Vec3::ZERO, 0.0);
+                    for &other in next {
+                        let other = other as usize;
+                        // What tore off elsewhere does not pull.
+                        let far = was[other].distance_squared(was[spot]);
+                        let weight = 1.0 / (1.0 + far * 12.0);
+                        sum += was[other] * weight;
+                        whole += weight;
+                    }
+                    *at = at.lerp(sum / whole, soft[spot]);
+                }
+            }
+        }
+        // How much shorter the sheet got along each axis of the car, around every spot.
+        let mut short: Vec<Vec3> = (0..count)
+            .map(|spot| {
+                if soft[spot] <= 0.0 {
+                    return Vec3::ZERO;
+                }
+                let (mut lost, mut whole) = (Vec3::ZERO, Vec3::splat(1e-6));
+                for &other in around(spot) {
+                    let along = self.rest[other as usize] - self.rest[spot];
+                    let was = along.length();
+                    let now = spots[other as usize].distance(spots[spot]);
+                    let share = along * along / was.max(1e-4);
+                    lost += share * (1.0 - now / was.max(1e-4));
+                    whole += share;
+                }
+                (lost / whole).clamp(Vec3::ZERO, Vec3::splat(0.8))
+            })
+            .collect();
+        for _ in 0..2 {
+            let was = short.clone();
+            for (spot, short) in short.iter_mut().enumerate() {
+                let next = around(spot);
+                let sum: Vec3 = next.iter().map(|&k| was[k as usize]).sum();
+                *short = (*short + sum) / (next.len() + 1) as f32;
+            }
+        }
+        // Every corner of a spot goes the same way, or the sheet would split there.
+        let mut out = vec![Vec3::ZERO; count];
+        for (normal, &spot) in normals.iter().zip(&self.spots) {
+            out[spot as usize] += *normal;
+        }
+        for (k, at) in points.iter_mut().enumerate() {
+            let spot = self.spots[k] as usize;
+            if soft[spot] <= 0.0 {
+                continue;
+            }
+            let high =
+                short[spot].map(|short| (FOLD / std::f32::consts::PI * short.sqrt()).min(HIGHEST));
+            let far = self.folds[k].dot(high) + self.ridge[k] * CREASE * smooth(0.05, 0.8, wear[k]);
+            *at = spots[spot] + out[spot].normalize_or(Vec3::Y) * (far * self.inner[spot]);
+        }
+    }
+
+    /// A pane, which is as flat as ever until it breaks.
+    fn glazed(&self, frame: &Frame, pane: usize) -> Mesh {
+        let (piece, place) = (self.piece, frame.pose.panes[pane]);
+        let middle = lattice().panes[pane].middle;
+        let cracked = |k: &u16| frame.wear.cracked[usize::from(*k)] > 0.0;
+        if let Some(screen) = &self.screen
+            && self.nodes.iter().any(cracked)
+        {
+            return screen.fitted(frame, place, middle);
+        }
+        let put = |at: &Vec3| (place.0 + place.1 * (*at - middle)).to_array();
+        let indices = if frame.wear.gone[pane] {
+            // An empty mesh cannot be drawn.
+            vec![0; 3]
+        } else {
+            piece.indices.clone()
+        };
+        let normals = piece.normals.iter().map(|out| (place.1 * *out).to_array());
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            piece.points.iter().map(put).collect::<Vec<_>>(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals.collect::<Vec<_>>())
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            vec![[0.05, 0.075, 0.08, 0.3]; piece.points.len()],
+        )
+        .with_inserted_indices(Indices::U32(indices))
+    }
+
+    fn color(&self, k: usize, worn: f32, frame: &Frame) -> [f32; 4] {
         let shade = self.piece.shade[k];
-        let grain = self.grain[k];
-        let finish = self.piece.finish;
-        if self.glass() {
-            // Crazed glass turns white.
-            let craze = smooth(0.0, 2.0, cracked) * (0.45 + 0.55 * grain);
-            let clear = Vec3::new(0.05, 0.075, 0.08);
-            let alpha = 0.34 + 0.4 * craze;
-            return clear
-                .lerp(Vec3::new(0.72, 0.78, 0.78), craze)
-                .extend(alpha)
+        if frame.strain {
+            return (strain(worn) * (0.35 + 0.65 * shade))
+                .extend(1.0)
                 .to_array();
         }
-        let base = match finish {
-            Finish::Paint => paint,
+        let color = match self.piece.finish {
+            Finish::Paint => frame.color,
             Finish::Trim => Vec3::splat(0.022),
             Finish::Plastic => Vec3::splat(0.03),
             Finish::Mechanical => Vec3::splat(0.07),
+            Finish::Radiator => Vec3::splat(0.16),
             Finish::Metal => Vec3::splat(0.62),
-            Finish::Cabin => Vec3::splat(0.035),
-            Finish::Leather => Vec3::new(0.16, 0.07, 0.035),
+            Finish::Cabin => Vec3::splat(0.045),
+            Finish::Leather => Vec3::new(0.07, 0.066, 0.062),
             Finish::Headlight => Vec3::splat(0.8),
-            Finish::Brakelight => Vec3::new(0.5, 0.012, 0.01),
+            Finish::Lens => return [0.5, 0.55, 0.58, 0.22],
+            Finish::Brakelight => Vec3::new(0.3, 0.006, 0.006),
             Finish::Signal => Vec3::new(0.7, 0.25, 0.02),
             _ => Vec3::splat(0.3),
         };
-        let mut color = base;
-        if finish == Finish::Paint {
-            // The coat cracks where metal folds, down to the primer and the metal itself.
-            let bare = smooth(0.62, 0.95, worn * 0.72 + grain * 0.62);
-            let scrape = smooth(0.35, 0.75, scratched * (0.35 + grain));
-            color = color.lerp(Vec3::splat(0.2), bare.max(scrape * 0.8));
-            color = color.lerp(Vec3::splat(0.42), scrape * smooth(0.45, 0.8, grain));
-            color *= 1.0 - 0.25 * smooth(0.1, 0.9, worn);
-        } else if matches!(
-            finish,
-            Finish::Headlight | Finish::Brakelight | Finish::Signal
-        ) {
-            color *= 1.0 - 0.8 * smooth(0.1, 0.6, worn);
-        }
         (color * shade).extend(1.0).to_array()
     }
+}
+
+/// The color for how far something is bent, from 0 to 1.
+pub fn strain(worn: f32) -> Vec3 {
+    const STOPS: [(f32, Vec3); 6] = [
+        (0.0, Vec3::new(0.16, 0.19, 0.24)),
+        (0.02, Vec3::new(0.05, 0.16, 0.42)),
+        (0.12, Vec3::new(0.02, 0.42, 0.4)),
+        (0.3, Vec3::new(0.25, 0.55, 0.04)),
+        (0.55, Vec3::new(0.9, 0.5, 0.01)),
+        (1.0, Vec3::new(0.75, 0.02, 0.01)),
+    ];
+    let k = STOPS.partition_point(|&(at, _)| at <= worn).clamp(1, 5);
+    let ((a, low), (b, high)) = (STOPS[k - 1], STOPS[k]);
+    low.lerp(high, ((worn - a) / (b - a)).clamp(0.0, 1.0))
 }

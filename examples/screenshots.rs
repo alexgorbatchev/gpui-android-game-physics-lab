@@ -17,6 +17,7 @@ use gpui_android_game_physics_lab::{
     camera::Camera,
     feel::{EARTH, Feel},
     games::{
+        Wind,
         elevators::{self, View},
         gadgets, race,
     },
@@ -2069,7 +2070,6 @@ fn raced(driver: Hand, level: isize, pace: f32, seconds: f32) -> anyhow::Result<
 /// The RC race: its states, and a clip.
 fn races() -> Vec<Shot> {
     use Engine::{Box3d, Rapier3d};
-    const OPEN: Vec2 = Vec2::new(850.0, 880.0);
     vec![
         shot("race-grid", PHONE, Rapier3d, Setup::Race, |driver| {
             raced(driver, 0, 0.9, 2.4)
@@ -2098,7 +2098,14 @@ fn races() -> Vec<Shot> {
     ]
 }
 
-/// Holds the throttle in Crash until the car hit something.
+/// The buttons of the wrecking games, by what `Game::strike` takes.
+const ACT: usize = 1;
+const XRAY: usize = 3;
+const STRAIN: usize = 4;
+const TILT: usize = 6;
+const POWER: usize = 10;
+
+/// Holds the throttle until the car hit something.
 fn floor_it(lab: &mut Lab) {
     let game = lab.sim.game.as_ref();
     let done = game
@@ -2111,67 +2118,245 @@ fn floor_it(lab: &mut Lab) {
     }
 }
 
-/// Drives at full throttle until time slows down for a crash, and shows `frames` frames of it.
-fn crashed(driver: Hand, level: isize, frames: u32) -> anyhow::Result<()> {
+/// Lets the scene go on for `seconds` of the screen at most, or until time slows down.
+fn onward(lab: &mut Lab, seconds: f32, gas: bool, halts: bool) {
+    let dt = 1.0 / lab.tweaks.hertz as f32;
+    let mut gone = 0.0;
+    while gone < seconds {
+        let slow = lab.sim.game.as_ref().map_or(1.0, |game| game.slow());
+        if halts && slow < 0.5 {
+            break;
+        }
+        if gas {
+            lab.sim.lean(Vec2::NEG_Y, 0.0);
+        }
+        // As the app takes them: shorter in slow motion.
+        let step = if slow < 0.5 { dt / 4.0 } else { dt };
+        lab.sim.step(step, &lab.tweaks);
+        gone += step / slow;
+    }
+    lab.sim.lean(Vec2::ZERO, 0.0);
+    lab.sim.bangs.clear();
+}
+
+/// The stick of a driver who keeps two wheels on the sidewalk.
+fn sideways(lab: &Lab) -> Vec2 {
+    let crash = lab.sim.game.as_ref().and_then(|game| game.crash());
+    let car = &crash.expect("cars crash here").cars[0];
+    let ahead = car.turn * Vec3::Z;
+    let want = ((-4.9 - car.at.x) / 9.0).atan();
+    let off = ahead.x.atan2(ahead.z) - want;
+    let gas = if car.speed() < 13.0 { -1.0 } else { -0.1 };
+    Vec2::new((off * 2.5).clamp(-1.0, 1.0), gas)
+}
+
+/// Drives along the street with two wheels on the sidewalk for `seconds` of the scene.
+fn curbed(lab: &mut Lab, seconds: f32) {
+    let dt = 1.0 / lab.tweaks.hertz as f32;
+    let mut gone = 0.0;
+    while gone < seconds {
+        let slow = lab.sim.game.as_ref().map_or(1.0, |game| game.slow());
+        lab.sim.lean(sideways(lab), 0.0);
+        let step = if slow < 0.5 { dt / 4.0 } else { dt };
+        lab.sim.step(step, &lab.tweaks);
+        gone += step;
+    }
+    lab.sim.bangs.clear();
+}
+
+/// Opens a level of a wrecking game and taps some of its buttons.
+fn wreck(driver: Hand, level: isize, keys: &[usize]) -> anyhow::Result<()> {
     with(driver, |lab| {
-        lab.turn_to(level);
+        if level != 0 {
+            lab.turn_to(level);
+        }
         lab.show_stats = false;
     })?;
     play(driver, 3)?;
     with(driver, |lab| {
-        let dt = 1.0 / lab.tweaks.hertz as f32;
-        for _ in 0..600 {
-            if lab.sim.game.as_ref().is_some_and(|game| game.slow() < 0.5) {
-                break;
-            }
-            lab.sim.lean(Vec2::NEG_Y, 0.0);
-            lab.sim.step(dt, &lab.tweaks);
+        for &key in keys {
+            lab.sim.strike(key);
         }
-        lab.sim.bangs.clear();
+    })
+}
+
+/// Goes on until something hits hard, and then for `after` seconds of the screen.
+fn wrecked(
+    driver: Hand,
+    level: isize,
+    keys: &[usize],
+    gas: bool,
+    after: f32,
+) -> anyhow::Result<()> {
+    wreck(driver, level, keys)?;
+    with(driver, |lab| {
+        onward(lab, 15.0, gas, true);
+        onward(lab, after, false, false);
     })?;
-    for _ in 0..frames {
-        with(driver, floor_it)?;
-        play(driver, 1)?;
-    }
+    // The eye comes along.
+    play(driver, 60)?;
     whole(driver)
 }
 
-/// Crash: cars before, in and after a collision.
+/// Cars that crumple: every machine that wrecks one, the road, and the tests.
 fn crashes() -> Vec<Shot> {
     use Engine::Rapier3d;
-    let wreck = |name, window: Vec2, level, frames| {
-        shot(name, window, Rapier3d, Setup::Crash, move |driver| {
-            crashed(driver, level, frames)
+    let toy = |name, setup, level, keys: &'static [usize], after| {
+        shot(name, PHONE, Rapier3d, setup, move |driver| {
+            wrecked(driver, level, keys, false, after)
+        })
+    };
+    let drive = |name, window: Vec2, setup, level, after| {
+        shot(name, window, Rapier3d, setup, move |driver| {
+            wrecked(driver, level, &[], true, after)
+        })
+    };
+    let start = |name, setup, level| {
+        shot(name, PHONE, Rapier3d, setup, move |driver| {
+            wreck(driver, level, &[])?;
+            play(driver, 40)?;
+            whole(driver)
+        })
+    };
+    let clip = |name, setup, level, keys: &'static [usize]| {
+        shot(name, PHONE, Rapier3d, setup, move |driver| {
+            wreck(driver, level, keys)?;
+            play(driver, 40)?;
+            film(driver, name, 9.0, |lab, t| {
+                if t == 0.0 {
+                    lab.sim.strike(ACT);
+                }
+            })
         })
     };
     vec![
-        shot("crash", PHONE, Rapier3d, Setup::Crash, |driver| {
-            with(driver, |lab| lab.show_stats = false)?;
-            play(driver, 20)?;
+        start("punch", Setup::Punch, 0),
+        toy("punch-hit", Setup::Punch, 0, &[POWER + 2, ACT], 0.9),
+        toy("punch-after", Setup::Punch, 0, &[POWER + 2, ACT], 5.0),
+        toy("hammer-hit", Setup::Hammer, 0, &[POWER + 2, ACT], 1.0),
+        toy("swing-hit", Setup::Swing, 0, &[POWER + 2, ACT], 1.0),
+        toy("swing-after", Setup::Swing, 0, &[POWER + 2, ACT], 6.0),
+        toy("cannon-hit", Setup::Cannon, 0, &[POWER + 2, ACT], 0.8),
+        start("drop", Setup::Drop, 0),
+        toy("drop-nose", Setup::Drop, 0, &[POWER + 1, TILT, ACT], 1.4),
+        toy("drop-car", Setup::Drop, 1, &[POWER + 1, ACT], 3.0),
+        toy("drop-posts", Setup::Drop, 2, &[POWER + 1, ACT], 3.0),
+        shot("crusher", PHONE, Rapier3d, Setup::Crusher, |driver| {
+            wreck(driver, 0, &[ACT])?;
+            with(driver, |lab| onward(lab, 3.6, false, false))?;
+            play(driver, 2)?;
             whole(driver)
         }),
-        wreck("crash-wall", PHONE, 0, 110),
-        wreck("crash-bill", PHONE, 0, 600),
-        wreck("crash-pole", PHONE, 1, 230),
-        wreck("crash-head", OPEN, 2, 170),
-        wreck("crash-side", PHONE, 3, 170),
-        wreck("crash-jump", OPEN, 4, 130),
-        wreck("crash-deck", OPEN, 5, 160),
-        wreck("crash-yard", OPEN, 7, 120),
-        shot("crash-press", PHONE, Rapier3d, Setup::Crash, |driver| {
+        start("road", Setup::Street, 0),
+        shot("road-drive", PHONE, Rapier3d, Setup::Street, |driver| {
+            wreck(driver, 0, &[])?;
+            with(driver, |lab| onward(lab, 4.4, true, false))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("road-hit", PHONE, Rapier3d, Setup::Street, |driver| {
+            wreck(driver, 0, &[])?;
+            with(driver, |lab| curbed(lab, 3.2))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("road-far", PHONE, Rapier3d, Setup::Street, |driver| {
+            wreck(driver, 0, &[])?;
+            with(driver, |lab| curbed(lab, 5.3))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        start("crash", Setup::Crash, 0),
+        drive("crash-wall", PHONE, Setup::Crash, 0, 1.6),
+        drive("crash-after", PHONE, Setup::Crash, 0, 8.0),
+        drive("crash-pole", PHONE, Setup::Crash, 1, 3.0),
+        drive("crash-head", OPEN, Setup::Crash, 2, 2.6),
+        drive("crash-side", PHONE, Setup::Crash, 3, 2.6),
+        drive("crash-jump", OPEN, Setup::Stunts, 0, 2.6),
+        drive("crash-deck", OPEN, Setup::Stunts, 1, 2.6),
+        drive("crash-yard", OPEN, Setup::Stunts, 2, 2.0),
+        toy("crash-xray", Setup::Punch, 0, &[POWER + 2, ACT, XRAY], 3.0),
+        toy(
+            "crash-strain",
+            Setup::Punch,
+            0,
+            &[POWER + 2, ACT, STRAIN],
+            3.0,
+        ),
+        shot("crash-reel", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wrecked(driver, 0, &[POWER + 2, ACT], false, 5.0)?;
             with(driver, |lab| {
-                lab.turn_to(6);
-                lab.show_stats = false;
-                lab.sim.strike(1);
+                let marks = lab.sim.reel().map(|reel| reel.marks).unwrap_or_default();
+                let at = marks.first().copied().unwrap_or(1.0);
+                lab.sim.wind(Wind::To(at + 0.35));
             })?;
-            play(driver, 285)?;
+            play(driver, 60)?;
             whole(driver)
         }),
-        shot("crash-xray", PHONE, Rapier3d, Setup::Crash, |driver| {
-            crashed(driver, 0, 90)?;
-            with(driver, |lab| lab.sim.strike(3))?;
-            play(driver, 1)?;
+        shot("crash-close", PHONE, Rapier3d, Setup::Swing, |driver| {
+            wrecked(driver, 0, &[POWER + 2, ACT], false, 7.0)?;
+            with(driver, |lab| {
+                lab.sim.wind(Wind::To(1000.0));
+                let spot = lab.sim.view(1.0).0 - Vec3::Y * 0.8;
+                if let Some(at) = lab.shown(spot) {
+                    lab.press(at);
+                    lab.release();
+                }
+            })?;
+            play(driver, 90)?;
             whole(driver)
+        }),
+        shot("crash-nose", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wrecked(driver, 0, &[], true, 8.0)?;
+            with(driver, |lab| {
+                lab.sim.wind(Wind::To(1000.0));
+                // Around to the front.
+                lab.press(Vec2::new(380.0, 300.0));
+                for k in 0..20 {
+                    lab.drag(Vec2::new(380.0 - k as f32 * 9.0, 300.0));
+                }
+                lab.release();
+            })?;
+            play(driver, 60)?;
+            with(driver, |lab| {
+                let spot = lab.sim.view(1.0).0 + Vec3::new(0.0, 0.1, 1.2);
+                if let Some(at) = lab.shown(spot) {
+                    lab.press(at);
+                    lab.release();
+                }
+            })?;
+            play(driver, 90)?;
+            whole(driver)
+        }),
+        clip("punching", Setup::Punch, 0, &[POWER + 2]),
+        clip("swinging", Setup::Swing, 0, &[POWER + 2]),
+        clip("hammering", Setup::Hammer, 0, &[POWER + 2]),
+        clip("firing", Setup::Cannon, 0, &[POWER + 2]),
+        clip("dropping", Setup::Drop, 0, &[POWER + 1, TILT]),
+        clip("crushing", Setup::Crusher, 0, &[]),
+        shot("leaping", PHONE, Rapier3d, Setup::Stunts, |driver| {
+            wreck(driver, 0, &[])?;
+            film(driver, "leaping", 11.0, |lab, _| floor_it(lab))
+        }),
+        shot("strolling", PHONE, Rapier3d, Setup::Street, |driver| {
+            wreck(driver, 0, &[])?;
+            film(driver, "strolling", 13.0, |lab, _| {
+                let lean = sideways(lab);
+                push(lab, lean);
+            })
+        }),
+        shot("rewinding", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wrecked(driver, 0, &[POWER + 2, ACT], false, 5.0)?;
+            with(driver, |lab| lab.sim.wind(Wind::To(3.0)))?;
+            play(driver, 60)?;
+            film(driver, "rewinding", 8.0, |lab, t| {
+                // Back past the hit and slowly over it, again and again.
+                let marks = lab.sim.reel().map(|reel| reel.marks);
+                let hit = marks.and_then(|marks| marks.first().copied());
+                let hit = hit.unwrap_or(1.0);
+                let swing = 0.5 + 0.5 * (t * std::f32::consts::TAU / 4.0).cos();
+                lab.sim.wind(Wind::To(hit - 0.2 + 1.8 * swing));
+            })
         }),
         shot("crashing", PHONE, Rapier3d, Setup::Crash, |driver| {
             plain(0)(driver)?;

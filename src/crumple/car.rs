@@ -1,6 +1,9 @@
 //! A car that drives on its suspension and crumples: all of it is one soft body.
 
-use std::f32::consts::{PI, TAU};
+use std::{
+    f32::consts::{PI, TAU},
+    sync::Arc,
+};
 
 use bevy::{
     math::{Mat3, Quat, Vec2, Vec3},
@@ -8,40 +11,45 @@ use bevy::{
 };
 
 use super::{
-    lattice::{Class, HUBS, Kind, TIRE, TREAD, lattice},
-    soft::{Block, Grid, Pairs, RATE, Soft, clash, rotation},
+    drive::{Drive, HEFT, LONG, Now, WIDE},
+    lattice::{HUBS, Kind, Lattice, TIRE, TREAD, lattice},
+    shell::{Finish, shell},
+    soft::{Block, Form, Grid, Pairs, RATE, Soft, clash, rotation},
 };
 
-/// How well tires hold, front and rear. The rear holds better, or the car would spin.
-const GRIP: [f32; 2] = [1.05, 1.3];
+/// How well a tire holds, and how much less under a kilonewton more than its usual load.
+const GRIP: f32 = 1.02;
+const HEAVY: f32 = 0.018;
+const USUAL: f32 = 4_000.0;
+/// How much it slips where it holds best: along, as a share of the speed, and across, as the
+/// tangent of the angle.
+const ALONG: f32 = 0.11;
+const ACROSS: f32 = 0.16;
 /// Of a tire on its rim, in newtons a meter, and once it is flat against that.
-const BOUNCY: f32 = 2.6e5;
+const BOUNCY: f32 = 2.4e5;
 const RIM: f32 = 1.8e6;
 /// What a wheel bears before it folds.
 const BURST: f32 = 45_000.0;
 /// How far a tire gives before it is on its rim, in meters.
 const WALLS: f32 = 0.06;
-/// Springs, in newtons a meter, dampers, in newton seconds a meter, and the bar that keeps the
-/// car level in turns.
-const SPRING: [f32; 2] = [62_000.0, 58_000.0];
-const DAMPER: f32 = 4_800.0;
-const LEVEL: f32 = 26_000.0;
+/// Springs, in newtons a meter, dampers, in newton seconds a meter, and the bars that keep the
+/// car level in turns, front and rear.
+const SPRING: [f32; 2] = [31_000.0, 32_000.0];
+const DAMPER: f32 = 2_900.0;
+const LEVEL: [f32; 2] = [13_000.0, 8_000.0];
 /// How far a spring gives either way before it hits its stop, and how hard that is.
-const TRAVEL: f32 = 0.075;
-const STOP: f32 = 5.0e5;
-/// Of a wheel around its axle, in kg m².
-const HEFT: f32 = 1.3;
-/// In watts, and the most that the tires get, in newtons.
-const POWER: f32 = 330_000.0;
-const THRUST: f32 = 13_000.0;
-const REVERSE: f32 = 9.0;
-/// The most torque of the brakes at each wheel, in newton meters.
-const BRAKE: f32 = 2_600.0;
-/// The furthest front wheels turn, in radians.
-const LOCK: f32 = 0.58;
+const TRAVEL: f32 = 0.085;
+const STOP: f32 = 4.0e5;
+/// The furthest front wheels turn, in radians, and how fast hands turn them.
+const LOCK: f32 = 0.61;
+const HANDS: f32 = 1.5;
+/// How much the air holds it back, in newtons for each m²/s².
+const AIR: f32 = 0.52;
 /// A car sleeps once its nodes move no faster than this for a while, all in all.
 const STILL: f32 = 0.08;
 const WAIT: f32 = 0.7;
+/// How far a pane may be out of shape before it breaks, in meters.
+const FLAWS: f32 = 0.028;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Wheel {
@@ -61,14 +69,69 @@ pub struct Wheel {
     first: f32,
     /// How far out of line what is left of its arms holds it.
     pub toe: f32,
+    /// How much faster it turns than the ground goes by, as a share of that.
+    share: f32,
 }
 
-/// A car at one moment of a step.
+/// Where a car is at one moment. Small, for a tape keeps thousands of them.
 #[derive(Clone, Debug, Default)]
 pub struct Moment {
-    nodes: Vec<Vec3>,
+    at: Vec3,
+    turn: Quat,
+    /// From there along the axes of the world, in steps of half a millimeter.
+    nodes: Vec<[i16; 3]>,
     /// How far each wheel is steered, and how far it rolled.
     wheels: [[f32; 2]; 4],
+}
+
+impl Moment {
+    const FINE: f32 = 5.0e-4;
+
+    pub fn node(&self, k: usize) -> Vec3 {
+        self.at + Vec3::from_array(self.nodes[k].map(f32::from)) * Self::FINE
+    }
+
+    /// Where the car is and faces.
+    pub fn frame(&self) -> (Vec3, Quat) {
+        (self.at, self.turn)
+    }
+
+    /// The node nearest to a line from `from` along `along`, no further than `slack` from it, and
+    /// where it is. The first of several that are about as near.
+    pub fn pick(&self, from: Vec3, along: Vec3, slack: f32) -> Option<(usize, Vec3)> {
+        let skin = &lattice().soft.radius;
+        let near = (0..self.nodes.len()).filter_map(|k| {
+            let at = self.node(k);
+            let far = (at - from).dot(along);
+            let off = (at - from - along * far).length();
+            (skin[k] > 0.0 && far > 0.0 && off < slack).then_some((k, at, far + off * 1.5))
+        });
+        near.min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(k, at, _)| (k, at))
+    }
+}
+
+/// What is broken on a car. Shared by all moments between which it does not change.
+#[derive(Clone, Debug, Default)]
+pub struct Wear {
+    /// Bent for good, from 0 to 1, for each node.
+    pub bent: Vec<f32>,
+    /// How much of the windshield around each node is cracked.
+    pub cracked: Vec<f32>,
+    /// Which panes are gone.
+    pub gone: Vec<bool>,
+    /// Which wheels are.
+    pub lost: [bool; 4],
+    /// How far each beam gave, from 0 to 254, and 255 for one that broke.
+    pub flow: Vec<u8>,
+}
+
+/// A car at one moment, with all that it takes to draw it.
+#[derive(Clone, Debug)]
+pub struct Shot {
+    pub moment: Arc<Moment>,
+    pub wear: Arc<Wear>,
+    pub braking: bool,
 }
 
 /// Where a car and its nodes are, to draw it.
@@ -82,6 +145,8 @@ pub struct Pose {
     /// The middle of each wheel, how it is turned, with its outside at positive x, and how it
     /// rolled.
     pub wheels: [(Vec3, Quat, Quat); 4],
+    /// Where each pane is as a whole, and how it is turned.
+    pub panes: Vec<(Vec3, Quat)>,
 }
 
 #[derive(Clone, Debug)]
@@ -92,31 +157,32 @@ pub struct Car {
     pub at: Vec3,
     pub turn: Quat,
     pub velocity: Vec3,
+    /// How fast it turns to its left, in rad/s.
+    yaw: f32,
     /// Right and up, as the driver pushes the stick.
     pub stick: Vec2,
     pub handbrake: bool,
     /// The motor runs.
     pub runs: bool,
-    /// Bent for good, from 0 to 1, for each node, and rubbed bare.
-    pub worn: Vec<f32>,
-    pub scratched: Vec<f32>,
-    /// How much glass around each node is broken.
-    pub cracked: Vec<f32>,
+    pub drive: Drive,
+    pub wear: Arc<Wear>,
     pub asleep: bool,
     calm: f32,
-    /// What it went through in the last step, from its start to its end.
-    moments: [Moment; 2],
+    /// How each pane was turned last.
+    fits: Vec<Quat>,
+    pub moment: Arc<Moment>,
     steer: f32,
-    /// Which way the driver holds it.
-    course: f32,
     /// The hardest jolt that the cabin took, in g.
     pub jolt: f32,
     pace: Vec3,
     felt: u32,
     /// Where metal struck sparks since that was last read, and how fast they fly.
     pub sparks: Vec<(Vec3, Vec3)>,
-    /// Nodes whose glass broke since that was last read.
-    pub shards: Vec<u32>,
+    /// The work that bent it in the last step, in joules.
+    pub hurt: f32,
+    /// Bits of glass and of clear plastic that came off since that was last read: where, how
+    /// fast, and what they are of.
+    pub bits: Vec<(Vec3, Vec3, Finish)>,
 }
 
 /// How long the cabin takes a jolt before it counts, in steps: 8 ms, about as crash tests do.
@@ -143,26 +209,34 @@ impl Car {
                 load: 0.0,
                 first: 0.0,
                 toe: 0.0,
+                share: 0.0,
             }; 4],
             at,
             turn,
             velocity: Vec3::ZERO,
+            yaw: 0.0,
             stick: Vec2::ZERO,
             handbrake: false,
             runs: true,
-            worn: vec![0.0; count],
-            scratched: vec![0.0; count],
-            cracked: vec![0.0; count],
+            drive: Drive::default(),
+            wear: Arc::new(Wear {
+                bent: vec![0.0; count],
+                cracked: vec![0.0; count],
+                gone: vec![false; lattice.panes.len()],
+                lost: [false; 4],
+                flow: vec![0; lattice.kinds.len()],
+            }),
             asleep: false,
             calm: 0.0,
-            moments: Default::default(),
+            fits: vec![turn; lattice.panes.len()],
+            moment: Arc::default(),
             steer: 0.0,
-            course: 0.0,
             jolt: 0.0,
             pace: Vec3::ZERO,
             felt: 0,
             sparks: Vec::new(),
-            shards: Vec::new(),
+            hurt: 0.0,
+            bits: Vec::new(),
         };
         // The share of the car on each axle, and how much more a spring bears as it leans.
         let middle: f32 = lattice
@@ -184,7 +258,7 @@ impl Car {
         for (k, node) in lattice.nodes.iter().enumerate() {
             car.soft.put(k, at + turn * node.at);
         }
-        car.moments = [car.moment(), car.moment()];
+        car.moment = Arc::new(car.now());
         car
     }
 
@@ -201,13 +275,50 @@ impl Car {
         self.wake();
     }
 
-    fn moment(&self) -> Moment {
+    fn now(&self) -> Moment {
+        let pack = |k: usize| {
+            let from = (self.soft.at(k) - self.at) / Moment::FINE;
+            from.to_array().map(|part| part.round() as i16)
+        };
         Moment {
-            nodes: (0..self.soft.count()).map(|k| self.soft.at(k)).collect(),
+            at: self.at,
+            turn: self.turn,
+            nodes: (0..self.soft.count()).map(pack).collect(),
             wheels: self
                 .wheels
                 .map(|wheel| [wheel.steer + wheel.toe, wheel.roll]),
         }
+    }
+
+    /// The car as it is now.
+    pub fn shot(&self) -> Shot {
+        Shot {
+            moment: self.moment.clone(),
+            wear: self.wear.clone(),
+            braking: self.runs && self.drive.braking() && !self.asleep,
+        }
+    }
+
+    /// Moves all of it, as it is, so that its frame is at `at`, turned by `turn`, and holds it
+    /// there.
+    pub fn carry(&mut self, at: Vec3, turn: Quat) {
+        let by = (turn * self.turn.inverse()).normalize();
+        for k in 0..self.soft.count() {
+            self.soft.put(k, at + by * (self.soft.at(k) - self.at));
+        }
+        for fit in &mut self.fits {
+            *fit = by * *fit;
+        }
+        (self.at, self.turn) = (at, turn);
+        self.push(Vec3::ZERO);
+        self.moment = Arc::new(self.now());
+    }
+
+    /// The lowest that any of it reaches above the ground.
+    pub fn low(&self) -> f32 {
+        let tires = (0..4).filter(|&k| !self.wheels[k].lost);
+        let tires = tires.map(|k| self.axle(k).0.y - TIRE);
+        tires.fold(self.soft.bounds().0.y - 0.04, f32::min)
     }
 
     pub fn wake(&mut self) {
@@ -249,7 +360,7 @@ impl Car {
         }
     }
 
-    fn tire(&mut self, k: usize, blocks: &mut [Block], h: f32) {
+    fn tire(&mut self, k: usize, (torque, brake): (f32, f32), blocks: &mut [Block], h: f32) {
         if self.wheels[k].lost {
             return;
         }
@@ -274,33 +385,7 @@ impl Car {
         let wheel = &mut self.wheels[k];
         wheel.foot = None;
         wheel.slip = 0.0;
-        // The motor and the brakes.
-        let speed = self.velocity.dot(self.turn * Vec3::Z);
-        let (mut torque, mut brake) = (0.0, 0.0);
-        let pedal = self.stick.y;
-        if self.runs {
-            let share = if k < 2 { 0.17 } else { 0.33 };
-            if pedal > 0.0 {
-                if speed < -1.0 {
-                    brake = BRAKE * pedal;
-                } else {
-                    torque = (POWER / speed.abs().max(4.0)).min(THRUST) * pedal * TIRE * share;
-                }
-            } else if pedal < 0.0 {
-                if speed > 1.0 {
-                    brake = -BRAKE * pedal * if k < 2 { 1.2 } else { 0.8 };
-                } else if speed > -REVERSE {
-                    torque = THRUST * 0.6 * pedal * TIRE * share;
-                }
-            } else {
-                brake = 35.0;
-            }
-        } else {
-            brake = if pedal < 0.0 { -BRAKE * pedal } else { 110.0 };
-        }
-        if self.handbrake && k > 1 {
-            brake = BRAKE;
-        }
+        wheel.share = 0.0;
         wheel.rate += torque * h / HEFT;
         let slow = (brake * h / HEFT).min(wheel.rate.abs());
         wheel.rate -= slow.copysign(wheel.rate);
@@ -318,20 +403,26 @@ impl Car {
             let (vl, vs) = (velocity.dot(ahead), velocity.dot(side));
             let wheel = &mut self.wheels[k];
             let slip = wheel.rate * TIRE - vl;
-            let hold = GRIP[k / 2] * press;
-            let pace = vl.abs().max(2.5);
-            let long = (slip / pace / 0.09).clamp(-1.0, 1.0) * hold;
-            let long = long.clamp(
-                -slip.abs() / (light + TIRE * TIRE / HEFT),
-                slip.abs() / (light + TIRE * TIRE / HEFT),
-            );
-            let wide = -(vs / pace / 0.11).clamp(-1.0, 1.0) * hold;
-            let wide = wide.clamp(-vs.abs() / light * 0.5, vs.abs() / light * 0.5);
-            let whole = long.hypot(wide);
-            let share = if whole > hold { hold / whole } else { 1.0 };
-            let (long, wide) = (long * share, wide * share);
+            let load = press / h;
+            let hold = GRIP * (1.0 - HEAVY * (load - USUAL) / 1_000.0).clamp(0.6, 1.08) * press;
+            let pace = vl.abs().max(2.0);
+            wheel.share = slip / pace;
+            // The magic formula: both ways share what the tire can hold.
+            let (along, across) = (slip / pace / ALONG, vs / pace / ACROSS);
+            let much = along.hypot(across);
+            let pull = if much > 1e-6 {
+                (1.4 * (2.084 * much).atan()).sin() / much
+            } else {
+                0.0
+            };
+            let (long, wide) = (along * pull * hold, -across * pull * hold);
+            // No more than what ends the slip within a step.
+            let most = slip.abs() / (light + TIRE * TIRE / HEFT);
+            let long = long.clamp(-most, most);
+            let most = vs.abs() / light * 0.5;
+            let wide = wide.clamp(-most, most);
             wheel.rate -= long * TIRE / HEFT;
-            wheel.slip = if share < 1.0 { slip.hypot(vs) } else { 0.0 };
+            wheel.slip = if much > 1.3 { slip.hypot(vs) } else { 0.0 };
             wheel.foot = Some(at - out * (TIRE - deep));
             self.load(k, out * press, ahead * long, side * wide);
             if let Some(block) = blocks.get_mut(j) {
@@ -370,7 +461,7 @@ impl Car {
             // A damper takes no more than what there is to take.
             let light = self.soft.light(top) + self.soft.light(low);
             force -= swing * (1.0 - (-DAMPER * h * light).exp()) / (h * light);
-            force += LEVEL * (give - gives[k ^ 1]);
+            force += LEVEL[k / 2] * (give - gives[k ^ 1]);
             if past > 0.0 {
                 force += (STOP * past).copysign(give);
             }
@@ -381,8 +472,16 @@ impl Car {
     }
 
     /// Finds where the cabin is and faces.
-    fn look(&mut self) {
+    fn look(&mut self, dt: f32) {
+        let ahead = self.turn * Vec3::Z;
         (self.at, self.turn) = frame(|k| self.soft.at(k), self.turn);
+        let now = self.turn * Vec3::Z;
+        self.yaw = ahead
+            .cross(now)
+            .dot(self.turn * Vec3::Y)
+            .clamp(-1.0, 1.0)
+            .asin()
+            / dt;
         self.velocity = self.drift();
     }
 
@@ -392,60 +491,6 @@ impl Car {
         let all = lattice.cabin.iter().zip(&lattice.shares);
         all.map(|(&k, &share)| self.soft.velocity(k as usize) * share)
             .sum()
-    }
-
-    /// The car as it was `part` of the way through the last step, from 0 to 1. `pose` is how it
-    /// was drawn last.
-    pub fn pose(&self, part: f32, pose: &mut Pose) {
-        let lattice = lattice();
-        let share = part.clamp(0.0, 1.0);
-        let [from, to] = &self.moments;
-        pose.nodes.clear();
-        let nodes = from.nodes.iter().zip(&to.nodes);
-        pose.nodes.extend(nodes.map(|(a, b)| a.lerp(*b, share)));
-        (pose.at, pose.turn) = frame(|k| pose.nodes[k], self.turn);
-        let back = pose.turn.inverse();
-        for node in &mut pose.nodes {
-            *node = back * (*node - pose.at);
-        }
-        pose.turns.resize(pose.nodes.len(), Quat::IDENTITY);
-        for (k, near) in lattice.near.iter().enumerate() {
-            let (at, rest) = (pose.nodes[k], lattice.nodes[k].at);
-            let mut shape = Mat3::ZERO;
-            for &j in near {
-                let j = usize::from(j);
-                let now = pose.nodes[j] - at;
-                // A neighbor that is torn off says nothing about how this one lies.
-                if now.length_squared() > 0.3 {
-                    continue;
-                }
-                let from = lattice.nodes[j].at - rest;
-                shape.x_axis += now * from.x;
-                shape.y_axis += now * from.y;
-                shape.z_axis += now * from.z;
-            }
-            pose.turns[k] = rotation(shape, pose.turns[k], 3);
-        }
-        for (k, hub) in HUBS.iter().enumerate() {
-            let [steer, roll] = [0, 1].map(|j| {
-                let (a, b) = (from.wheels[k][j], to.wheels[k][j]);
-                // It goes around and starts over.
-                let b = if j == 1 && (b - a).abs() > 3.0 {
-                    b + (a - b).signum() * TAU
-                } else {
-                    b
-                };
-                a + (b - a) * share
-            });
-            let (at, turn) = axle(k, |node| pose.nodes[node], Quat::IDENTITY, steer);
-            let out = hub.x.signum();
-            let face = if out < 0.0 {
-                Quat::from_rotation_y(PI)
-            } else {
-                Quat::IDENTITY
-            };
-            pose.wheels[k] = (at, turn * face, Quat::from_rotation_x(roll * out));
-        }
     }
 
     /// Where a wheel is, how it is turned and how fast it goes, in the world.
@@ -484,6 +529,7 @@ impl Car {
             self.wheels[k].toe = toe - toe.clamp(-FLEX, FLEX);
             if gone > 1 || now.distance(was) > 0.42 {
                 self.wheels[k].lost = true;
+                Arc::make_mut(&mut self.wear).lost[k] = true;
                 off.push(k);
             }
         }
@@ -493,14 +539,40 @@ impl Car {
     /// Reads what broke since the last time.
     fn wear(&mut self, dt: f32) {
         let lattice = lattice();
-        for k in std::mem::take(&mut self.soft.broken) {
+        let broken = std::mem::take(&mut self.soft.broken);
+        let work = std::mem::take(&mut self.soft.work);
+        self.hurt = work;
+        for (k, class) in lattice.nodes.iter().map(|node| node.class).enumerate() {
+            // Faster than 3 m/s.
+            if self.soft.scrape[k] > 3.0 * dt && !class.glass() {
+                self.sparks.push((self.soft.at(k), self.soft.velocity(k)));
+            }
+            self.soft.scrape[k] = 0.0;
+        }
+        self.shatter(&broken);
+        if work < 0.5 && broken.is_empty() {
+            return;
+        }
+        let wear = Arc::make_mut(&mut self.wear);
+        for &k in &broken {
             let beam = self.soft.beams[k as usize];
-            if lattice.kinds[k as usize] == Kind::Glass {
+            if beam.laminated {
                 for end in [beam.a, beam.b] {
-                    self.cracked[end as usize] += 1.0;
-                    self.shards.push(end);
+                    wear.cracked[end as usize] += 1.0;
+                    let (at, velocity) =
+                        (self.soft.at(end as usize), self.soft.velocity(end as usize));
+                    if self.bits.len() < 40 {
+                        self.bits.push((at, velocity, Finish::Windshield));
+                    }
                 }
             }
+        }
+        for (flow, beam) in wear.flow.iter_mut().zip(&self.soft.beams) {
+            *flow = if beam.alive {
+                (beam.flow * 254.0).min(254.0) as u8
+            } else {
+                255
+            };
         }
         for (k, held) in lattice.held.iter().enumerate() {
             let mut flow = 0.0;
@@ -510,38 +582,97 @@ impl Car {
                     flow += if beam.alive { beam.flow } else { 0.4 };
                 }
             }
-            self.worn[k] = (flow * 0.32).min(1.0);
-            let slid = self.soft.scrape[k];
-            self.scratched[k] = (self.scratched[k] + slid * 0.45).min(1.0);
-            // Faster than 3 m/s.
-            if slid > 3.0 * dt && lattice.nodes[k].class != Class::Glass {
-                self.sparks.push((self.soft.at(k), self.soft.velocity(k)));
+            let bent = (flow * 0.32).min(1.0);
+            // A lamp breaks once what is around it is bent this much.
+            let lamp = Lattice::LAMPS;
+            if lattice.lamps[k] != Finish::Paint && wear.bent[k] < lamp && bent >= lamp {
+                let (at, velocity) = (self.soft.at(k), self.soft.velocity(k));
+                self.bits.extend([(at, velocity, lattice.lamps[k]); 14]);
             }
-            self.soft.scrape[k] = 0.0;
+            wear.bent[k] = bent;
         }
     }
 
-    /// Turns the wheels where the stick points, less the faster it goes.
+    /// Breaks panes that are bent, or whose beams broke. Hardened glass goes all at once.
+    fn shatter(&mut self, broken: &[u32]) {
+        let lattice = lattice();
+        for (k, pane) in lattice.panes.iter().enumerate() {
+            if self.wear.gone[k] {
+                continue;
+            }
+            let ((at, turn), off) = pane.fit(|k| self.soft.at(k), self.fits[k]);
+            self.fits[k] = turn;
+            let whole = self.wear.cracked[usize::from(pane.nodes[0])] < 0.5;
+            if pane.laminated {
+                if off > FLAWS && whole {
+                    // It gives way where it is furthest out of shape.
+                    let wear = Arc::make_mut(&mut self.wear);
+                    for &node in &pane.nodes {
+                        let node = usize::from(node);
+                        let to = at + turn * (lattice.nodes[node].at - pane.middle);
+                        if self.soft.at(node).distance(to) > FLAWS * 0.5 {
+                            wear.cracked[node] += 1.0;
+                        }
+                    }
+                }
+                continue;
+            }
+            let hurt = broken.iter().filter(|k| pane.beams.contains(k)).count();
+            if off < FLAWS && hurt < 2 {
+                continue;
+            }
+            Arc::make_mut(&mut self.wear).gone[k] = true;
+            let piece = &shell()[pane.piece];
+            let bonds = &lattice.bonds[pane.panel];
+            for (rest, bond) in piece.points.iter().zip(bonds) {
+                let node = usize::from(bond.nodes[0]);
+                let at = at + turn * (*rest - pane.middle);
+                self.bits
+                    .push((at, self.soft.velocity(node), Finish::Glass));
+            }
+            for &beam in &pane.beams {
+                self.soft.cut(beam as usize);
+            }
+            for node in pane.nodes.iter().map(|&k| usize::from(k)) {
+                if lattice.nodes[node].class.glass() {
+                    self.soft.drop(node);
+                }
+            }
+        }
+    }
+
+    /// Turns the wheels where the driver wants to go, no faster than hands turn a steering
+    /// wheel, and lets the drivetrain know.
     fn helm(&mut self, dt: f32) {
-        let speed = self.speed().abs();
-        let most = (2.8 * 8.5 / (speed * speed).max(1.0)).atan().min(LOCK);
-        let ahead = self.turn * Vec3::Z;
-        let faces = ahead.x.atan2(ahead.z);
-        let mut to = -self.stick.x * most;
-        if self.stick.x.abs() > 0.03 || self.speed() < 1.0 {
-            self.course = faces;
-        } else {
-            // Hands on the wheel keep it straight, but do not save a wreck.
-            let off = (self.course - faces + PI).rem_euclid(TAU) - PI;
-            to = (off * 1.5).clamp(-0.03, 0.03);
+        let ahead = self.speed();
+        let speed = ahead.abs();
+        // As far as the tires can use, and a little more.
+        let most = ((LONG * 8.8 / (speed * speed).max(1.0)).atan() + 0.07).min(LOCK);
+        let to = -self.stick.x * most;
+        let hands = HANDS * dt * if self.stick.x == 0.0 { 1.4 } else { 1.0 };
+        self.steer += (to - self.steer).clamp(-hands, hands);
+        // The wheel on the inside runs a tighter circle.
+        let bend = self.steer.tan() / LONG;
+        for (wheel, hub) in self.wheels.iter_mut().zip(&HUBS).take(2) {
+            let side = hub.x.signum();
+            wheel.steer = (LONG * bend / (1.0 - side * bend * WIDE / 2.0)).atan();
         }
-        self.steer += (to - self.steer) * (1.0 - (-dt * 14.0).exp());
-        for k in 0..2 {
-            self.wheels[k].steer = self.steer;
-        }
+        let now = Now {
+            pedal: self.stick.y,
+            handbrake: self.handbrake,
+            ahead,
+            aside: self.velocity.dot(self.turn * Vec3::X),
+            yaw: self.yaw,
+            steer: self.steer,
+            runs: self.runs,
+        };
+        self.drive.mind(now, dt);
+        // The air holds it back.
+        let speed = self.velocity.length();
+        self.soft
+            .waft(self.velocity * (-AIR * speed * dt / lattice().mass));
     }
 
-    /// Whether something that moves is close enough to wake it.
     /// Goes on by `h` seconds among those of `blocks` that are `near`, and gives these as it
     /// left them.
     fn go(
@@ -554,8 +685,16 @@ impl Car {
     ) -> Vec<Block> {
         self.springs(h);
         let mut some: Vec<Block> = near.iter().map(|&k| blocks[k].clone()).collect();
-        for k in 0..4 {
-            self.tire(k, &mut some, h);
+        let speed = self.velocity.dot(self.turn * Vec3::Z);
+        let turns = self.drive.turn(
+            self.wheels.map(|wheel| wheel.rate),
+            self.wheels.map(|wheel| wheel.share),
+            speed,
+            self.runs,
+            h,
+        );
+        for (k, turns) in turns.into_iter().enumerate() {
+            self.tire(k, turns, &mut some, h);
         }
         self.soft.fall(h, gravity);
         self.soft.bear(h);
@@ -569,9 +708,10 @@ impl Car {
         some
     }
 
+    /// Whether something that moves is close enough to wake it.
     fn stirred(&self, blocks: &[Block]) -> bool {
         blocks.iter().any(|block| {
-            block.velocity.length() > 0.4 && block.at.distance(self.at) < block.reach() + 2.8
+            block.velocity.length() > 0.4 && block.at.distance(self.at) < block.reach() + 3.2
         })
     }
 }
@@ -590,10 +730,11 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32, crash
     let count = (dt * RATE).round().max(1.0) as u32 * times;
     let h = dt / count as f32;
     for car in cars.iter_mut() {
-        car.moments.swap(0, 1);
-        car.helm(dt);
         if car.asleep && (car.stick != Vec2::ZERO || car.stirred(blocks)) {
             car.wake();
+        }
+        if !car.asleep {
+            car.helm(dt);
         }
     }
     // One that comes near wakes the other.
@@ -613,7 +754,7 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32, crash
         let near = (0..blocks.len()).filter(|&k| {
             let block = &blocks[k];
             let fast = block.velocity.length() * dt;
-            if block.round {
+            if block.form != Form::Box {
                 return block.at.distance(middle) < reach + block.reach() + fast;
             }
             // Large walls are near along one side only.
@@ -683,11 +824,11 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32, crash
     let mut events = Events::default();
     for (which, car) in cars.iter_mut().enumerate() {
         if car.asleep {
+            car.hurt = 0.0;
             continue;
         }
-        car.look();
+        car.look(dt);
         car.wear(dt);
-        car.moments[1] = car.moment();
         events
             .wheels
             .extend(car.inspect().into_iter().map(|k| (which, k)));
@@ -700,10 +841,68 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32, crash
         if car.calm > WAIT {
             car.push(Vec3::ZERO);
             car.asleep = true;
-            car.moments = [car.moment(), car.moment()];
         }
+        car.moment = Arc::new(car.now());
     }
     events
+}
+
+/// The car as it was `share` of the way from one moment to the next. `pose` is how it was drawn
+/// last.
+pub fn pose(from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
+    let lattice = lattice();
+    pose.nodes.clear();
+    let nodes = 0..from.nodes.len();
+    pose.nodes
+        .extend(nodes.map(|k| from.node(k).lerp(to.node(k), share)));
+    (pose.at, pose.turn) = frame(|k| pose.nodes[k], to.turn);
+    let back = pose.turn.inverse();
+    for node in &mut pose.nodes {
+        *node = back * (*node - pose.at);
+    }
+    pose.turns.resize(pose.nodes.len(), Quat::IDENTITY);
+    for (k, near) in lattice.near.iter().enumerate() {
+        let (at, rest) = (pose.nodes[k], lattice.nodes[k].at);
+        let mut shape = Mat3::ZERO;
+        for &j in near {
+            let j = usize::from(j);
+            let now = pose.nodes[j] - at;
+            // A neighbor that is torn off says nothing about how this one lies.
+            if now.length_squared() > 0.3 {
+                continue;
+            }
+            let from = lattice.nodes[j].at - rest;
+            shape.x_axis += now * from.x;
+            shape.y_axis += now * from.y;
+            shape.z_axis += now * from.z;
+        }
+        pose.turns[k] = rotation(shape, pose.turns[k], 3);
+    }
+    for (k, hub) in HUBS.iter().enumerate() {
+        let [steer, roll] = [0, 1].map(|j| {
+            let (a, b) = (from.wheels[k][j], to.wheels[k][j]);
+            // It goes around and starts over.
+            let b = if j == 1 && (b - a).abs() > 3.0 {
+                b + (a - b).signum() * TAU
+            } else {
+                b
+            };
+            a + (b - a) * share
+        });
+        let (at, turn) = axle(k, |node| pose.nodes[node], Quat::IDENTITY, steer);
+        let out = hub.x.signum();
+        let face = if out < 0.0 {
+            Quat::from_rotation_y(PI)
+        } else {
+            Quat::IDENTITY
+        };
+        pose.wheels[k] = (at, turn * face, Quat::from_rotation_x(roll * out));
+    }
+    pose.panes
+        .resize(lattice.panes.len(), (Vec3::ZERO, Quat::IDENTITY));
+    for (pane, place) in lattice.panes.iter().zip(&mut pose.panes) {
+        *place = pane.fit(|k| pose.nodes[k], place.1).0;
+    }
 }
 
 /// Where the frame of a car is and faces, by where its nodes are.

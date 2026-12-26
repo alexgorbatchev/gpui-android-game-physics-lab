@@ -703,7 +703,7 @@ impl Stage {
             Scene::Car | Scene::Race => 4_500.0,
             Scene::Parking if semi::night(sim) => semi::MOON,
             Scene::Parking => semi::SUN,
-            Scene::Crash => wreck::SUN,
+            _ if sim.scene.wreck() => wreck::SUN,
             _ => FULL_LIGHT,
         };
         let mut suns = world.query::<(
@@ -930,7 +930,7 @@ impl Stage {
             Scene::Car | Scene::Race => self.truck.as_ref().map(|truck| &truck.sky),
             Scene::Parking => self.semi.as_ref().map(|semi| semi.sky(semi::night(sim))),
             Scene::Elevators => self.highrise.as_ref().map(|house| &house.sky),
-            Scene::Crash => self.wreck.as_ref().map(|wreck| &wreck.sky),
+            _ if sim.scene.wreck() => self.wreck.as_ref().map(|wreck| &wreck.sky),
             _ => None,
         };
         let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();

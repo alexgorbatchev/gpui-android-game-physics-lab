@@ -1,16 +1,16 @@
 {
   "B01": {
-    "src/ui.rs#fn header(": "b7ef25a709a6"
+    "src/ui.rs#fn header(": "97d2eedc09fd"
   },
   "B02": {
-    "src/ui.rs#let spaces = segments(": "534bb60b2848"
+    "src/ui.rs#let spaces = segments(": "dc4a76257050"
   },
   "B03": {
     "src/ui.rs#let engines = segments(": "3a8018c02c0d"
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "5930b3bbaf56"
+    "src/scene.rs#pub fn name(self)": "4e590db06ade"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "5f2792c58725",
+    "src/scene.rs#pub fn engines(self)": "4363551226e7",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -50,7 +50,7 @@
   },
   "G02": {
     "src/lab.rs#pub fn press(": "3ede6b7bbae6",
-    "src/lab.rs#pub fn drag(": "bf6e34de5a14",
+    "src/lab.rs#pub fn drag(": "2739453fba65",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "bf6e34de5a14"
+    "src/lab.rs#pub fn drag(": "2739453fba65"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -77,10 +77,13 @@
     "src/painter.rs#pub fn stick(": "df7a6e7329ad",
     "src/lab.rs#const STICK: ": "52582b3fd852",
     "src/lab.rs#const STICK_SIZES: ": "9fc9e19ddefc",
-    "src/lab.rs#pub fn stick(": "3a882f0aeebf",
+    "src/lab.rs#pub fn stick(": "396bbc2e6744",
     "src/lab.rs#fn lean(": "e58d413edcf1",
     "src/lab.rs#fn steer(": "8c59be4dbf31",
     "src/sim.rs#pub fn lean(": "7aff581c2044"
+  },
+  "G08": {
+    "src/games/crash/mod.rs#fn tap(": "114e738bf332"
   },
   "M01": {
     "src/painter.rs#if let Some([body, finger])": "c1add87242dc"
@@ -116,6 +119,12 @@
     "src/painter.rs#pub fn signs(": "9dcc44371288",
     "src/camera.rs#pub fn bearing(": "b39e84978d5d",
     "src/games/flight.rs#fn look(": "24525356373f"
+  },
+  "M10": {
+    "src/stage/wreck/skin.rs#if frame.strain {": "c99bdc243aa7"
+  },
+  "M11": {
+    "src/stage/wreck/mod.rs#fn bone(": "0caa49342331"
   },
   "N01": {
     "src/ui.rs#fn nerd_stats(": "122a320af1eb",
@@ -156,7 +165,7 @@
     "src/games/flight.rs#fn trace(": "fbe912fed695"
   },
   "P06": {
-    "src/score.rs#fn deck(": "a5e7a9d18e81"
+    "src/score.rs#fn deck(": "7b254b3e9566"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -167,6 +176,10 @@
   },
   "R03": {
     "src/ui.rs#Tape::Playing { at, steps, dt } => {": "d18eea85bf3e"
+  },
+  "R04": {
+    "src/ui.rs#fn reeler(": "7d8cb5a9eb98",
+    "src/games/crash/tape.rs#const LONG": "31b02d79377a"
   },
   "S01": {
     "src/painter.rs#pub fn scene(": "f81bb7d2581f",
@@ -363,17 +376,54 @@
     "src/stage/highrise/mod.rs": "4affa2e5acbf"
   },
   "S42": {
-    "src/games/crash/mod.rs": "a55e70458619",
-    "src/games/crash/plan.rs": "605d5214d50f",
-    "src/games/crash/bill.rs": "07097b96a323",
-    "src/crumple/car.rs": "efc44ec5bb96",
-    "src/crumple/lattice.rs": "703e56ec88a3",
-    "src/stage/wreck/mod.rs": "21d96891cac7",
-    "src/stage/wreck/skin.rs": "6d9f5dbb03d1",
-    "src/stage/wreck/props.rs": "e08bfb6a09ac"
+    "src/games/crash/mod.rs": "93dfe50830e1",
+    "src/games/crash/plan.rs": "a7b2c7c794e5",
+    "src/crumple/car.rs": "67315dd02bca",
+    "src/crumple/drive.rs": "600a9658a0e5",
+    "src/crumple/lattice.rs": "b5adbfad303a",
+    "src/stage/wreck/mod.rs": "6e25511928a2",
+    "src/stage/wreck/skin.rs": "9f9606fd1cc3",
+    "src/stage/wreck/glass.rs": "332133b760cf",
+    "src/stage/wreck/props.rs": "30277c83307a"
+  },
+  "S43": {
+    "src/games/crash/toys.rs#impl Arm {": "1f928aa3d181",
+    "src/games/crash/toys.rs#const FIST: ": "fa9ecff46ae3",
+    "src/stage/wreck/machine.rs#fn glove(": "c97ff3923033"
+  },
+  "S44": {
+    "src/games/crash/toys.rs#impl Crane {": "fd5016f79963",
+    "src/games/crash/toys.rs#const BALL: ": "fca6b9fe1c92",
+    "src/stage/wreck/machine.rs#fn ball(": "c7e86b46800c"
+  },
+  "S45": {
+    "src/games/crash/toys.rs#const MALLET: ": "952822b44191",
+    "src/stage/wreck/machine.rs#fn mallet(": "63411660549d"
+  },
+  "S46": {
+    "src/games/crash/toys.rs#impl Cannon {": "bdc45275f690",
+    "src/games/crash/toys.rs#const SHOTS: ": "5de53aab63cb",
+    "src/stage/wreck/machine.rs#fn cannon(": "614a266350ec"
+  },
+  "S47": {
+    "src/games/crash/toys.rs#impl Drop {": "0511a94efbbb",
+    "src/games/crash/toys.rs#pub const HEIGHTS: ": "a60b89d70488",
+    "src/stage/wreck/machine.rs#fn magnet(": "2f5bb8ba49d3"
+  },
+  "S48": {
+    "src/games/crash/toys.rs#impl Press {": "a6d30ccf8d61",
+    "src/stage/wreck/machine.rs#pub fn part(": "8e4a4fb0c47d"
+  },
+  "S49": {
+    "src/games/crash/road.rs": "bde6a8d94b0a",
+    "src/stage/wreck/street.rs": "2f172aff4088"
+  },
+  "S50": {
+    "src/games/crash/plan.rs": "a7b2c7c794e5",
+    "src/stage/wreck/props.rs": "30277c83307a"
   },
   "T01": {
-    "src/ui.rs#fn tweak_sheet(": "05d01d217383"
+    "src/ui.rs#fn tweak_sheet(": "333eb755cd9f"
   },
   "T02": {
     "src/ui.rs#fn slider_row(": "8fd28cdd7c93"

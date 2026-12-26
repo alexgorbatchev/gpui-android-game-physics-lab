@@ -1,15 +1,18 @@
-//! What there is to run into, the ground, and what is under the hood.
+//! What there is to run into, and the ground of the test track.
 
 use std::f32::consts::TAU;
 
 use bevy::math::{Vec2, Vec3, vec3};
 
-use super::super::{
-    semi::{
-        shape::{hull, noise, shade, turned},
-        yard,
+use super::{
+    super::{
+        semi::{
+            shape::{hull, noise, shade, turned},
+            yard,
+        },
+        truck::mesh::Skin,
     },
-    truck::mesh::Skin,
+    machine, street,
 };
 use crate::{
     games::crash::{BACK, FAR, Prop, SIDE},
@@ -63,7 +66,7 @@ pub fn ground() -> [Skin; 2] {
 }
 
 /// A model around the middle of the body.
-pub fn prop(prop: Prop, shape: Shape, seed: usize) -> Skin {
+pub fn prop(prop: Prop, shape: Shape, at: Vec3, seed: usize) -> Skin {
     let mut skin = Skin::default();
     let half = shape.half_extents();
     match (prop, shape) {
@@ -91,6 +94,11 @@ pub fn prop(prop: Prop, shape: Shape, seed: usize) -> Skin {
         (Prop::Tire, Shape::Wheel(long, r)) => tire(&mut skin, long, r),
         (Prop::Crate, _) => crate_(&mut skin, half),
         (Prop::Plate, _) => plate(&mut skin, half),
+        (Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet, _)
+        | (Prop::Glove | Prop::Mallet | Prop::Ball | Prop::Shot | Prop::Bollard, _) => {
+            machine::part(&mut skin, prop, shape);
+        }
+        (Prop::Street(thing), _) => street::thing(&mut skin, thing, shape, at, seed),
         (Prop::Crown, _) => {
             skin.block(Vec3::ZERO, half, shade(YELLOW, 0.92));
             skin.block(Vec3::ZERO, half * vec3(1.003, 0.4, 1.003), BLACK);
@@ -411,113 +419,4 @@ fn plate(skin: &mut Skin, half: Vec3) {
         let foot = vec3(x * half.x, 0.2, 0.0);
         skin.rod(foot, foot + Vec3::Y * 4.4, 0.13, 0xc9_ce_d2);
     }
-}
-
-/// The motor with what is bolted to it, around the middle of its nodes.
-pub fn motor() -> Skin {
-    const CAST: u32 = 0x8d_91_94;
-    const HOSE: u32 = 0x17_18_1a;
-    let mut skin = Skin::default();
-    skin.block(vec3(0.0, -0.08, 0.0), vec3(0.17, 0.13, 0.27), 0x5c_60_63);
-    skin.block(vec3(0.0, -0.24, 0.02), vec3(0.14, 0.05, 0.22), 0x3a_3c_3e);
-    // Two banks of cylinders, each with its cover.
-    for side in [-1.0, 1.0] {
-        let lean = Vec2::from_angle(side * -0.7);
-        let (x, y) = (vec3(lean.x, lean.y, 0.0), vec3(-lean.y, lean.x, 0.0));
-        let at = y * 0.14;
-        skin.brick(at, x * 0.075, y * 0.09, Vec3::Z * 0.25, CAST);
-        let cover = at + y * 0.115;
-        skin.brick(cover, x * 0.068, y * 0.03, Vec3::Z * 0.24, 0xa8_24_18);
-        for k in 0..4 {
-            let z = -0.18 + k as f32 * 0.12;
-            let foot = cover + y * 0.03 + Vec3::Z * z;
-            skin.rod(foot, foot + y * 0.02, 0.018, 0x26_28_2a);
-            // Pipes down to the exhaust.
-            let from = at + x * side * -0.08 + Vec3::Z * z;
-            let to = vec3(side * 0.24, -0.16, z * 0.6 - 0.08);
-            skin.tube(
-                &[from, from.lerp(to, 0.5) - x * side * 0.05, to],
-                0.019,
-                0x9a_7c_5c,
-            );
-        }
-        skin.tube(
-            &[
-                vec3(side * 0.24, -0.16, 0.1),
-                vec3(side * 0.24, -0.2, -0.3),
-                vec3(side * 0.16, -0.26, -0.5),
-            ],
-            0.032,
-            0x7d_6a_58,
-        );
-    }
-    // The intake between them.
-    skin.block(vec3(0.0, 0.2, 0.0), vec3(0.075, 0.045, 0.21), 0xb9_bd_c0);
-    turned(
-        &mut skin,
-        vec3(0.0, 0.2, 0.2),
-        Vec3::Z,
-        14,
-        &[
-            (0.0, 0.05, CAST),
-            (0.09, 0.05, HOSE),
-            (0.2, 0.062, HOSE),
-            (0.2, 0.0, HOSE),
-        ],
-    );
-    // Belts and pulleys.
-    for (x, y, r) in [
-        (0.0, -0.14, 0.075),
-        (0.12, 0.02, 0.045),
-        (-0.12, 0.03, 0.05),
-        (0.0, 0.08, 0.04),
-    ] {
-        let outline = [
-            (0.0, r, 0x33_36_39),
-            (0.03, r, STEEL),
-            (0.03, r * 0.4, CAST),
-            (0.035, 0.0, CAST),
-        ];
-        turned(&mut skin, vec3(x, y, 0.27), Vec3::Z, 14, &outline);
-    }
-    // The radiator with its fan and hoses.
-    skin.block(vec3(0.0, -0.02, 0.43), vec3(0.3, 0.2, 0.025), 0x22_25_28);
-    for k in 0..16 {
-        let y = -0.2 + k as f32 * 0.024;
-        skin.block(vec3(0.0, y, 0.457), vec3(0.28, 0.004, 0.004), 0x9a_a0_a5);
-    }
-    for side in [-1.0, 1.0] {
-        skin.block(
-            vec3(side * 0.31, -0.02, 0.43),
-            vec3(0.025, 0.21, 0.035),
-            0x15_16_18,
-        );
-    }
-    skin.tube(
-        &[
-            vec3(0.2, 0.14, 0.41),
-            vec3(0.17, 0.2, 0.33),
-            vec3(0.06, 0.17, 0.26),
-        ],
-        0.024,
-        HOSE,
-    );
-    skin.tube(
-        &[
-            vec3(-0.2, -0.18, 0.41),
-            vec3(-0.16, -0.2, 0.33),
-            vec3(-0.06, -0.12, 0.28),
-        ],
-        0.024,
-        HOSE,
-    );
-    // Battery, and a tank for the brakes.
-    skin.block(vec3(0.34, 0.06, -0.12), vec3(0.075, 0.08, 0.11), 0x1d_1f_22);
-    skin.block(
-        vec3(0.34, 0.145, -0.12),
-        vec3(0.072, 0.008, 0.1),
-        0x2c_5e_a8,
-    );
-    skin.block(vec3(-0.34, 0.08, -0.18), vec3(0.06, 0.05, 0.08), 0xd9_d6_c4);
-    skin
 }

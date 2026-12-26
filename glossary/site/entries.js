@@ -38,15 +38,15 @@ export const entries = [
     code: "B02",
     name: "Dimension switch",
     description:
-      "2D, 3D, Games and Toys side by side at the top left. Switching returns to the engine and scene last used there.",
+      "2D, 3D, Games, Toys and Crash side by side at the top left. Switching returns to the engine and scene last used there.",
     adjustments: [["Memory", "Each side returns to its last scene; it could keep the same kind of scene instead."]],
-    keywords: "2d 3d games toys tab space toggle mode flat solid",
+    keywords: "2d 3d games toys crash tab space toggle mode flat solid",
   },
   {
     code: "B03",
     name: "Engine picker",
     description:
-      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D and in the games. Toys have those of 2D or 3D, whichever they are. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
+      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D, in the games and in Crash. Toys have those of 2D or 3D, whichever they are. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
     adjustments: [
       ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
       ["Switching", "Restarts the scene; it could wait for a reset."],
@@ -661,16 +661,112 @@ export const entries = [
   },
   {
     code: "S42",
-    name: "Crash",
+    name: "Crash test",
     description:
-      "A game with eight levels, each something to wreck a car on: a wall, a pole, an oncoming car, a parked one, a jump, the end of a high deck, a press and a yard full of all of it. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, paint comes off to bare metal, glass cracks and falls out, wheels bend and break away, the motor steams. X-ray hides the panels and shows the beams of the structure, orange to red where they gave. Once the wreck lies still, a repair bill lists the dearest parts. Repair starts over. Rapier, Box3D and Avian have it.",
+      "A family SUV and four things to drive it into: a wall, a pole, an oncoming car and a parked one. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, windows fall to crumbs, wheels bend and break away, the engine steams. Repair starts over. Rapier, Box3D and Avian have it.",
     adjustments: [
-      ["Strength", "Folds 0.6 m at 56 km/h into a wall, about as cars do in crash tests; weaker would look more dramatic."],
-      ["Slow motion", "A tenth of real speed, until a fifth of a second after the last hard knock."],
-      ["Stars", "By dollars of damage and level; three take full throttle."],
+      ["Strength", "Folds half a meter at 56 km/h into a wall, about as cars do in crash tests; weaker would look more dramatic."],
+      ["Slow motion", "A tenth of real speed, until a sixth of a second after the last hard knock."],
       ["Eye", "Beside the car during a crash, behind it otherwise."],
     ],
-    keywords: "game car crash crumple damage deform wreck wall pole head-on jump crusher press junkyard soft body slow motion x-ray repair bill 3d",
+    keywords: "car suv crash crumple damage deform wreck wall pole head-on soft body slow motion repair drive 3d",
+    clip: true,
+  },
+  {
+    code: "S43",
+    name: "Punch",
+    description:
+      "A boxing glove on a spring arm, beside a parked car. A tap on the car aims and punches there; the white button punches the same spot again. Jab, Hook and Haymaker are the strengths. The stand rolls to where it has to be.",
+    adjustments: [
+      ["Strength", "A haymaker pushes the door in and the car aside; more would throw it."],
+      ["Glove", "Two feet wide; a smaller one would leave deeper dents."],
+    ],
+    keywords: "crash car boxing glove fist hit dent door jab hook haymaker tap aim 3d",
+    clip: true,
+  },
+  {
+    code: "S44",
+    name: "Wrecking ball on a car",
+    description:
+      "A heavy ball on a cable under a gantry. A tap on the car swings it at that spot from one of three heights. A finger can also take the ball, pull it back and let go.",
+    adjustments: [
+      ["Ball", "Heavy enough to go on through the car; a lighter one would bounce off."],
+      ["Heights", "Low, half and high; the button could take any height."],
+    ],
+    keywords: "crash car swing cable gantry steel ball pull drag 3d",
+    clip: true,
+  },
+  {
+    code: "S45",
+    name: "Hammer",
+    description:
+      "A giant hammer that comes down where a tap on the car says: on the roof, the hood or a door. Tap, Hit and Smash are the strengths.",
+    adjustments: [
+      ["Head", "As wide as a roof; a narrow one would punch holes."],
+      ["Swing", "From above; it could swing from the side as well."],
+    ],
+    keywords: "crash car mallet sledge strike roof hood smash 3d",
+    clip: true,
+  },
+  {
+    code: "S46",
+    name: "Cannon",
+    description:
+      "A cannon that shoots an iron ball at the spot tapped on the car, at one of three speeds. Balls stay on the ground, up to ten of them.",
+    adjustments: [
+      ["Ball", "Goes through both doors at the fastest; a larger one would push the car instead."],
+      ["Speeds", "Slow, fast and faster; a slider could set any."],
+    ],
+    keywords: "crash car shoot fire iron ball hole through 3d",
+    clip: true,
+  },
+  {
+    code: "S47",
+    name: "Drop",
+    description:
+      "A magnet holds the car 3, 6 or 12 meters up, wheels down, nose down, on its side or upside down, and lets go. Three levels put the ground, another car or posts under it. Lift takes the wreck up again.",
+    adjustments: [
+      ["Heights", "A drop from 12 meters hits at 55 km/h; higher would leave little of the car."],
+      ["Under it", "Ground, car or posts; stairs or water could follow."],
+    ],
+    keywords: "crash car fall height crane magnet gantry nose roof lift 3d",
+    clip: true,
+  },
+  {
+    code: "S48",
+    name: "Crusher",
+    description:
+      "A press as in a junkyard. It comes down on the car, presses it to the height of its wheels and goes up again. Stop holds it at any point.",
+    adjustments: [
+      ["Speed", "About four seconds to the bottom; slower would show more."],
+      ["Bottom", "Leaves the wheels and the floor; it could make a flat slab."],
+    ],
+    keywords: "crash car press junkyard flat hydraulic squash 3d",
+    clip: true,
+  },
+  {
+    code: "S49",
+    name: "Road",
+    description:
+      "A street with houses and a crossing to drive along. Signs, mailboxes, bins, fences, lamp posts, a hydrant, traffic cones, barrels and a bagel stand break off or fly away, and the line at the top counts them. The eye stays behind the car. Time slows down for one hit every few seconds.",
+    adjustments: [
+      ["Things", "More than a hundred along 130 meters; more would slow a phone down."],
+      ["Slow motion", "For a moment, and at the earliest three seconds after the last one; the button turns it off."],
+      ["Hydrant", "Sprays for 14 seconds; it could go on."],
+    ],
+    keywords: "crash car street drive stop sign speed limit mailbox trash bin barrel drum cone fence lamp hydrant bagels stand bowl over 3d",
+    clip: true,
+  },
+  {
+    code: "S50",
+    name: "Stunts",
+    description:
+      "Three places to drive wild: a ramp with two cars behind it, a deck 40 meters long that ends in the air, and a yard with walls, cars, crates and tires.",
+    adjustments: [
+      ["Ramp", "Clears one car at full throttle; steeper would clear both."],
+      ["Yard", "No goal; it could count what broke."],
+    ],
+    keywords: "crash car jump ramp deck fall yard junkyard barrels crates tires 3d",
     clip: true,
   },
   {
@@ -754,12 +850,23 @@ export const entries = [
     code: "G07",
     name: "Stick",
     description:
-      "A round pad at the lower left of Car, Walker, RC race, Crash, Space and Flight. In a car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The throttle is all the way open before the knob reaches the rim, which leaves room to steer, and a small push to a side turns a little. The walker goes the way the knob points on the screen, and so does the ship in Space. In Flight it climbs, dives and turns. Letting go stops the cars and the walker, and the ships drift. In Space and Flight a finger elsewhere on the scene brings the pad along.",
+      "A round pad at the lower left of Car, Walker, RC race, Road, Crash test, Stunts, Space and Flight. In a car, up is the throttle wherever the car faces, down brakes and then reverses, and left and right steer. The throttle is all the way open before the knob reaches the rim, which leaves room to steer, and a small push to a side turns a little. The walker goes the way the knob points on the screen, and so does the ship in Space. In Flight it climbs, dives and turns. Letting go stops the cars and the walker, and the ships drift. In Space and Flight a finger elsewhere on the scene brings the pad along.",
     adjustments: [
       ["Side", "At the lower left, with the buttons at the right; it could swap sides."],
       ["Size", "Two fifths of the scene's shorter side, between 144 and 192 points across; a smaller one would hide less of the scene and steer less finely."],
     ],
     keywords: "joystick thumb drive steer walk pad control knob",
+  },
+  {
+    code: "G08",
+    name: "Going up close",
+    description:
+      "In Crash, a tap on the car brings the eye up to that spot, to look at a dent or a crack, and a tap beside the car takes it back. Where a tap aims a machine, it does this while the bar looks back in time. Two fingers or the mouse wheel zoom, and one finger turns the eye.",
+    adjustments: [
+      ["Distance", "About two meters away; closer would show single triangles."],
+      ["Return", "A tap beside the car; it could also return by itself with the next hit."],
+    ],
+    keywords: "inspect look closer zoom pinch dent damage detail tap",
   },
   {
     code: "M01",
@@ -846,6 +953,27 @@ export const entries = [
     keywords: "indicator pointer offscreen marker target ring compass radar direction",
   },
   {
+    code: "M10",
+    name: "Damage colors",
+    description:
+      "With Damage in Crash, the panels turn from gray through blue, green and yellow to red by how far they have bent.",
+    adjustments: [
+      ["Scale", "Red begins at a fold that no body shop would straighten; a finer scale would show small dents."],
+    ],
+    keywords: "stress deform bend heat map color panels damage",
+  },
+  {
+    code: "M11",
+    name: "X-ray",
+    description:
+      "In Crash, the panels vanish and the beams that hold the car together show: in cool colors while they are whole, and from orange to red where they gave.",
+    adjustments: [
+      ["Beams", "All of them, as thin lines; only the strong ones would be easier to read."],
+      ["Damage", "One of the two views at a time."],
+    ],
+    keywords: "structure frame beams see through wireframe damage",
+  },
+  {
     code: "P01",
     name: "Game figures",
     description:
@@ -897,7 +1025,7 @@ export const entries = [
     code: "P06",
     name: "Game buttons",
     description:
-      "Rows of buttons at the lower left of a game that needs more than a finger on the scene, or at the lower right beside a stick. The chosen one is lit, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
+      "Rows of buttons at the lower left of a game that needs more than a finger on the scene, or at the lower right beside a stick. The chosen one is blue, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
     adjustments: [
       ["Place", "At the bottom, near the thumb; they cover the lower part of the scene."],
       ["Labels", "Words; icons would take less room and need learning."],
@@ -936,6 +1064,18 @@ export const entries = [
       ["Speed", "Plays at the speed it was recorded; it could offer slow motion."],
     ],
     keywords: "playback scrub seek timeline slider end replay loop",
+  },
+  {
+    code: "R04",
+    name: "Rewind bar",
+    description:
+      "The bar under the buttons in Crash. It keeps the last 45 seconds. Dragging goes to any moment, back and forth, and the scene waits meanwhile. Yellow marks show where something hit hard. The button at its left replays the last hit, then holds and plays on. Live returns to now, and so does any button that does something to the car. Its dot is red while the scene is live, and it has an outline while there is a way back.",
+    adjustments: [
+      ["Length", "45 seconds; more would take more memory."],
+      ["Speed", "Plays as fast as it was seen, slow motion included; a slower one could be offered."],
+    ],
+    keywords: "scrubber timeline rewind replay back forward time seek collision marks live pause",
+    clip: true,
   },
   {
     code: "N01",
