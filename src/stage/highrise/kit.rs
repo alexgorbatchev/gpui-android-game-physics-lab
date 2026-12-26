@@ -4,7 +4,7 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    image::Image,
+    image::{Image, ImageSampler},
     math::{Vec2, Vec3},
     mesh::{Indices, Mesh, PrimitiveTopology},
     render::render_resource::{Extent3d, TextureFormat},
@@ -14,7 +14,7 @@ use super::super::light::picture;
 
 /// How many colors there may be, and how many steps of light.
 const WIDE: usize = 256;
-const STEPS: usize = 16;
+const STEPS: usize = 64;
 
 /// The colors in use, as 0xRRGGBB, by their place in the pictures.
 #[derive(Default)]
@@ -62,7 +62,10 @@ impl Paints {
                 height: STEPS as u32,
                 depth_or_array_layers: 1,
             };
-            picture(data, size, TextureFormat::Rgba8UnormSrgb, 1)
+            let mut image = picture(data, size, TextureFormat::Rgba8UnormSrgb, 1);
+            // Corners point at the middle of a color, and a blend would let in the ones beside it.
+            image.sampler = ImageSampler::nearest();
+            image
         };
         [paint(false), paint(true)]
     }
@@ -312,11 +315,11 @@ impl<'a> Skin<'a> {
         self.loft(&rings, sides, color, light);
     }
 
-    /// A number that shines on a wall, by its middle and height. The wall faces the viewer if
+    /// A number or the letter of a car that shines on a wall, by its middle and height. The wall faces the viewer if
     /// `way` is 1, and away if it is -1.
     pub fn number(&mut self, text: &str, at: Vec3, high: f32, color: u32, way: f32) {
         let wide = high * 0.55;
-        let step = wide * 1.4;
+        let step = wide * 1.75;
         let first = -(text.len() as f32 - 1.0) / 2.0 * step;
         for (k, letter) in text.chars().enumerate() {
             let middle = at + Vec3::X * (first + k as f32 * step) * way;
@@ -349,7 +352,7 @@ impl<'a> Skin<'a> {
     }
 }
 
-/// The strokes of a digit: the middle of each, and whether it stands upright.
+/// The strokes of a digit or a letter: the middle of each, and whether it stands upright.
 const SEGMENTS: [(f32, f32, bool); 7] = [
     (0.0, 1.0, false),
     (1.0, 0.5, true),
@@ -372,6 +375,12 @@ fn strokes(letter: char) -> u8 {
         '7' => 0b000_0111,
         '8' => 0b111_1111,
         '9' => 0b110_1111,
+        'A' => 0b111_0111,
+        'B' => 0b111_1100,
+        'C' => 0b011_1001,
+        'D' => 0b101_1110,
+        'E' => 0b111_1001,
+        'F' => 0b111_0001,
         'L' => 0b011_1000,
         _ => 0,
     }

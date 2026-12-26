@@ -574,7 +574,7 @@ impl Game for Elevators {
             let left = (goal.minutes - self.played / 60.0).max(0.0).ceil();
             // The best score stands here as well, so there is no room for the time of day.
             if left > 0.0 {
-                facts.push(("", format!("{left:.0} min")));
+                facts.push(("Left", format!("{left:.0} min")));
             }
             facts.push(wait);
             facts.push(("Points", tally.points().to_string()));
@@ -586,11 +586,17 @@ impl Game for Elevators {
         }
         let hint = match (&self.news, &self.level.goal) {
             (Some((news, _)), _) => Some(news.clone()),
-            (_, Some(goal)) if self.waiting => Some(goal.text.into()),
+            (_, Some(goal)) if self.waiting => Some(format!(
+                "{} {} points earn a star.",
+                goal.text, goal.need[0]
+            )),
             (_, Some(_)) => None,
             _ if self.eye.view == View::Inside => None,
             _ => self.who().or_else(|| {
                 let lesson = match self.learned {
+                    // The cars and the speed are out of sight now.
+                    0 | 1 if !matches!(self.eye.view, View::Building | View::Car) => return None,
+                    3 if self.open => return None,
                     0 => "Tap a car to take charge of it.",
                     1 => "Now tap a floor to send the car there.",
                     2 => "Controls holds the lifts, the building, the day and more.",

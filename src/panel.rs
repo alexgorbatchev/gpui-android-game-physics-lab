@@ -58,12 +58,12 @@ pub enum Row {
     /// These go to `Game::strike`.
     Keys(Vec<Key>),
     Facts(Vec<(&'static str, String)>),
-    /// Bars, each up to 1, with a second and darker one in front of each, and what stands at
-    /// both ends below.
+    /// Bars, each up to 1, a line across each at a second height, and what stands below at even
+    /// distances.
     Chart {
         label: String,
         bars: Vec<(f32, f32)>,
-        ends: [String; 2],
+        marks: Vec<&'static str>,
     },
 }
 
@@ -93,7 +93,7 @@ impl Lab {
                 .flex_none()
                 .items_center()
                 .h(px(40.0))
-                .px(px(8.0))
+                .px(px(7.0))
                 .rounded(theme.radius(Radius::Md))
                 .cursor_pointer()
                 .text_color(if on { colors.fg } else { colors.fg_muted })
@@ -316,24 +316,27 @@ fn draw(lab: &Entity<Lab>, k: usize, row: Row, cx: &App) -> AnyElement {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
             }))
             .into_any_element(),
-        Row::Chart { label, bars, ends } => {
-            let [from, to] = ends;
-            let bars = bars.into_iter().map(|(all, part)| {
-                let bar = |share: f32, color| {
+        Row::Chart { label, bars, marks } => {
+            let bars = bars.into_iter().map(|(all, line)| {
+                let bar = |share: f32, color: fn(gpui::Div) -> gpui::Div| {
                     div()
                         .absolute()
                         .bottom_0()
                         .left_0()
                         .right_0()
                         .h(relative(share.clamp(0.0, 1.0)))
-                        .bg(color)
+                        .map(color)
                 };
                 div()
                     .relative()
                     .flex_1()
                     .h_full()
-                    .child(bar(all, gpui::Hsla::from(gpui::rgb(0x4a_a8_ff))))
-                    .child(bar(part, gpui::Hsla::from(gpui::rgb(0xff_c8_57))))
+                    .child(bar(all, |bar| bar.bg(gpui::rgb(0x4a_a8_ff))))
+                    .when(line > 0.0, |both| {
+                        both.child(bar(line, |bar| {
+                            bar.border_t_2().border_color(gpui::rgb(0xff_c8_57))
+                        }))
+                    })
             });
             div()
                 .id(("chart", k))
@@ -353,7 +356,7 @@ fn draw(lab: &Entity<Lab>, k: usize, row: Row, cx: &App) -> AnyElement {
                         .bg(colors.sunken)
                         .children(bars.collect::<Vec<_>>()),
                 )
-                .child(div().flex().justify_between().child(from).child(to))
+                .child(div().flex().justify_between().children(marks))
                 .into_any_element()
         }
     }

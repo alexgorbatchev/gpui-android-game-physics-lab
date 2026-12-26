@@ -5,7 +5,7 @@ use bevy::math::{Vec3, vec3};
 use super::kit::Skin;
 use crate::games::elevators::{
     AISLE, BACK, BEHIND, CAR_HALF, CAR_HIGH, DOOR, FRONT, GATE, PIT, PITCH, Plan, SILL, SLAB,
-    STREET, WEIGHT, depth, middle,
+    STREET, WEIGHT, depth, middle, name,
 };
 
 const CONCRETE: u32 = 0xc4c0b8;
@@ -180,11 +180,13 @@ fn hall(skin: &mut Skin, plan: &Plan) {
         } else {
             floor.to_string()
         };
-        let at = vec3(right - 0.55, y + high - 0.5, FRONT - 0.1);
+        // The roof reaches out farther than the other slabs and would hide it.
+        let drop = if floor == plan.top() { 1.25 } else { 0.72 };
+        let at = vec3(right - 0.55, y + high - drop, FRONT - 0.1);
         skin.block(at - Vec3::Z * 0.03, vec3(0.42, 0.34, 0.02), 0x2a303a);
         skin.block(
-            at + vec3(0.0, 0.42, -0.03),
-            vec3(0.02, 0.08, 0.01),
+            at + vec3(0.0, (drop + 0.34) / 2.0, -0.03),
+            vec3(0.02, (drop - 0.34) / 2.0, 0.01),
             0x2a303a,
         );
         skin.number(&label, at, 0.44, 0xffe2a8, 1.0);
@@ -312,7 +314,7 @@ fn pit(skin: &mut Skin, plan: &Plan, places: usize) {
         let at = vec3(x, -PIT, middle(places));
         skin.rod(at, at + Vec3::Y * 0.42, 0.24, 10, YELLOW);
         skin.block(at + Vec3::Y * 0.03, vec3(0.42, 0.03, 0.42), DARK);
-        skin.lamp(vec3(x, -0.5, BACK + 0.1), vec3(0.14, 0.05, 0.03), LAMP);
+        skin.lamp(vec3(x, -1.1, BACK + 0.1), vec3(0.14, 0.05, 0.03), LAMP);
     }
 }
 
@@ -635,6 +637,16 @@ pub fn cab(skin: &mut Skin, places: usize, k: usize) {
         vec3(0.0, CAR_HIGH + 0.17, deep - 0.1),
         vec3(0.5, 0.05, 0.07),
         0x2f7fa8,
+    );
+    // Its letter, beside the sign that each floor has over the doors.
+    let sign = vec3(-0.65, CAR_HIGH + 0.27, deep + 0.02);
+    skin.block(sign, vec3(0.25, 0.29, 0.015), 0x20262e);
+    skin.number(
+        &name(k).to_string(),
+        sign + Vec3::Z * 0.02,
+        0.42,
+        0xffffff,
+        1.0,
     );
     // The panel with the buttons.
     skin.block(

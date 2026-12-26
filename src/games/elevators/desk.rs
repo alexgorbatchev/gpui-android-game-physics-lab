@@ -435,9 +435,12 @@ impl Elevators {
             })
             .collect();
         rows.push(Row::Chart {
-            label: "Blue: people who got in. Yellow: their wait, up to 90 s.".into(),
+            label: format!(
+                "Blue: people who got in; the top is {people:.0} in {} min. Yellow: their wait; the top is 90 s.",
+                24 * 60 / BINS
+            ),
             bars,
-            ends: ["04:00".into(), "04:00".into()],
+            marks: vec!["04:00", "10:00", "16:00", "22:00", "04:00"],
         });
         if let Some(before) = &house.before {
             rows.push(Row::Title(format!("Yesterday: grade {}", before.grade())));

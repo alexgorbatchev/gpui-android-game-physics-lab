@@ -61,7 +61,7 @@ pub enum Parking {
 
 impl Parking {
     pub const ALL: [(&'static str, Self); 3] = [
-        ("Where it is", Self::Stay),
+        ("Stay put", Self::Stay),
         ("Lobby", Self::Lobby),
         ("Spread out", Self::Spread),
     ];
