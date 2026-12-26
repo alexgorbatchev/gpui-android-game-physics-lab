@@ -604,7 +604,7 @@ impl Game for Parking {
     }
 
     fn hud(&self) -> Hud {
-        let seconds = self.clock as u32;
+        let seconds = self.clock.ceil() as u32;
         Hud {
             facts: vec![
                 ("Points", self.points.to_string()),
