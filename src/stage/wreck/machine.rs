@@ -21,7 +21,8 @@ const RED: u32 = 0xb4_1c_18;
 
 pub fn part(skin: &mut Skin, prop: Prop, shape: Shape) {
     match (prop, shape) {
-        (Prop::Stand, _) => stand(skin),
+        (Prop::Stand, _) => cart(skin),
+        (Prop::Housing, _) => housing(skin),
         (Prop::Glove, Shape::Ball(r)) => glove(skin, r),
         (Prop::Mallet, Shape::Cuboid(half)) => mallet(skin, half),
         (Prop::Ball, Shape::Ball(r)) => ball(skin, r),
@@ -71,13 +72,12 @@ pub fn sphere(skin: &mut Skin, at: Vec3, size: Vec3, sides: usize, color: u32) {
     }
 }
 
-/// A cart with a housing for the arm, which leaves it along z at its middle.
-fn stand(skin: &mut Skin) {
-    let low = -0.62;
-    skin.block(vec3(0.0, low, -0.1), vec3(0.5, 0.07, 0.62), DARK);
+/// A cart that a column stands on.
+fn cart(skin: &mut Skin) {
+    skin.block(vec3(0.0, 0.0, -0.1), vec3(0.5, 0.07, 0.62), DARK);
     for x in [-1.0, 1.0] {
         for z in [-0.58, 0.38] {
-            let at = vec3(x * 0.52, low - 0.12, z);
+            let at = vec3(x * 0.52, -0.12, z);
             turned(
                 skin,
                 at - Vec3::X * 0.05,
@@ -93,20 +93,21 @@ fn stand(skin: &mut Skin) {
                 ],
             );
         }
-        // Legs from the cart up to the housing.
-        skin.rod(
-            vec3(x * 0.42, low, -0.55),
-            vec3(x * 0.24, 0.0, -0.1),
-            0.045,
-            YELLOW,
-        );
-        skin.rod(
-            vec3(x * 0.42, low, 0.35),
-            vec3(x * 0.24, 0.0, 0.1),
-            0.045,
-            YELLOW,
-        );
+        // Stays for the column.
+        for z in [-0.55, 0.35] {
+            let foot = vec3(x * 0.4, 0.04, z);
+            skin.rod(foot, vec3(x * 0.05, 0.2, -0.04), 0.04, YELLOW);
+        }
     }
+    skin.block(
+        vec3(0.0, 0.14, -0.62),
+        vec3(0.24, 0.13, 0.1),
+        shade(STEEL, 0.7),
+    );
+}
+
+/// What the arm leaves along z at its middle.
+fn housing(skin: &mut Skin) {
     let profile = [
         (-0.5, -0.17),
         (0.3, -0.17),
@@ -118,20 +119,6 @@ fn stand(skin: &mut Skin) {
     ];
     hull(skin, &profile, 0.23, 0.02, YELLOW);
     skin.block(vec3(0.0, 0.0, -0.1), vec3(0.234, 0.05, 0.3), BLACK);
-    skin.block(
-        vec3(0.0, low + 0.22, -0.42),
-        vec3(0.24, 0.16, 0.17),
-        shade(STEEL, 0.7),
-    );
-    skin.tube(
-        &[
-            vec3(0.12, low + 0.38, -0.42),
-            vec3(0.16, -0.25, -0.5),
-            vec3(0.1, -0.05, -0.5),
-        ],
-        0.022,
-        BLACK,
-    );
 }
 
 /// A steel frame with a drum of cable, which leaves it along z at its middle.

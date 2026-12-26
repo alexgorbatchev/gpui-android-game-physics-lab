@@ -239,7 +239,7 @@ export default {
       seconds: 11,
       poster: 0.45,
     },
-    S43: { source: [...code("games/crash/toys", "impl Arm {", "const FIST: "), ...code("stage/wreck/machine", "fn glove(")], scene: scene("punching"), ...phone, seconds: 9, poster: 0.25 },
+    S43: { source: [...code("games/crash/toys", "impl Arm {", "impl Post {", "const FIST: "), ...code("stage/wreck/machine", "fn glove(")], scene: scene("punching"), ...phone, seconds: 9, poster: 0.25 },
     S44: { source: [...code("games/crash/toys", "impl Crane {", "const BALL: "), ...code("stage/wreck/machine", "fn ball(")], scene: scene("swinging"), ...phone, seconds: 9, poster: 0.45 },
     S45: { source: [...code("games/crash/toys", "const MALLET: "), ...code("stage/wreck/machine", "fn mallet(")], scene: scene("hammering"), ...phone, seconds: 9, poster: 0.35 },
     S46: { source: [...code("games/crash/toys", "impl Cannon {", "const SHOTS: "), ...code("stage/wreck/machine", "fn cannon(")], scene: scene("firing"), ...phone, seconds: 9, poster: 0.35 },
@@ -301,6 +301,7 @@ export default {
     },
 
     G08: { source: code("games/crash/mod", "fn tap("), scene: scene("crash-close"), ...phone },
+    G09: { source: "src/games/crash/place.rs", scene: scene("shifting"), ...phone, seconds: 6, poster: 0.5 },
     M01: {
       source: painter("if let Some([body, finger])"),
       scene: scene("pull"),

@@ -507,10 +507,10 @@ impl Car {
         self.moment = Arc::new(self.now());
     }
 
-    /// Clamps its sills to the ground where it stands. Gives where.
-    pub fn clamp(&mut self) -> [Vec3; 4] {
+    /// Clamps its sills to the ground where it stands.
+    pub fn clamp(&mut self) {
         let figures = self.figures();
-        figures.sills().map(|spot| {
+        for spot in figures.sills() {
             let near = 0.24 * figures.coarse;
             for (k, node) in self.lattice().nodes.iter().enumerate() {
                 if node.owner == Owner::Frame && node.like.y < 0.3 && node.at.distance(spot) < near
@@ -518,8 +518,11 @@ impl Car {
                     self.pins.push((k as u32, self.node(k)));
                 }
             }
-            self.at + self.turn * spot
-        })
+        }
+    }
+
+    pub fn unclamp(&mut self) {
+        self.pins.clear();
     }
 
     /// The nodes that a hook takes hold of at `at`: a wheel, or a hand's breadth of a panel.

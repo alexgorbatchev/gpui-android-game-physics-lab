@@ -375,9 +375,12 @@ impl Wreck {
                     }
                     Prop::Mallet | Prop::Magnet | Prop::Hook => &self.paints.metal,
                     Prop::Ball | Prop::Shot | Prop::Cannon | Prop::Weight => &self.paints.iron,
-                    Prop::Glove | Prop::Stand | Prop::Bollard | Prop::Winch | Prop::Clamp => {
-                        &self.paints.glossy
-                    }
+                    Prop::Glove
+                    | Prop::Stand
+                    | Prop::Housing
+                    | Prop::Bollard
+                    | Prop::Winch
+                    | Prop::Clamp => &self.paints.glossy,
                     Prop::Street(
                         Thing::Stop
                         | Thing::Limit
@@ -594,6 +597,14 @@ impl Wreck {
                 place,
             ));
             self.links.push(rod.id());
+        }
+        // Rods that nothing needs now.
+        for &spare in self.links.iter().skip(links.len()) {
+            if let Some(mut now) = world.get_mut::<Transform>(spare)
+                && now.scale != Vec3::ZERO
+            {
+                now.scale = Vec3::ZERO;
+            }
         }
     }
 

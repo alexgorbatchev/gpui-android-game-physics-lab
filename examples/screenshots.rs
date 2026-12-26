@@ -2107,6 +2107,9 @@ const REPORT: usize = 7;
 const WEIGH: usize = 8;
 const POWER: usize = 10;
 /// These choose another vehicle than the SUV in the panel.
+const MOVE: usize = 9;
+/// On the ring around the car, ahead of it.
+const RING: Vec3 = Vec3::new(0.0, 0.03, 2.69);
 const SEDAN: usize = 101;
 const VAN: usize = 102;
 
@@ -2246,6 +2249,23 @@ fn tapped(driver: Hand, spot: Vec3) -> anyhow::Result<()> {
     })
 }
 
+/// Drags what is at one place of the scene to another.
+fn dragged(driver: Hand, from: Vec3, to: Vec3) -> anyhow::Result<()> {
+    let mut ends = (Vec2::ZERO, Vec2::ZERO);
+    with(driver, |lab| {
+        let shown = |at| lab.shown(at).unwrap_or_default();
+        ends = (shown(from), shown(to));
+    })?;
+    let (from, to) = ends;
+    with(driver, |lab| lab.press(from))?;
+    for k in 1..=30 {
+        with(driver, |lab| lab.drag(from.lerp(to, k as f32 / 30.0)))?;
+        play(driver, 1)?;
+    }
+    with(driver, Lab::release)?;
+    play(driver, 60)
+}
+
 /// Puts all cars of the stack on it.
 fn piled(driver: Hand) -> anyhow::Result<()> {
     wreck(driver, 0, &[])?;
@@ -2326,6 +2346,7 @@ fn crashes() -> Vec<Shot> {
         shot("van-winch", PHONE, Rapier3d, Setup::Winch, |driver| {
             wreck(driver, 0, &[VAN, POWER + 1])?;
             tapped(driver, Vec3::new(1.0, 1.0, 0.7))?;
+            with(driver, |lab| lab.sim.strike(ACT))?;
             with(driver, |lab| onward(lab, 5.0, false, false))?;
             play(driver, 40)?;
             whole(driver)
@@ -2374,6 +2395,105 @@ fn crashes() -> Vec<Shot> {
             play(driver, 2)?;
             whole(driver)
         }),
+        shot("punch-roof", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[VAN])?;
+            tapped(driver, Vec3::new(1.0, 1.9, 0.0))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        start("ball", Setup::Swing, 0),
+        start("hammer", Setup::Hammer, 0),
+        start("cannon", Setup::Cannon, 0),
+        ready("van-ball", Setup::Swing, &[VAN]),
+        ready("moving", Setup::Punch, &[MOVE]),
+        ready("moving-press", Setup::Crusher, &[MOVE]),
+        ready("moving-drop", Setup::Drop, &[MOVE]),
+        ready("moving-winch", Setup::Winch, &[MOVE]),
+        shot("moved", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[MOVE])?;
+            play(driver, 40)?;
+            dragged(driver, RING, Vec3::new(2.6, 0.03, 0.6))?;
+            whole(driver)
+        }),
+        shot("moved-side", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[MOVE])?;
+            play(driver, 40)?;
+            dragged(
+                driver,
+                Vec3::new(0.93, 0.75, 0.6),
+                Vec3::new(0.93, 0.75, -0.9),
+            )?;
+            whole(driver)
+        }),
+        shot("moved-drop", PHONE, Rapier3d, Setup::Drop, |driver| {
+            wreck(driver, 1, &[MOVE])?;
+            play(driver, 40)?;
+            dragged(driver, Vec3::new(1.2, 5.95, 1.8), Vec3::new(2.6, 5.95, 0.4))?;
+            dragged(driver, Vec3::new(0.5, 6.9, 0.2), Vec3::new(1.5, 6.9, 0.2))?;
+            whole(driver)
+        }),
+        shot("moved-winch", PHONE, Rapier3d, Setup::Winch, |driver| {
+            wreck(driver, 0, &[MOVE, POWER + 2])?;
+            play(driver, 40)?;
+            dragged(driver, RING, Vec3::new(2.6, 0.03, 0.6))?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 5.0, false, false);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("moved-press", PHONE, Rapier3d, Setup::Crusher, |driver| {
+            wreck(driver, 0, &[MOVE])?;
+            play(driver, 40)?;
+            dragged(driver, Vec3::new(0.5, 0.03, 2.4), Vec3::new(2.5, 0.03, 0.4))?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 3.6, false, false);
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("van-flip", PHONE, Rapier3d, Setup::Swing, |driver| {
+            wreck(driver, 0, &[VAN, POWER + 2])?;
+            tapped(driver, Vec3::new(1.0, 2.0, -0.3))?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 5.0, false, false);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("ball-again", PHONE, Rapier3d, Setup::Swing, |driver| {
+            wreck(driver, 0, &[VAN, POWER + 2, ACT])?;
+            with(driver, |lab| onward(lab, 20.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("moved-punch", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[MOVE, POWER + 2])?;
+            play(driver, 40)?;
+            dragged(driver, RING, Vec3::new(2.6, 0.03, 0.6))?;
+            with(driver, |lab| {
+                lab.sim.strike(MOVE);
+                lab.sim.strike(ACT);
+                onward(lab, 5.0, false, false);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("moved-repair", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[MOVE, POWER + 2])?;
+            play(driver, 40)?;
+            dragged(driver, RING, Vec3::new(2.6, 0.03, 0.6))?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 5.0, false, false);
+                lab.sim.strike(0);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
         start("winch", Setup::Winch, 0),
         long("winch-pull", Setup::Winch, &[POWER + 2, ACT], 3.4),
         long("winch-off", Setup::Winch, &[POWER + 2, ACT], 9.0),
@@ -2399,6 +2519,7 @@ fn crashes() -> Vec<Shot> {
         shot("winch-roof", PHONE, Rapier3d, Setup::Winch, |driver| {
             wreck(driver, 0, &[POWER + 2])?;
             tapped(driver, Vec3::new(0.62, 1.45, -0.3))?;
+            with(driver, |lab| lab.sim.strike(ACT))?;
             with(driver, |lab| onward(lab, 5.0, false, false))?;
             play(driver, 40)?;
             whole(driver)
@@ -2406,6 +2527,7 @@ fn crashes() -> Vec<Shot> {
         shot("winch-wheel", PHONE, Rapier3d, Setup::Winch, |driver| {
             wreck(driver, 0, &[POWER + 1])?;
             tapped(driver, Vec3::new(0.8, 0.85, 1.3))?;
+            with(driver, |lab| lab.sim.strike(ACT))?;
             with(driver, |lab| onward(lab, 5.0, false, false))?;
             play(driver, 40)?;
             whole(driver)
@@ -2559,6 +2681,29 @@ fn crashes() -> Vec<Shot> {
         }),
         clip("punching", Setup::Punch, 0, &[POWER + 2]),
         clip("swinging", Setup::Swing, 0, &[POWER + 2]),
+        shot("shifting", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[MOVE])?;
+            play(driver, 40)?;
+            // The ring first, then the car by its roof.
+            let turn = (0.5, RING, Vec3::new(2.6, 0.03, 0.6));
+            let slide = (3.0, Vec3::new(0.0, 1.6, 0.0), Vec3::new(1.2, 1.6, -0.6));
+            let ends = std::cell::Cell::new((Vec2::ZERO, Vec2::ZERO));
+            film(driver, "shifting", 6.0, |lab, t| {
+                for (begin, from, to) in [turn, slide] {
+                    let (last, now) = (t - begin - 1.0 / 30.0, t - begin);
+                    if last < 0.0 && now >= 0.0 {
+                        let shown = |at| lab.shown(at).unwrap_or_default();
+                        ends.set((shown(from), shown(to)));
+                        lab.press(ends.get().0);
+                    } else if (0.0..1.4).contains(&now) {
+                        let (from, to) = ends.get();
+                        lab.drag(from.lerp(to, (now / 1.2).min(1.0)));
+                    } else if last < 1.4 && now >= 1.4 {
+                        lab.release();
+                    }
+                }
+            })
+        }),
         clip("hammering", Setup::Hammer, 0, &[POWER + 2]),
         clip("firing", Setup::Cannon, 0, &[POWER + 2]),
         clip("dropping", Setup::Drop, 0, &[POWER + 1, TILT]),
@@ -2574,6 +2719,7 @@ fn crashes() -> Vec<Shot> {
                 {
                     lab.press(at);
                     lab.release();
+                    lab.sim.strike(ACT);
                 }
             })
         }),

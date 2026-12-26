@@ -7,7 +7,10 @@ use std::f32::consts::{PI, TAU};
 use bevy::math::{Quat, Vec3, vec3};
 
 use super::plan::LOW;
-use crate::crumple::car::{Car, Tow};
+use crate::crumple::{
+    car::{Car, Tow},
+    make::Make,
+};
 
 fn turned(way: Vec3) -> f32 {
     way.x.atan2(way.z)
@@ -34,11 +37,12 @@ pub struct Mover {
     pub loose: bool,
 }
 
-/// Where the player wants it to hit, and which way that pushes, level.
+/// Where the player wants it to hit, which way that pushes, level, and how high the car is.
 #[derive(Clone, Copy, Debug)]
 pub struct Aim {
     pub at: Vec3,
     pub way: Vec3,
+    pub top: f32,
 }
 
 impl Aim {
@@ -55,6 +59,7 @@ impl Aim {
         Self {
             at,
             way: (square * 0.7 + eye * 0.3).normalize_or(square),
+            top: car.reach().1.y,
         }
     }
 }
@@ -105,6 +110,59 @@ impl Glide {
     }
 }
 
+/// Where something on wheels stands, and which way it faces.
+#[derive(Clone, Copy, Debug)]
+struct Post {
+    foot: Vec3,
+    faces: f32,
+    roll: Option<Glide>,
+}
+
+impl Post {
+    fn new((foot, faces): (Vec3, f32)) -> Self {
+        Self {
+            foot,
+            faces,
+            roll: None,
+        }
+    }
+
+    fn turn(&self) -> Quat {
+        Quat::from_rotation_y(self.faces)
+    }
+
+    fn way(&self) -> Vec3 {
+        self.turn() * Vec3::Z
+    }
+
+    /// Goes on to where it belongs, around `middle` if that is on another side. Gives whether it
+    /// is there.
+    fn go(&mut self, (to, faces): (Vec3, f32), middle: Vec3, dt: f32) -> bool {
+        /// Slower than what the car takes for a hit.
+        const FAST: f32 = 2.4;
+        if let Some(glide) = &mut self.roll {
+            let (foot, faces, there) = glide.go(dt);
+            (self.foot, self.faces) = (foot, faces);
+            if there {
+                self.roll = None;
+            }
+            return false;
+        }
+        let (off, by) = (to - self.foot, around(self.faces, faces));
+        if off.length() < 0.006 && by.abs() < 0.006 {
+            return true;
+        }
+        if around(turned(self.foot - middle), turned(to - middle)).abs() > 0.4 {
+            self.roll = Some(Glide::new(self.foot, self.faces, to, faces, middle));
+        } else {
+            let share = 1.0 - (-dt * 9.0).exp();
+            self.foot += (off * share).clamp_length_max(FAST * dt);
+            self.faces += by * share;
+        }
+        false
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Fist,
@@ -114,7 +172,6 @@ pub enum Tool {
 #[derive(Clone, Copy, Debug)]
 enum Phase {
     Rest,
-    Roll(Glide),
     Strike,
     Back,
 }
@@ -124,11 +181,14 @@ enum Phase {
 pub struct Arm {
     pub tool: Tool,
     pub head: Mover,
-    pub stand: usize,
-    /// Where the stand is, with the height of its arm, and which way it faces.
-    foot: Vec3,
-    faces: f32,
+    /// The cart, and the housing of the arm, which goes up and down on it.
+    pub cart: usize,
+    pub housing: usize,
+    /// Where the housing is.
+    post: Post,
     phase: Phase,
+    /// Strikes as soon as it can.
+    fires: bool,
     /// How far the fist is out, in meters, or how far up the mallet is, in radians, and how fast
     /// that changes.
     out: f32,
@@ -141,6 +201,10 @@ pub struct Arm {
 /// How far from what it hits the stand stops, and how long the arm of a mallet is.
 const REACH: f32 = 3.4;
 const ARM: f32 = 3.0;
+/// How high the housing goes, and the middle of the cart.
+const LOWEST: f32 = 0.55;
+const HIGHEST: f32 = 2.4;
+const CART: f32 = 0.33;
 /// How far the fist is out at rest, and how far past its mark it goes.
 const HOME: f32 = 0.95;
 const THROUGH: f32 = 0.75;
@@ -156,8 +220,8 @@ pub const GLOVE: f32 = 0.3;
 pub const HEAD: Vec3 = vec3(0.17, 0.32, 0.17);
 
 impl Arm {
-    pub fn new(tool: Tool, head: usize, stand: usize) -> Self {
-        let mut arm = Self {
+    pub fn new(tool: Tool, head: usize, cart: usize, housing: usize) -> Self {
+        Self {
             tool,
             head: Mover {
                 body: head,
@@ -167,64 +231,47 @@ impl Arm {
                 mass: 1.0,
                 loose: false,
             },
-            stand,
-            foot: vec3(4.2, 0.95, 1.0),
-            faces: -PI / 2.0,
+            cart,
+            housing,
+            post: Post::new((Vec3::ZERO, 0.0)),
             phase: Phase::Rest,
+            fires: false,
             out: if tool == Tool::Fist { HOME } else { RAISED },
             pace: 0.0,
             met: false,
             power: 1,
+        }
+    }
+
+    /// Where the housing belongs to hit there, and which way it faces.
+    fn goal(&self, aim: Aim) -> (Vec3, f32) {
+        let (reach, up) = match self.tool {
+            Tool::Fist => (REACH, 0.0),
+            Tool::Mallet => (ARM, 0.25),
         };
-        arm.pose();
-        arm
-    }
-
-    fn way(&self) -> Vec3 {
-        vec3(self.faces.sin(), 0.0, self.faces.cos())
-    }
-
-    /// Where the stand is and how it is turned.
-    pub fn place(&self) -> (Vec3, Quat) {
-        (self.foot, Quat::from_rotation_y(self.faces))
+        let high = (aim.at.y + up).clamp(LOWEST, HIGHEST);
+        let to = (aim.at - aim.way * reach).with_y(high);
+        (to, turned(aim.way))
     }
 
     /// Puts the head where the arm holds it. Gives which way it goes.
     fn pose(&mut self) -> Vec3 {
-        let way = self.way();
+        let Post { foot, .. } = self.post;
+        let (way, turn) = (self.post.way(), self.post.turn());
         match self.tool {
             Tool::Fist => {
-                self.head.at = self.foot + way * self.out;
-                self.head.turn = Quat::from_rotation_y(self.faces);
+                self.head.at = foot + way * self.out;
+                self.head.turn = turn;
                 way
             }
             Tool::Mallet => {
                 let (sin, cos) = self.out.sin_cos();
-                self.head.at = self.foot + (way * cos + Vec3::Y * sin) * ARM;
-                self.head.turn =
-                    Quat::from_rotation_y(self.faces) * Quat::from_rotation_x(-self.out);
+                self.head.at = foot + (way * cos + Vec3::Y * sin) * ARM;
+                self.head.turn = turn * Quat::from_rotation_x(-self.out);
                 // Down is where `out` gets less.
                 way * sin - Vec3::Y * cos
             }
         }
-    }
-
-    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
-        if !matches!(self.phase, Phase::Rest) {
-            return;
-        }
-        let (reach, high) = match self.tool {
-            Tool::Fist => (REACH, aim.at.y.clamp(GLOVE + 0.08, 1.9)),
-            Tool::Mallet => (ARM, aim.at.y.clamp(0.45, 1.9) + 0.25),
-        };
-        let to = (aim.at - aim.way * reach).with_y(high);
-        self.phase = Phase::Roll(Glide::new(
-            self.foot,
-            self.faces,
-            to,
-            turned(aim.way),
-            middle,
-        ));
     }
 
     /// Whether it is on its way to the car, or in it.
@@ -232,15 +279,13 @@ impl Arm {
         matches!(self.phase, Phase::Strike)
     }
 
-    fn step(&mut self, dt: f32) {
+    fn step(&mut self, aim: Aim, middle: Vec3, dt: f32) {
         self.head.loose = false;
         let mut pace = 0.0;
-        match &mut self.phase {
-            Phase::Rest => {}
-            Phase::Roll(glide) => {
-                let (at, faces, there) = glide.go(dt);
-                (self.foot, self.faces) = (at, faces);
-                if there {
+        match self.phase {
+            Phase::Rest => {
+                let there = self.post.go(self.goal(aim), middle, dt);
+                if there && std::mem::take(&mut self.fires) {
                     self.phase = Phase::Strike;
                     (self.pace, self.met) = (0.0, false);
                 }
@@ -309,11 +354,12 @@ pub const BALL_SIZE: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 enum Swing {
-    Free,
+    /// For that many seconds.
+    Free(f32),
     /// By a finger, to there.
     Held(Vec3),
-    /// By the crane, which then lets go.
-    Hauled(Glide),
+    /// By the crane, ready to let go.
+    Hauled,
 }
 
 /// A wrecking ball on a rope.
@@ -321,109 +367,130 @@ enum Swing {
 pub struct Crane {
     pub ball: Mover,
     /// What the rope hangs on, and its body.
-    pub hook: Vec3,
+    post: Post,
     pub block: usize,
     swing: Swing,
+    fires: bool,
     /// How far back the crane pulls it.
     pub power: usize,
 }
 
+/// How long it swings before the crane pulls it back, in seconds.
+const SWINGS: f32 = 6.5;
+
 impl Crane {
     pub fn new(ball: usize, block: usize) -> Self {
-        let hook = vec3(2.0, ROPE + 0.95, 0.2);
         Self {
             ball: Mover {
                 body: ball,
-                at: hook - Vec3::Y * ROPE,
+                at: Vec3::ZERO,
                 turn: Quat::IDENTITY,
                 velocity: Vec3::ZERO,
                 mass: BALL[0].0,
                 loose: true,
             },
-            hook,
+            post: Post::new((Vec3::ZERO, 0.0)),
             block,
-            swing: Swing::Free,
+            swing: Swing::Hauled,
+            fires: false,
             power: 1,
         }
     }
 
-    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
-        // It hangs right at its mark when it is at rest.
+    /// Where the rope hangs, so that the ball at rest hangs right at its mark.
+    fn goal(aim: Aim) -> (Vec3, f32) {
         let rest = aim.at - aim.way * (BALL_SIZE * 0.8);
-        let hook = rest.with_y(rest.y.clamp(BALL_SIZE + 0.08, 1.6) + ROPE);
-        let from = self.hook;
-        self.swing = Swing::Hauled(Glide::new(
-            from,
-            turned(
-                -(self.ball.at - self.hook)
-                    .with_y(0.0)
-                    .normalize_or(-aim.way),
-            ),
-            hook,
-            turned(aim.way),
-            middle,
-        ));
+        let low = BALL_SIZE + 0.08;
+        let high = rest.y.min(aim.top - 0.1).max(low);
+        (rest.with_y(high + ROPE), turned(aim.way))
+    }
+
+    /// Where the crane holds the ball, ready to let go.
+    fn back(&self) -> Vec3 {
+        let (sin, cos) = BALL[self.power].1.sin_cos();
+        self.post.foot - (self.post.way() * sin + Vec3::Y * cos) * ROPE
     }
 
     pub fn hold(&mut self, at: Option<Vec3>) {
         self.swing = match at {
             Some(at) => Swing::Held(at),
-            None => Swing::Free,
+            None => Swing::Free(0.0),
         };
     }
 
-    fn step(&mut self, dt: f32, gravity: f32) {
+    /// Pulls the ball back, and up over the car first if that is in its way.
+    fn haul(&mut self, aim: Aim, middle: Vec3, dt: f32) {
+        let (mut to, faces) = Self::goal(aim);
+        let way = vec3(faces.sin(), 0.0, faces.cos());
+        let ball = self.ball.at;
+        let clear = (ball - aim.at).dot(way) < -2.0 * BALL_SIZE;
+        let above = ball.y > aim.top + BALL_SIZE;
+        if !clear {
+            to.y = aim.top + 2.0 * BALL_SIZE + ROPE;
+            if !above {
+                (to.x, to.z) = (self.post.foot.x, self.post.foot.z);
+            }
+        }
+        let there = self.post.go((to, faces), middle, dt);
+        let hook = self.post.foot;
+        let place = if clear || above {
+            self.back()
+        } else {
+            hook - Vec3::Y * ROPE
+        };
+        let share = 1.0 - (-dt * 5.0).exp();
+        let by = ((place - ball) * share).clamp_length_max(7.0 * dt);
+        let next = hook + (ball + by - hook).normalize_or(Vec3::NEG_Y) * ROPE;
+        let ball = &mut self.ball;
+        ball.velocity = (next - ball.at) / dt;
+        ball.at = next;
+        let still = next.distance(place) < 0.03 && ball.velocity.length() < 0.6;
+        if there && clear && still && std::mem::take(&mut self.fires) {
+            self.swing = Swing::Free(0.0);
+            ball.velocity = Vec3::ZERO;
+        }
+    }
+
+    fn step(&mut self, aim: Aim, middle: Vec3, dt: f32, gravity: f32) {
+        let hook = self.post.foot;
         let ball = &mut self.ball;
         ball.loose = false;
         match &mut self.swing {
-            Swing::Free => {
+            Swing::Free(time) => {
+                *time += dt;
                 ball.loose = true;
                 ball.velocity.y -= gravity * dt;
                 // It comes to rest once it hardly swings.
-                let drag =
-                    if ball.velocity.length() < 0.5 && (ball.at.y - self.hook.y) < -ROPE * 0.995 {
-                        1.5
-                    } else {
-                        0.06
-                    };
-                ball.velocity *= 1.0 - drag * dt;
+                let calm = ball.velocity.length() < 0.5 && ball.at.y - hook.y < -ROPE * 0.995;
+                ball.velocity *= 1.0 - if calm { 1.5 } else { 0.06 } * dt;
+                if self.fires || *time > SWINGS {
+                    self.swing = Swing::Hauled;
+                }
             }
             Swing::Held(to) => {
-                let mut off = *to - self.hook;
+                let mut off = *to - hook;
                 // Never above the hook, and never with a slack rope.
                 off.y = off.y.min(-0.15 * ROPE);
-                let to = self.hook + off.normalize_or(Vec3::NEG_Y) * ROPE;
+                let to = hook + off.normalize_or(Vec3::NEG_Y) * ROPE;
                 let to = to.with_y(to.y.max(BALL_SIZE + 0.05));
                 let step = (to - ball.at).clamp_length_max(14.0 * dt);
                 ball.velocity = step / dt;
             }
-            Swing::Hauled(glide) => {
-                let (hook, faces, there) = glide.go(dt);
-                self.hook = hook;
-                // Up first, so that it clears the car.
-                let (_, angle) = BALL[self.power];
-                let (sin, cos) = angle.sin_cos();
-                let way = vec3(faces.sin(), 0.0, faces.cos());
-                let to = hook - (way * sin + Vec3::Y * cos) * ROPE;
-                let share = 1.0 - (-dt * 9.0).exp();
-                let to = ball.at.lerp(to, share);
-                let to = hook + (to - hook).normalize_or(Vec3::NEG_Y) * ROPE;
-                ball.velocity = (to - ball.at) / dt;
-                if there && ball.velocity.length() < 0.6 {
-                    self.swing = Swing::Free;
-                    ball.velocity = Vec3::ZERO;
-                }
-            }
+            Swing::Hauled => self.haul(aim, middle, dt),
         }
     }
 
     fn after(&mut self, at: Vec3, velocity: Vec3) {
+        if matches!(self.swing, Swing::Hauled) {
+            return;
+        }
         let ball = &mut self.ball;
         (ball.at, ball.velocity) = (at, velocity);
-        let off = ball.at - self.hook;
+        let hook = self.post.foot;
+        let off = ball.at - hook;
         if off.length() > ROPE {
             let way = off.normalize();
-            ball.at = self.hook + way * ROPE;
+            ball.at = hook + way * ROPE;
             let out = ball.velocity.dot(way);
             if out > 0.0 {
                 ball.velocity -= way * out;
@@ -449,10 +516,9 @@ const RANGE: f32 = 6.5;
 #[derive(Clone, Copy, Debug)]
 pub struct Cannon {
     pub body: usize,
-    foot: Vec3,
-    faces: f32,
+    post: Post,
     lift: f32,
-    roll: Option<(Glide, Aim)>,
+    fires: bool,
     pub power: usize,
 }
 
@@ -460,54 +526,47 @@ impl Cannon {
     pub fn new(body: usize) -> Self {
         Self {
             body,
-            foot: vec3(4.6, 0.75, 5.0),
-            faces: PI * 1.24,
-            lift: 0.05,
-            roll: None,
+            post: Post::new((Vec3::ZERO, 0.0)),
+            lift: 0.0,
+            fires: false,
             power: 1,
         }
     }
 
     pub fn place(&self) -> (Vec3, Quat) {
-        (
-            self.foot,
-            Quat::from_rotation_y(self.faces) * Quat::from_rotation_x(-self.lift),
-        )
+        let turn = self.post.turn() * Quat::from_rotation_x(-self.lift);
+        (self.post.foot, turn)
     }
 
-    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
-        if self.roll.is_none() {
-            let to = (aim.at - aim.way * RANGE).with_y(self.foot.y);
-            let faces = turned(aim.way);
-            let glide = Glide::new(self.foot, self.faces, to, faces, middle);
-            self.roll = Some((glide, aim));
-        }
+    fn goal(aim: Aim) -> (Vec3, f32) {
+        let to = (aim.at - aim.way * RANGE).with_y(0.75);
+        (to, turned(aim.way))
+    }
+
+    /// How far up it has to point to hit there.
+    fn rise(&self, aim: Aim, gravity: f32) -> f32 {
+        let off = aim.at - self.post.foot;
+        let far = off.with_y(0.0).length();
+        let falls = gravity * (far / SHOTS[self.power]).powi(2) / 2.0;
+        ((off.y + falls) / far).atan()
     }
 
     /// Goes on, and gives where a shot leaves it and how fast.
-    fn step(&mut self, dt: f32, gravity: f32) -> Option<(Vec3, Vec3)> {
-        let (glide, aim) = self.roll.as_mut()?;
-        let (at, faces, there) = glide.go(dt);
-        let aim = *aim;
-        (self.foot, self.faces) = (at, faces);
-        let fast = SHOTS[self.power];
-        let off = aim.at - self.foot;
-        let far = off.with_y(0.0).length();
-        let falls = gravity * (far / fast).powi(2) / 2.0;
-        let lift = ((off.y + falls) / far).atan();
+    fn step(&mut self, aim: Aim, middle: Vec3, dt: f32, gravity: f32) -> Option<(Vec3, Vec3)> {
+        let there = self.post.go(Self::goal(aim), middle, dt);
+        let lift = self.rise(aim, gravity);
         self.lift = ease(self.lift, lift, 1.0 - (-dt * 12.0).exp());
-        if !there || (self.lift - lift).abs() > 0.004 {
+        if !there || (self.lift - lift).abs() > 0.004 || !std::mem::take(&mut self.fires) {
             return None;
         }
-        self.roll = None;
         let way = self.place().1 * Vec3::Z;
-        Some((self.foot + way * 1.25, way * fast))
+        Some((self.post.foot + way * 1.25, way * SHOTS[self.power]))
     }
 }
 
 /// How high the car hangs over whatever it falls on, and how it can be turned.
 pub const HEIGHTS: [f32; 3] = [3.0, 6.0, 12.0];
-pub const TILTS: [&str; 4] = ["Wheels down", "Nose down", "On its side", "Upside down"];
+pub const TILTS: [&str; 4] = ["Flat", "Nose", "Side", "Roof"];
 
 /// A crane that lifts the car and lets go of it.
 #[derive(Clone, Copy, Debug)]
@@ -518,6 +577,11 @@ pub struct Drop {
     pub holds: bool,
     /// It lets go as soon as the car hangs where it should.
     pub lets: bool,
+    /// Over which spot it hangs, and how far it is turned about.
+    pub spot: Vec3,
+    pub yaw: f32,
+    /// A finger turns or moves it.
+    pub led: bool,
     /// Where the magnet is.
     at: Vec3,
 }
@@ -530,6 +594,9 @@ impl Drop {
             tilt: 0,
             holds: true,
             lets: false,
+            spot: Vec3::Z * 0.2,
+            yaw: 0.0,
+            led: false,
             at: Vec3::Y * 12.0,
         }
     }
@@ -557,12 +624,18 @@ impl Drop {
             2 => Quat::from_rotation_x(0.05) * Quat::from_rotation_z(1.35),
             _ => Quat::from_rotation_x(0.08) * Quat::from_rotation_z(PI - 0.1),
         };
-        let (goal, share) = (turn, if first { 1.0 } else { 1.0 - (-dt * 3.5).exp() });
+        let goal = Quat::from_rotation_y(self.yaw) * turn;
+        let (haste, fast) = if self.led { (30.0, 60.0) } else { (3.5, 9.0) };
+        let share = if first {
+            1.0
+        } else {
+            1.0 - (-dt * haste).exp()
+        };
         let turn = car.turn.slerp(goal, share).normalize();
         let now = middle(car);
         car.turn = car.turn.normalize();
         let (_, up) = top(car);
-        let to = vec3(0.0, HEIGHTS[self.high] + up, 0.2);
+        let to = self.spot.with_y(HEIGHTS[self.high] + up);
         if self.lets && to.distance(now) < 0.05 && goal.angle_between(car.turn) < 0.03 {
             (self.holds, self.lets) = (false, false);
             car.wake();
@@ -576,11 +649,15 @@ impl Drop {
         let by = if first {
             by
         } else {
-            by.clamp_length_max(9.0 * dt)
+            by.clamp_length_max(fast * dt)
         };
         car.carry(now + by - turn * Vec3::Y * half.y, turn);
         car.asleep = true;
-        self.at = top(car).0 + Vec3::Y * 0.12;
+        // Where it leaves the car right above its middle.
+        let turn = bevy::math::Mat3::from_quat(car.turn);
+        let up = Vec3::new(turn.x_axis.y, turn.y_axis.y, turn.z_axis.y).abs();
+        let up = (half / up.max(Vec3::splat(1e-3))).min_element();
+        self.at = middle(car) + Vec3::Y * (up + 0.1);
     }
 }
 
@@ -645,7 +722,6 @@ const RAMP: f32 = 2.4;
 #[derive(Clone, Copy, Debug)]
 enum Haul {
     Rest,
-    Roll(Glide, Aim),
     /// The hook flies to the car, or back again.
     Throw(f32, Vec3),
     Pull(f32),
@@ -656,9 +732,13 @@ enum Haul {
 #[derive(Clone, Copy, Debug)]
 pub struct Winch {
     pub stand: usize,
-    foot: Vec3,
-    faces: f32,
+    post: Post,
+    /// What holds the car down, and where that stands.
+    clamps: [usize; 4],
+    pub under: (Vec3, Quat),
+    make: Make,
     haul: Haul,
+    fires: bool,
     /// Where the hook is.
     pub hook: Vec3,
     pub power: usize,
@@ -668,38 +748,47 @@ pub struct Winch {
 }
 
 impl Winch {
-    pub fn new(stand: usize) -> Self {
-        let mut winch = Self {
+    pub fn new(stand: usize, clamps: [usize; 4], make: Make) -> Self {
+        Self {
             stand,
-            foot: vec3(6.6, 0.95, 1.6),
-            faces: -PI / 2.0,
+            post: Post::new((Vec3::ZERO, 0.0)),
+            clamps,
+            under: (Vec3::ZERO, Quat::IDENTITY),
+            make,
             haul: Haul::Rest,
+            fires: false,
             hook: Vec3::ZERO,
             power: 1,
             pull: 0.0,
             peak: 0.0,
-        };
-        winch.hook = winch.drum();
-        winch
+        }
     }
 
     pub fn place(&self) -> (Vec3, Quat) {
-        (self.foot, Quat::from_rotation_y(self.faces))
+        (self.post.foot, self.post.turn())
+    }
+
+    fn goal(aim: Aim) -> (Vec3, f32) {
+        let to = (aim.at - aim.way * AWAY).with_y(0.95);
+        (to, turned(aim.way))
+    }
+
+    /// Where each clamp stands, how it is turned, and the spot on the sill that it holds.
+    pub fn clamps(&self) -> [(usize, Vec3, Quat, Vec3); 4] {
+        let (at, turn) = self.under;
+        let sills = self.make.figures().sills();
+        std::array::from_fn(|k| {
+            let sill = sills[k];
+            let out = vec3(sill.x + 0.22 * sill.x.signum(), 0.15, sill.z);
+            let faces = Quat::from_rotation_y((PI / 2.0).copysign(sill.x));
+            let holds = at + turn * sill;
+            (self.clamps[k], at + turn * out, turn * faces, holds)
+        })
     }
 
     /// Where the cable leaves it.
     pub fn drum(&self) -> Vec3 {
-        self.foot + self.place().1 * vec3(0.0, 0.0, 0.42)
-    }
-
-    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
-        if matches!(self.haul, Haul::Rest) {
-            let to = (aim.at - aim.way * AWAY).with_y(self.foot.y);
-            let faces = turned(aim.way);
-            let glide = Glide::new(self.foot, self.faces, to, faces, middle);
-            self.haul = Haul::Roll(glide, aim);
-            self.peak = 0.0;
-        }
+        self.post.foot + self.post.way() * 0.42
     }
 
     pub fn pulls(&self) -> bool {
@@ -722,19 +811,17 @@ impl Winch {
         }
     }
 
-    fn step(&mut self, car: &mut Car, dt: f32) {
+    fn step(&mut self, aim: Aim, car: &mut Car, dt: f32) {
         /// How long the hook takes to the car.
         const FLIES: f32 = 0.4;
         let drum = self.drum();
         match &mut self.haul {
-            Haul::Rest => self.hook = drum,
-            Haul::Roll(glide, aim) => {
-                let (at, faces, there) = glide.go(dt);
-                let aim = *aim;
-                (self.foot, self.faces) = (at, faces);
+            Haul::Rest => {
+                let there = self.post.go(Self::goal(aim), car.at, dt);
                 self.hook = self.drum();
-                if there {
+                if there && std::mem::take(&mut self.fires) {
                     self.haul = Haul::Throw(0.0, aim.at);
+                    self.peak = 0.0;
                 }
             }
             Haul::Throw(time, to) => {
@@ -971,6 +1058,7 @@ impl Rush {
             let own = seen[k];
             if (car.turn * Vec3::Z).z < 0.98 && own.1 < 1.0 || car.jolt > 12.0 {
                 car.stick = bevy::math::Vec2::ZERO;
+                car.handbrake = true;
                 continue;
             }
             let ahead = seen.iter().enumerate().filter(|&(j, other)| {
@@ -1011,13 +1099,20 @@ pub enum Toy {
 
 impl Toy {
     /// Goes on before the cars do. Gives where a shot starts and how fast.
-    pub fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) -> Option<(Vec3, Vec3)> {
+    pub fn step(
+        &mut self,
+        aim: Aim,
+        cars: &mut [Car],
+        dt: f32,
+        gravity: f32,
+    ) -> Option<(Vec3, Vec3)> {
+        let middle = cars[0].at;
         match self {
-            Self::Arm(arm) => arm.step(dt),
-            Self::Crane(crane) => crane.step(dt, gravity),
-            Self::Cannon(cannon) => return cannon.step(dt, gravity),
+            Self::Arm(arm) => arm.step(aim, middle, dt),
+            Self::Crane(crane) => crane.step(aim, middle, dt, gravity),
+            Self::Cannon(cannon) => return cannon.step(aim, middle, dt, gravity),
             Self::Drop(drop) => drop.step(&mut cars[0], dt, false),
-            Self::Winch(winch) => winch.step(&mut cars[0], dt),
+            Self::Winch(winch) => winch.step(aim, &mut cars[0], dt),
             Self::Stack(stack) => stack.step(cars, dt, gravity),
             Self::Rush(rush) => rush.step(cars, dt),
             Self::None | Self::Press(_) => {}
@@ -1029,8 +1124,32 @@ impl Toy {
     pub fn begin(&mut self, car: &mut Car) {
         match self {
             Self::Drop(drop) => drop.step(car, 0.01, true),
-            Self::Winch(_) => {
+            Self::Winch(winch) => {
                 car.clamp();
+                winch.under = (car.at, car.turn);
+            }
+            _ => {}
+        }
+    }
+
+    /// Puts it right where it strikes from.
+    pub fn ready(&mut self, aim: Aim) {
+        match self {
+            Self::Arm(arm) => {
+                arm.post = Post::new(arm.goal(aim));
+                arm.pose();
+            }
+            Self::Crane(crane) => {
+                crane.post = Post::new(Crane::goal(aim));
+                crane.ball.at = crane.back();
+            }
+            Self::Cannon(cannon) => {
+                cannon.post = Post::new(Cannon::goal(aim));
+                cannon.lift = cannon.rise(aim, 9.81);
+            }
+            Self::Winch(winch) => {
+                winch.post = Post::new(Winch::goal(aim));
+                winch.hook = winch.drum();
             }
             _ => {}
         }
@@ -1072,12 +1191,14 @@ impl Toy {
         )
     }
 
-    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
+    /// Strikes as soon as it stands where it should.
+    pub fn strike(&mut self) {
         match self {
-            Self::Arm(arm) => arm.strike(aim, middle),
-            Self::Crane(crane) => crane.strike(aim, middle),
-            Self::Cannon(cannon) => cannon.strike(aim, middle),
-            Self::Winch(winch) => winch.strike(aim, middle),
+            // Not while it still goes in, or it would hit again unasked.
+            Self::Arm(arm) => arm.fires = !arm.strikes(),
+            Self::Crane(crane) => crane.fires = true,
+            Self::Cannon(cannon) => cannon.fires = true,
+            Self::Winch(winch) => winch.fires = true,
             _ => {}
         }
     }
@@ -1094,14 +1215,21 @@ impl Toy {
         }
     }
 
-    /// Whether it is on its way to where it will strike from.
-    pub fn rolls(&self) -> bool {
+    /// Whether the crane has the ball, which pushes nothing until it swings.
+    pub fn hauls(&self) -> bool {
+        matches!(self, Self::Crane(crane) if matches!(crane.swing, Swing::Hauled))
+    }
+
+    /// Whether it stands at the ready, or is on its way there.
+    pub fn waits(&self) -> bool {
         match self {
-            Self::Arm(arm) => matches!(arm.phase, Phase::Roll(_)),
-            Self::Crane(crane) => matches!(crane.swing, Swing::Hauled(_)),
-            Self::Cannon(cannon) => cannon.roll.is_some(),
-            Self::Winch(winch) => matches!(winch.haul, Haul::Roll(..) | Haul::Throw(..)),
-            _ => false,
+            Self::Arm(arm) => matches!(arm.phase, Phase::Rest),
+            Self::Crane(crane) => matches!(crane.swing, Swing::Hauled),
+            Self::Cannon(_) => true,
+            Self::Winch(winch) => matches!(winch.haul, Haul::Rest),
+            Self::Drop(drop) => drop.holds,
+            Self::Press(press) => !press.presses && press.down <= 0.0,
+            Self::None | Self::Stack(_) | Self::Rush(_) => false,
         }
     }
 
@@ -1113,6 +1241,7 @@ impl Toy {
         }
         if let (Self::Drop(now), Self::Drop(was)) = (self, old) {
             (now.high, now.tilt) = (was.high, was.tilt);
+            (now.spot, now.yaw) = (was.spot, was.yaw);
         }
     }
 
@@ -1122,26 +1251,31 @@ impl Toy {
             Self::None | Self::Rush(_) => Vec::new(),
             Self::Winch(winch) => {
                 let (at, turn) = winch.place();
-                vec![(winch.stand, at, turn)]
+                let clamps = winch.clamps().map(|(body, at, turn, _)| (body, at, turn));
+                let mut all = vec![(winch.stand, at, turn)];
+                all.extend(clamps);
+                all
             }
             Self::Stack(stack) => vec![
                 (stack.magnet, stack.at, Quat::IDENTITY),
                 (stack.weight.body, stack.weight.at, Quat::IDENTITY),
             ],
             Self::Arm(arm) => {
-                let (at, turn) = arm.place();
+                let Post { foot, .. } = arm.post;
                 vec![
-                    (arm.stand, at, turn),
+                    (arm.cart, foot.with_y(CART), arm.post.turn()),
+                    (arm.housing, foot, arm.post.turn()),
                     (arm.head.body, arm.head.at, arm.head.turn),
                 ]
             }
             Self::Crane(crane) => {
                 let ball = &crane.ball;
-                let along = (crane.hook - ball.at).normalize_or(Vec3::Y);
+                let hook = crane.post.foot;
+                let along = (hook - ball.at).normalize_or(Vec3::Y);
                 let turn = Quat::from_rotation_arc(Vec3::Y, along);
                 vec![
                     (ball.body, ball.at, turn),
-                    (crane.block, crane.hook, Quat::IDENTITY),
+                    (crane.block, hook, Quat::IDENTITY),
                 ]
             }
             Self::Cannon(cannon) => {

@@ -96,7 +96,7 @@ pub fn prop(prop: Prop, shape: Shape, at: Vec3, seed: usize) -> Skin {
         (Prop::Plate, _) => plate(&mut skin, half),
         (Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet, _)
         | (Prop::Glove | Prop::Mallet | Prop::Ball | Prop::Shot | Prop::Bollard, _)
-        | (Prop::Winch | Prop::Clamp | Prop::Weight, _) => {
+        | (Prop::Winch | Prop::Clamp | Prop::Weight | Prop::Housing, _) => {
             machine::part(&mut skin, prop, shape);
         }
         (Prop::Street(thing), _) => street::thing(&mut skin, thing, shape, at, seed),

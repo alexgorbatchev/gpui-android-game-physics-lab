@@ -676,7 +676,7 @@ export const entries = [
     code: "S43",
     name: "Punch",
     description:
-      "A boxing glove on a spring arm, beside a parked car. A tap on the car aims and punches there; the white button punches the same spot again. Jab, Hook and Haymaker are the strengths. The stand rolls to where it has to be.",
+      "A boxing glove on a spring arm, beside a parked car. A tap on the car aims, which a small ring shows, and the glove waits right in front of that spot, as high as the roof if need be. The white button punches. Jab, Hook and Haymaker are the strengths. Move puts the car elsewhere.",
     adjustments: [
       ["Strength", "A haymaker pushes the door in and the car aside; more would throw it."],
       ["Glove", "Two feet wide; a smaller one would leave deeper dents."],
@@ -688,7 +688,7 @@ export const entries = [
     code: "S44",
     name: "Wrecking ball on a car",
     description:
-      "A heavy ball on a cable under a gantry. A tap on the car swings it at that spot from one of three heights. A finger can also take the ball, pull it back and let go.",
+      "A heavy ball on a cable under a gantry, held back at one of three heights. A tap on the car aims it, and the white button lets it go. After a few swings the crane hauls it back. A finger can also take the ball, pull it back and let go. Nothing holds the car down: a high swing at the roof tips a van over.",
     adjustments: [
       ["Ball", "Heavy enough to go on through the car; a lighter one would bounce off."],
       ["Heights", "Low, half and high; the button could take any height."],
@@ -700,7 +700,7 @@ export const entries = [
     code: "S45",
     name: "Hammer",
     description:
-      "A giant hammer that comes down where a tap on the car says: on the roof, the hood or a door. Tap, Hit and Smash are the strengths.",
+      "A giant hammer, raised over the spot tapped on the car: the roof, the hood or a door. The white button brings it down. Tap, Hit and Smash are the strengths.",
     adjustments: [
       ["Head", "As wide as a roof; a narrow one would punch holes."],
       ["Swing", "From above; it could swing from the side as well."],
@@ -712,10 +712,10 @@ export const entries = [
     code: "S46",
     name: "Cannon",
     description:
-      "A cannon that shoots an iron ball at the spot tapped on the car, at one of three speeds. Balls stay on the ground, up to ten of them.",
+      "A cannon that points at the spot tapped on the car, and shoots an iron ball at one of three speeds once the white button is pressed. Balls stay on the ground, up to ten of them.",
     adjustments: [
       ["Ball", "Goes through both doors at the fastest; a larger one would push the car instead."],
-      ["Speeds", "Slow, fast and faster; a slider could set any."],
+      ["Speeds", "Weak, strong and full; a slider could set any."],
     ],
     keywords: "crash car shoot fire iron ball hole through 3d",
     clip: true,
@@ -724,7 +724,7 @@ export const entries = [
     code: "S47",
     name: "Drop",
     description:
-      "A magnet holds the car 3, 6 or 12 meters up, wheels down, nose down, on its side or upside down, and lets go. Three levels put the ground, another car or posts under it. Lift takes the wreck up again.",
+      "A magnet holds the car 3, 6 or 12 meters up, to land on its wheels, nose, side or roof, and lets go. Three levels put the ground, another car or posts under it. Move shifts and turns it up there, to land on another part. Lift takes the wreck up again.",
     adjustments: [
       ["Heights", "A drop from 12 meters hits at 55 km/h; higher would leave little of the car."],
       ["Under it", "Ground, car or posts; stairs or water could follow."],
@@ -736,7 +736,7 @@ export const entries = [
     code: "S48",
     name: "Crusher",
     description:
-      "A press as in a junkyard. It comes down on the car, presses it to the height of its wheels and goes up again. Stop holds it at any point.",
+      "A press as in a junkyard. It comes down on the car, presses it to the height of its wheels and goes up again. Stop holds it at any point. Move puts only a part of the car under it.",
     adjustments: [
       ["Speed", "About four seconds to the bottom; slower would show more."],
       ["Bottom", "Leaves the wheels and the floor; it could make a flat slab."],
@@ -773,7 +773,7 @@ export const entries = [
     code: "S51",
     name: "Winch",
     description:
-      "The car is clamped to the ground, and a winch on wheels hooks on to the spot tapped on it and pulls. 1 t, 5 t and 30 t are the strengths. Doors swing open and tear off their hinges, and the strongest pull takes the roof along. The line at the top shows how hard it pulls. Let go drops the cable.",
+      "The car is clamped to the ground, and a winch on wheels hooks on to the spot tapped on it. Pull reels the cable in. 1 t, 5 t and 30 t are the strengths. Doors swing open and tear off their hinges, and the strongest pull takes the roof along. The line at the top shows how hard it pulls. Let go drops the cable.",
     adjustments: [
       ["Strengths", "A door withstands 1 tonne and not 5, and 30 pull the car apart; a slider could set any."],
       ["Cable", "Reels in at 0.9 meters a second; slower would show more."],
@@ -903,6 +903,18 @@ export const entries = [
       ["Return", "A tap beside the car; it could also return by itself with the next hit."],
     ],
     keywords: "inspect look closer zoom pinch dent damage detail tap",
+  },
+  {
+    code: "G09",
+    name: "Moving the car",
+    description:
+      "In Punch, Wrecking ball, Hammer, Cannon, Drop, Crusher and Winch, the Move button puts a yellow ring around the car. A finger on the car drags it along the ground, and a finger on the ring turns it. A tap still aims. Repair mends the car where it stands.",
+    adjustments: [
+      ["Ring", "Around the whole car, on the ground; under a magnet it hangs with the car and a drag to a side turns it."],
+      ["Reach", "Within a few meters of the middle; farther would need a camera that travels."],
+    ],
+    keywords: "crash car reposition place turn rotate drag ring slide spin part side",
+    clip: true,
   },
   {
     code: "M01",

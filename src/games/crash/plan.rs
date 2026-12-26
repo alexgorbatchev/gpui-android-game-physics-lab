@@ -135,8 +135,9 @@ pub enum Prop {
     Crown,
     /// A wheel that came off a car.
     Wheel,
-    /// The stand of a fist or a mallet, and what it hits with.
+    /// The cart of a fist or a mallet, the housing of its arm, and what it hits with.
     Stand,
+    Housing,
     Glove,
     Mallet,
     /// A wrecking ball and the block that its rope runs over.
@@ -220,6 +221,7 @@ impl Plan {
             prop,
             Prop::Plate
                 | Prop::Stand
+                | Prop::Housing
                 | Prop::Glove
                 | Prop::Mallet
                 | Prop::Ball
@@ -227,6 +229,7 @@ impl Plan {
                 | Prop::Cannon
                 | Prop::Magnet
                 | Prop::Winch
+                | Prop::Clamp
                 | Prop::Weight
         );
         let mut body = Body::new(shape, at);
@@ -236,7 +239,13 @@ impl Plan {
         body.guided = moved;
         if matches!(
             prop,
-            Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet | Prop::Winch | Prop::Clamp
+            Prop::Stand
+                | Prop::Housing
+                | Prop::Hook
+                | Prop::Cannon
+                | Prop::Magnet
+                | Prop::Winch
+                | Prop::Clamp
         ) {
             // Nothing runs into these.
             body.layer = Layer::Ghost;
@@ -449,13 +458,9 @@ fn lay(stand: Stand, make: Make) -> Plan {
         Stand::Winch => {
             let shape = Shape::Cuboid(vec3(0.45, 0.6, 0.6));
             let stand = plan.add(Prop::Winch, shape, Vec3::Y, Quat::IDENTITY);
-            plan.toy = Toy::Winch(Winch::new(stand));
-            for sill in make.figures().sills() {
-                let turn = Quat::from_rotation_y(FRAC_PI_2.copysign(sill.x));
-                let half = vec3(0.16, 0.15, 0.2);
-                let at = vec3(sill.x + 0.22 * sill.x.signum(), half.y, sill.z);
-                plan.add(Prop::Clamp, Shape::Cuboid(half), at, turn);
-            }
+            let half = Shape::Cuboid(vec3(0.16, 0.15, 0.2));
+            let clamps = [(); 4].map(|()| plan.add(Prop::Clamp, half, Vec3::Y, Quat::IDENTITY));
+            plan.toy = Toy::Winch(Winch::new(stand, clamps, make));
         }
         Stand::Stack => {
             for k in 0..4 {
@@ -548,14 +553,15 @@ fn lay(stand: Stand, make: Make) -> Plan {
             let ground = Vec3::Y;
             let still = Quat::IDENTITY;
             let post = Shape::Cuboid(vec3(0.3, 0.6, 0.3));
-            let base = plan.add(Prop::Stand, post, ground, still);
+            let cart = plan.add(Prop::Stand, post, ground, still);
+            let housing = plan.add(Prop::Housing, post, ground, still);
             let (tool, prop, shape) = if stand == Stand::Punch {
                 (Tool::Fist, Prop::Glove, Shape::Ball(GLOVE))
             } else {
                 (Tool::Mallet, Prop::Mallet, Shape::Cuboid(HEAD))
             };
             let head = plan.add(prop, shape, ground, still);
-            plan.toy = Toy::Arm(Arm::new(tool, head, base));
+            plan.toy = Toy::Arm(Arm::new(tool, head, cart, housing));
         }
         Stand::Swing => {
             let up = Vec3::Y * 8.0;

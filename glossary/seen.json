@@ -83,7 +83,10 @@
     "src/sim.rs#pub fn lean(": "7aff581c2044"
   },
   "G08": {
-    "src/games/crash/mod.rs#fn tap(": "dab346a39079"
+    "src/games/crash/mod.rs#fn tap(": "a999beb4ee30"
+  },
+  "G09": {
+    "src/games/crash/place.rs": "804c592a2975"
   },
   "M01": {
     "src/painter.rs#if let Some([body, finger])": "c1add87242dc"
@@ -387,25 +390,26 @@
     "src/stage/highrise/mod.rs": "4affa2e5acbf"
   },
   "S42": {
-    "src/games/crash/mod.rs": "5d70009cc02b",
-    "src/games/crash/plan.rs": "7833789e1c8c",
-    "src/crumple/car.rs": "9b1bfab6d53e",
+    "src/games/crash/mod.rs": "a4db6b7be3f9",
+    "src/games/crash/plan.rs": "176d744ef38e",
+    "src/crumple/car.rs": "0152d0929e75",
     "src/crumple/drive.rs": "a62a5a24e74a",
     "src/crumple/health.rs": "ddcdaf6abf1e",
     "src/crumple/lattice.rs": "7e0aa7b1fcc6",
     "src/crumple/make.rs": "1e6d5b3f217f",
-    "src/stage/wreck/mod.rs": "1f7d42e8de22",
-    "src/stage/wreck/skin.rs": "10b1ace9a001",
+    "src/stage/wreck/mod.rs": "7c83e13cb68b",
+    "src/stage/wreck/skin.rs": "8b93d76eca50",
     "src/stage/wreck/glass.rs": "13187a381e8d",
-    "src/stage/wreck/props.rs": "65dfd2331ed9"
+    "src/stage/wreck/props.rs": "4ec8da36bdd7"
   },
   "S43": {
-    "src/games/crash/toys.rs#impl Arm {": "1f928aa3d181",
+    "src/games/crash/toys.rs#impl Arm {": "0059025765f8",
+    "src/games/crash/toys.rs#impl Post {": "55f28ca8e6d2",
     "src/games/crash/toys.rs#const FIST: ": "fa9ecff46ae3",
     "src/stage/wreck/machine.rs#fn glove(": "c97ff3923033"
   },
   "S44": {
-    "src/games/crash/toys.rs#impl Crane {": "fd5016f79963",
+    "src/games/crash/toys.rs#impl Crane {": "4cf78320f73b",
     "src/games/crash/toys.rs#const BALL: ": "fca6b9fe1c92",
     "src/stage/wreck/machine.rs#fn ball(": "c7e86b46800c"
   },
@@ -414,29 +418,29 @@
     "src/stage/wreck/machine.rs#fn mallet(": "63411660549d"
   },
   "S46": {
-    "src/games/crash/toys.rs#impl Cannon {": "bdc45275f690",
+    "src/games/crash/toys.rs#impl Cannon {": "b5ce3a760604",
     "src/games/crash/toys.rs#const SHOTS: ": "5de53aab63cb",
     "src/stage/wreck/machine.rs#fn cannon(": "614a266350ec"
   },
   "S47": {
-    "src/games/crash/toys.rs#impl Drop {": "573083172ddf",
+    "src/games/crash/toys.rs#impl Drop {": "f7ee84e872a9",
     "src/games/crash/toys.rs#pub const HEIGHTS: ": "a60b89d70488",
     "src/stage/wreck/machine.rs#fn magnet(": "2f5bb8ba49d3"
   },
   "S48": {
     "src/games/crash/toys.rs#impl Press {": "da20d3d622f4",
-    "src/stage/wreck/machine.rs#pub fn part(": "41ce0f1e1d80"
+    "src/stage/wreck/machine.rs#pub fn part(": "c73090a3631f"
   },
   "S49": {
     "src/games/crash/road.rs": "bde6a8d94b0a",
     "src/stage/wreck/street.rs": "e0c7e0aa848d"
   },
   "S50": {
-    "src/games/crash/plan.rs": "7833789e1c8c",
-    "src/stage/wreck/props.rs": "65dfd2331ed9"
+    "src/games/crash/plan.rs": "176d744ef38e",
+    "src/stage/wreck/props.rs": "4ec8da36bdd7"
   },
   "S51": {
-    "src/games/crash/toys.rs#impl Winch {": "d30f40d0d06f",
+    "src/games/crash/toys.rs#impl Winch {": "4d8e4fd99292",
     "src/games/crash/toys.rs#pub const TONNES: ": "9db225cc9a21",
     "src/stage/wreck/machine.rs#fn winch(": "8ec31778ce02",
     "src/stage/wreck/machine.rs#fn clamp(": "589095e05daa"
@@ -447,7 +451,7 @@
     "src/crumple/light.rs": "a8e8e4d90281"
   },
   "S53": {
-    "src/games/crash/toys.rs#impl Rush {": "e00b5070c188",
+    "src/games/crash/toys.rs#impl Rush {": "df5c243e9cbe",
     "src/games/crash/toys.rs#pub const SPEEDS: ": "f133948091dd",
     "src/crumple/light.rs": "a8e8e4d90281"
   },
