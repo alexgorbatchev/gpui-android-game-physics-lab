@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::{
-    games::{self, Verdict},
+    games::{self, Key, Verdict},
     lab::Lab,
     ui::{self, Look, update},
 };
@@ -33,6 +33,7 @@ impl Lab {
         };
         let hud = game.hud();
         let verdict = game.verdict();
+        let keys = game.keys();
         let theme = cx.theme();
         let muted = theme.colors.fg_muted;
         let mut facts = hud.facts;
@@ -86,9 +87,17 @@ impl Lab {
         if let Some(verdict) = verdict {
             all.push(self.card(verdict, cx).into_any_element());
         } else if let Some(hint) = hud.hint {
+            // The buttons of the game, or the stick, take the bottom.
+            let high = !keys.is_empty() || self.sim.driven();
             let hint = div()
                 .absolute()
-                .bottom(px(16.0))
+                .map(|hint| {
+                    if high {
+                        hint.top(px(46.0))
+                    } else {
+                        hint.bottom(px(16.0))
+                    }
+                })
                 .left(px(12.0))
                 .right(px(12.0))
                 .flex()
@@ -103,7 +112,41 @@ impl Lab {
                 );
             all.push(hint.into_any_element());
         }
+        if verdict.is_none() && !keys.is_empty() {
+            all.push(self.deck(keys, cx).into_any_element());
+        }
         all
+    }
+
+    /// The buttons a game shows, along the bottom of the scene.
+    fn deck(&self, rows: Vec<Vec<Key>>, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let lab = cx.entity();
+        let radius = cx.theme().radius(Radius::Lg);
+        let rows = rows.into_iter().map(|row| {
+            let keys = row.into_iter().map(|key| {
+                div()
+                    .rounded(radius)
+                    .bg(dark())
+                    .child(ui::key(&lab, key, cx))
+            });
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.0))
+                .children(keys.collect::<Vec<_>>())
+        });
+        div()
+            .absolute()
+            .left(px(12.0))
+            // Clear of the stick.
+            .right(px(if self.sim.driven() { 152.0 } else { 12.0 }))
+            .bottom(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(ui::shield())
+            .children(rows.collect::<Vec<_>>())
     }
 
     /// How the level ended, and what to do next.

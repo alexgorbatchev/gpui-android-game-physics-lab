@@ -582,6 +582,12 @@ pub enum Scene {
     Tower,
     Space,
     Flight,
+    Race,
+    Span,
+    Construction,
+    Workshop,
+    Gadgets,
+    Parking,
     Labyrinth,
     Dice,
     Fold,
@@ -590,7 +596,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 37] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -617,6 +623,12 @@ impl Scene {
         Self::Tower,
         Self::Space,
         Self::Flight,
+        Self::Race,
+        Self::Span,
+        Self::Construction,
+        Self::Workshop,
+        Self::Gadgets,
+        Self::Parking,
         Self::Labyrinth,
         Self::Dice,
         Self::Fold,
@@ -649,10 +661,14 @@ impl Scene {
             | Self::Tower
             | Self::Space
             | Self::Flight
+            | Self::Span
+            | Self::Construction
+            | Self::Workshop
+            | Self::Gadgets
             | Self::Labyrinth
             | Self::Dice
             | Self::Fold => &[Rapier3d, Box3d, Avian3d],
-            Self::Car => &[Rapier3d, Box3d],
+            Self::Car | Self::Race | Self::Parking => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
             Self::Pulleys => &[Avian3d],
@@ -687,6 +703,12 @@ impl Scene {
             Self::Tower => "Tower",
             Self::Space => "Space",
             Self::Flight => "Flight",
+            Self::Race => "RC race",
+            Self::Span => "Bridge builder",
+            Self::Construction => "Construction",
+            Self::Workshop => "Free build",
+            Self::Gadgets => "Chain reaction",
+            Self::Parking => "Truck parking",
             Self::Labyrinth => "Labyrinth",
             Self::Dice => "Dice",
             Self::Fold => "Fold",
@@ -699,7 +721,17 @@ impl Scene {
     pub fn game(self) -> bool {
         matches!(
             self,
-            Self::Siege | Self::Golf | Self::Tower | Self::Space | Self::Flight
+            Self::Siege
+                | Self::Golf
+                | Self::Tower
+                | Self::Space
+                | Self::Flight
+                | Self::Race
+                | Self::Span
+                | Self::Construction
+                | Self::Workshop
+                | Self::Gadgets
+                | Self::Parking
         ) || self.toy()
     }
 
@@ -724,6 +756,7 @@ impl Scene {
     pub fn pace(self) -> f32 {
         match self {
             Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
+            Self::Race | Self::Span | Self::Parking => 1.0,
             // They say themselves how fast things fall.
             _ if self.toy() => 1.0,
             _ if self.space() == Space::Solid => 2.0,

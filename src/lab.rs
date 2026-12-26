@@ -12,8 +12,8 @@ use gpui_wgpu::{Underlay, set_underlay};
 
 use crate::{
     camera::{Camera, Orbit},
-    feel::{self, Feel},
-    games::{self, Reach as Touch},
+    feel,
+    games::{self, Reach as Spot, Tip, Touch},
     gpu::{self, Gpu},
     painter::{Painter, Shock},
     records::Records,
@@ -81,6 +81,8 @@ enum Hold {
     Orbit(Vec2),
     /// Playing a game, from where it landed and where it is.
     Play(Vec2, Vec2),
+    /// Something a game asked for, and where it is.
+    Finger(Vec2),
     Pour(Vec2),
     /// A blast that grows until the finger lifts.
     Charge(Vec2, Instant),
@@ -347,10 +349,18 @@ impl Lab {
         }
     }
 
+    fn tip(&self, at: Vec2) -> Tip {
+        Tip {
+            ray: self.camera.ray(at),
+            at,
+            area: self.camera.size,
+        }
+    }
+
     /// Where on the screen a finger plays the game, if that is one place.
     pub fn handle(&self) -> Option<Vec2> {
         match self.sim.game.as_ref()?.reach() {
-            Touch::Near(ball) => self.camera.project(ball),
+            Spot::Near(ball) => self.camera.project(ball),
             _ => None,
         }
     }
@@ -366,12 +376,16 @@ impl Lab {
             self.hold = Hold::Orbit(at);
             return;
         }
+        if self.sim.finger(self.tip(at), Touch::Press) {
+            self.hold = Hold::Finger(at);
+            return;
+        }
         let near = self.handle();
         if let Some(game) = &mut self.sim.game {
             let ours = match game.reach() {
-                Touch::Nowhere => false,
-                Touch::Anywhere => true,
-                Touch::Near(_) => near.is_some_and(|ball| ball.distance(at) < NEARBY),
+                Spot::Nowhere => false,
+                Spot::Anywhere => true,
+                Spot::Near(_) => near.is_some_and(|ball| ball.distance(at) < NEARBY),
             };
             self.hold = if ours {
                 game.press();
@@ -406,6 +420,10 @@ impl Lab {
                 if let Some(game) = &mut self.sim.game {
                     game.aim(at - from, self.orbit.yaw);
                 }
+            }
+            Hold::Finger(_) => {
+                self.hold = Hold::Finger(at);
+                self.sim.finger(self.tip(at), Touch::Move);
             }
             Hold::Pour(from) => {
                 if at.distance(from) > 26.0 {
@@ -459,6 +477,10 @@ impl Lab {
             self.sim.play();
             self.hold = Hold::Nothing;
         }
+        if let Hold::Finger(at) = self.hold {
+            self.sim.finger(self.tip(at), Touch::Lift);
+            self.hold = Hold::Nothing;
+        }
         if let Some((center, charge)) = self.charge() {
             self.sim.blast(center, charge);
             self.blasts
@@ -471,6 +493,9 @@ impl Lab {
     pub fn cancel(&mut self) {
         if let (Hold::Play(..), Some(game)) = (self.hold, &mut self.sim.game) {
             game.cancel();
+        }
+        if let Hold::Finger(at) = self.hold {
+            self.sim.finger(self.tip(at), Touch::Cancel);
         }
         self.sim.release();
         self.hold = Hold::Nothing;
@@ -493,6 +518,13 @@ impl Lab {
         self.drawn = now;
         let area = vec(point(bounds.size.width, bounds.size.height)).max(Vec2::ONE);
         self.fit(area);
+        if self.sim.remake(&self.tweaks) {
+            if let Some(stage) = &mut self.stage {
+                stage.clear();
+            }
+            // Paused, what is new still needs its first step to show.
+            self.single = self.paused;
+        }
         let (focus, near) = self.sim.view(self.tweaks.zoom);
         let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
         self.view = (self.view.0.lerp(focus, share), near);
@@ -618,30 +650,33 @@ impl Lab {
             self.listening = listen;
             feel::listen(listen);
         }
-        if !self.sim.scene.toy() {
+        let Some(game) = &mut self.sim.game else {
             return;
-        }
+        };
         if let Some(feel) = feel::read() {
             self.sim.feel = feel;
         }
-        let Feel { fingers, .. } = &self.sim.feel;
+        let on = |at: &Vec2| at.cmpge(Vec2::ZERO).all() && at.cmplt(area).all();
+        let fingers: Vec<Vec2> = match (&self.sim.feel.fingers, self.hold) {
+            (Some(all), _) => all.iter().map(|at| *at - origin).filter(on).collect(),
+            (None, Hold::Play(_, at) | Hold::Finger(at)) => vec![at],
+            _ => Vec::new(),
+        };
         let mut down = [false; 2];
-        for at in fingers.iter().flatten().map(|at| *at - origin) {
-            if at.cmpge(Vec2::ZERO).all() && at.cmplt(area).all() {
-                down[usize::from(at.x > area.x / 2.0)] = true;
-            }
-        }
-        if let (None, Hold::Play(_, at)) = (fingers, self.hold) {
+        for at in &fingers {
             down[usize::from(at.x > area.x / 2.0)] = true;
         }
-        if let Some(game) = &mut self.sim.game {
-            game.thumbs(down);
-        }
+        game.thumbs(down);
+        game.fingers(&fingers, area);
     }
 
     /// Enters a level that just ended into the records.
     fn judge(&mut self) {
         let verdict = self.sim.game.as_ref().and_then(|game| game.verdict());
+        if verdict.is_none() {
+            // The player may try again without starting over.
+            self.broke = None;
+        }
         if let Some(verdict) = verdict
             && self.broke.is_none()
         {

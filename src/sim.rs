@@ -7,7 +7,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::Orbit,
     feel::Feel,
-    games::{self, Field, Game},
+    games::{self, Field, Game, Tip, Touch},
     scene::{self, Body, Dice, FLAT_HALF_WIDTH, Layer, Recipe, Rig, Scene, Tie, Trim, Water},
     settings::{Engine, Space, Tweaks},
     works::Works,
@@ -121,6 +121,18 @@ impl Sim {
             Some((recipe, game)) => (recipe, Some(game)),
             None => (scene.build(tweaks.bodies, height), None),
         };
+        Self::lay(engine, scene, level, height, tweaks, recipe, game)
+    }
+
+    fn lay(
+        engine: Engine,
+        scene: Scene,
+        level: usize,
+        height: f32,
+        tweaks: &Tweaks,
+        recipe: Recipe,
+        game: Option<Box<dyn Game>>,
+    ) -> Self {
         let Recipe {
             bodies,
             joints,
@@ -180,6 +192,53 @@ impl Sim {
             dice: Dice(0x1234_5678),
             height,
         }
+    }
+
+    /// Lays the scene out afresh if the game asks for it, and says whether it did.
+    pub fn remake(&mut self, tweaks: &Tweaks) -> bool {
+        let Some(recipe) = self.game.as_mut().and_then(|game| game.remake()) else {
+            return false;
+        };
+        let game = self.game.take();
+        let mut next = Self::lay(
+            self.engine,
+            self.scene,
+            self.level,
+            self.height,
+            tweaks,
+            recipe,
+            game,
+        );
+        next.feel = std::mem::take(&mut self.feel);
+        next.bangs = std::mem::take(&mut self.bangs);
+        next.knock = self.knock;
+        *self = next;
+        true
+    }
+
+    /// Lets the game do something with the world.
+    fn game<T>(&mut self, act: impl FnOnce(&mut dyn Game, &mut Field) -> T) -> Option<T> {
+        let game = self.game.as_mut()?;
+        let field = &mut Field {
+            world: self.world.as_mut(),
+            bodies: &mut self.bodies,
+            trims: &mut self.trims,
+            bangs: &mut self.bangs,
+            feel: &self.feel,
+            knock: &mut self.knock,
+        };
+        Some(act(game.as_mut(), field))
+    }
+
+    /// Tells the game what a finger did, and says whether the game wants it.
+    pub fn finger(&mut self, tip: Tip, touch: Touch) -> bool {
+        self.game(|game, field| game.finger(tip, touch, field))
+            .unwrap_or_default()
+    }
+
+    /// Tells the game which of its buttons was tapped.
+    pub fn strike(&mut self, key: usize) {
+        self.game(|game, field| game.strike(key, field));
     }
 
     /// Seconds of the scene since it began.
@@ -242,17 +301,8 @@ impl Sim {
         if let Some(works) = &mut self.works {
             works.step(self.world.as_mut(), dt);
         }
-        if let Some(game) = &mut self.game {
-            let field = &mut Field {
-                world: self.world.as_mut(),
-                bodies: &mut self.bodies,
-                trims: &mut self.trims,
-                bangs: &mut self.bangs,
-                feel: &self.feel,
-                knock: &mut self.knock,
-            };
-            game.step(field, dt, tweaks.gravity);
-        } else {
+        let played = self.game(|game, field| game.step(field, dt, tweaks.gravity));
+        if played.is_none() {
             self.recycle();
         }
         self.right(dt);
@@ -558,16 +608,7 @@ impl Sim {
 
     /// The finger that plays the game lifted.
     pub fn play(&mut self) {
-        if let Some(game) = &mut self.game {
-            game.release(&mut Field {
-                world: self.world.as_mut(),
-                bodies: &mut self.bodies,
-                trims: &mut self.trims,
-                bangs: &mut self.bangs,
-                feel: &self.feel,
-                knock: &mut self.knock,
-            });
-        }
+        self.game(|game, field| game.release(field));
     }
 
     pub fn water(&self) -> Option<Water> {

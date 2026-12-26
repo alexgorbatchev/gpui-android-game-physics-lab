@@ -13,6 +13,7 @@ use gpui::{
 };
 
 use crate::{
+    games::Key,
     lab::{Lab, Reach, Tab, Tool, supports},
     settings::{Engine, Paint, Route, Space, Tweaks},
     sim::Tape,
@@ -775,6 +776,47 @@ pub fn button(
             button.border_1().border_color(colors.border)
         })
         .child(label)
+}
+
+/// A button that a game asks for.
+pub fn key(lab: &Entity<Lab>, key: Key, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let colors = &theme.colors;
+    let (rest, fg) = match (key.main, key.on) {
+        (true, _) => (colors.accent, colors.on_accent),
+        (_, true) => (colors.active, colors.fg),
+        _ => (gpui::transparent_black(), colors.fg),
+    };
+    let pressed = if key.main {
+        colors.accent_hover
+    } else {
+        colors.active
+    };
+    let id = key.id;
+    div()
+        .id(("key", id))
+        .role(gpui::Role::Button)
+        .aria_label(key.label.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(TARGET))
+        .px(px(13.0))
+        .rounded(theme.radius(Radius::Lg))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .bg(rest)
+        .text_color(fg)
+        .when(!key.live, |button| button.opacity(0.45))
+        .when(key.live, |button| {
+            button
+                .cursor_pointer()
+                .active(move |button| button.bg(pressed))
+                .on_click(update(lab, move |lab, _: &gpui::ClickEvent| {
+                    lab.sim.strike(id);
+                }))
+        })
+        .child(key.label)
 }
 
 /// A square button with an icon. `on` keeps it lit.

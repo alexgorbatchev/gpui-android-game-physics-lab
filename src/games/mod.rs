@@ -1,17 +1,23 @@
 //! Games on top of the physics engines. A game lays out bodies, gives one a push when the
 //! player lets go, and watches what comes of it. The engine moves everything.
 
+mod construction;
 pub mod dice;
 mod flight;
 mod fold;
+mod gadgets;
 mod golf;
 mod hourglass;
 mod labyrinth;
+mod parking;
 mod pinball;
+mod race;
 mod siege;
 mod space;
+mod span;
 mod tower;
 mod tray;
+mod workshop;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
@@ -20,6 +26,7 @@ use crate::{
     feel::Feel,
     scene::{Body, Recipe, Scene, Trim},
     settings::Tweaks,
+    sim::Ray,
     worlds::World,
 };
 
@@ -137,6 +144,52 @@ pub enum Reach {
     Near(Vec3),
 }
 
+/// A button that a game lays over the bottom of the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    /// What `Game::strike` is told.
+    pub id: usize,
+    pub label: String,
+    /// Chosen, so it stays lit.
+    pub on: bool,
+    /// Of any use now.
+    pub live: bool,
+    /// What the player will most likely want next.
+    pub main: bool,
+}
+
+impl Key {
+    pub fn new(id: usize, label: impl Into<String>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            on: false,
+            live: true,
+            main: false,
+        }
+    }
+}
+
+/// Where a finger is.
+#[derive(Clone, Copy, Debug)]
+pub struct Tip {
+    /// From the eye through that point.
+    pub ray: Ray,
+    /// In points from the top left of the scene, and how large the scene is.
+    pub at: Vec2,
+    pub area: Vec2,
+}
+
+/// What a finger on the scene just did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Press,
+    Move,
+    Lift,
+    /// The system took it away, which plays nothing.
+    Cancel,
+}
+
 pub trait Game {
     /// Watches what the last step of the engine did.
     fn step(&mut self, field: &mut Field, dt: f32, gravity: f32);
@@ -147,6 +200,29 @@ pub trait Game {
     fn aim(&mut self, _by: Vec2, _yaw: f32) {}
     /// It lifted.
     fn release(&mut self, _field: &mut Field) {}
+    /// A finger did this. Asked first of all when one lands:
+    /// if the answer is true, the game gets the rest of what it does here too, and otherwise it
+    /// goes on to `reach`, and may turn the eye.
+    fn finger(&mut self, _tip: Tip, _touch: Touch, _field: &mut Field) -> bool {
+        false
+    }
+    /// Where every finger on the scene is, in points from its top left, before each frame. A
+    /// computer has one at most. For controls that take two hands, which must also claim their
+    /// places in `finger`, or the first of them turns the eye.
+    fn fingers(&mut self, _at: &[Vec2], _area: Vec2) {}
+    /// The buttons to show now, in rows from the top.
+    fn keys(&self) -> Vec<Vec<Key>> {
+        Vec::new()
+    }
+    /// The button with this id was tapped.
+    fn strike(&mut self, _key: usize, _field: &mut Field) {}
+    /// A scene to lay out afresh, which takes the place of all bodies, joints and trims, while
+    /// the game goes on. Asked before every frame. A game in which the player builds gives one
+    /// whenever the plan changes, with everything fixed, and one with everything loose to try
+    /// it out.
+    fn remake(&mut self) -> Option<Recipe> {
+        None
+    }
     /// Which halves of the screen have a finger on them, left and right.
     fn thumbs(&mut self, _down: [bool; 2]) {}
     /// The system took it away, which plays nothing.
@@ -205,6 +281,12 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Tower => Some(tower::build()),
         Scene::Space => Some(space::build(height)),
         Scene::Flight => Some(flight::build()),
+        Scene::Race => Some(race::build(level)),
+        Scene::Span => Some(span::build(level)),
+        Scene::Construction => Some(construction::build(level)),
+        Scene::Workshop => Some(workshop::build()),
+        Scene::Gadgets => Some(gadgets::build(level)),
+        Scene::Parking => Some(parking::build(level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
         Scene::Fold => Some(fold::build()),

@@ -17,16 +17,13 @@ impl Records {
     pub fn open(file: PathBuf) -> Self {
         let text = fs::read_to_string(&file).unwrap_or_default();
         let best = text.lines().filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let game = words.next()?;
+            // A game's name may have spaces.
+            let mut words = line.rsplitn(3, ' ');
+            let (score, level, game) = (words.next()?, words.next()?, words.next()?);
             let game = Scene::ALL
                 .into_iter()
                 .find(|scene| scene.game() && scene.name() == game)?;
-            Some((
-                game,
-                words.next()?.parse().ok()?,
-                words.next()?.parse().ok()?,
-            ))
+            Some((game, level.parse().ok()?, score.parse().ok()?))
         });
         Self {
             best: best.collect(),
