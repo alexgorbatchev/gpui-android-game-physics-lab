@@ -4,17 +4,19 @@
 mod driver;
 mod track;
 
-use bevy::math::{Vec2, Vec3};
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::math::{Mat3, Quat, Vec2, Vec3};
 
 use self::{
     driver::{Driver, Place, follow, pass},
-    track::{GANTRY, HALF, PLANS, Track, track},
+    track::{GANTRY, HALF, PLANS, POST, Track, track},
 };
 use super::{Field, Game, Hud, Key, Reach, Verdict};
 use crate::{
     camera::Orbit,
     scene::{
-        Body, GRASS, LAMP, RED, RUBBER, Recipe, Rig, STEEL, Shape, Trim,
+        Body, GRASS, LAMP, PALE, RED, RUBBER, Recipe, Rig, STEEL, Shape, Trim,
         truck::{self, Truck},
     },
     sim::Sim,
@@ -38,6 +40,9 @@ const LEAN: f32 = 2.0;
 /// The start lamps come on one after the other, this far apart in seconds.
 const BEAT: f32 = 0.7;
 const LAMPS: usize = 4;
+/// When the beam over the line swings up out of the player's sight, and how long that takes.
+const LIFT: f32 = 0.8;
+const SWING: f32 = 1.2;
 /// How far outside of the lane the middle of a truck may be and still count as on it.
 const SLOPPY: f32 = 0.9;
 /// How long a truck may lie on its side or roof, or a rival may get nowhere, in seconds.
@@ -77,8 +82,11 @@ struct Race {
     racers: Vec<Racer>,
     /// Seconds since the start, below 0 until then.
     clock: f32,
-    /// Where the start lamps are among the trims.
+    /// Where the start lamps are among the trims, and the beam with them, as it lies at first.
     lamps: usize,
+    beam: Vec<Trim>,
+    /// What the beam swings on, and around which way.
+    hinge: (Vec3, Vec3),
     /// How the player's truck is told to drive once the race is over.
     coast: Vec3,
     drove: bool,
@@ -144,6 +152,22 @@ pub fn build(level: usize) -> (Recipe, Box<dyn Game>) {
             recipe.trims.push(lamp);
         }
     }
+    // The beam that the lamps hang on, with checkers.
+    let root = recipe.bodies[0].at;
+    let turn = Quat::from_mat3(&Mat3::from_cols(across, Vec3::Y, across.cross(Vec3::Y)));
+    let middle = Vec3::new(start.at.x, GANTRY, start.at.y) - root;
+    let mut bar = |side: f32, y: f32, half: Vec3, color: u8| {
+        let mut trim = Trim::new(0, middle + across * side + Vec3::Y * y, half, color);
+        trim.turn = turn;
+        recipe.trims.push(trim);
+    };
+    bar(0.0, 0.12, Vec3::new(POST, 0.74, 0.16), RUBBER);
+    for k in 0..24 {
+        let side = ((k as f32 + 0.5) / 12.0 - 1.0) * POST;
+        let y = if k % 2 == 0 { 0.74 } else { 0.5 };
+        bar(side, y, Vec3::new(POST / 24.0, 0.12, 0.17), PALE);
+    }
+    let beam = recipe.trims[lamps..].to_vec();
     let mut racers = Vec::new();
     // The player starts last.
     let slots = [3, 0, 1, 2];
@@ -196,6 +220,8 @@ pub fn build(level: usize) -> (Recipe, Box<dyn Game>) {
         racers,
         clock: -(LAMPS as f32 + 1.0) * BEAT,
         lamps,
+        beam,
+        hinge: (middle - across * POST, across.cross(Vec3::Y)),
         coast: Vec3::ZERO,
         drove: false,
         stuck: 0.0,
@@ -399,6 +425,18 @@ impl Race {
         }
     }
 
+    /// Swings the beam up once the race is on, or it would hide the truck on every lap.
+    fn lift(&self, field: &mut Field) {
+        let share = ((self.clock - LIFT) / SWING).clamp(0.0, 1.0);
+        let share = share * share * (3.0 - 2.0 * share);
+        let (hinge, axis) = self.hinge;
+        let turn = Quat::from_axis_angle(axis, share * FRAC_PI_2);
+        for (trim, rest) in field.trims[self.lamps..].iter_mut().zip(&self.beam) {
+            trim.at = hinge + turn * (rest.at - hinge);
+            trim.turn = turn * rest.turn;
+        }
+    }
+
     /// Tells the player what matters now.
     fn tell(&mut self, before: f32) {
         let own = &self.racers[0];
@@ -494,6 +532,7 @@ impl Game for Race {
             }
         }
         self.light(field);
+        self.lift(field);
         self.tell(before);
         self.focus = self.look();
     }

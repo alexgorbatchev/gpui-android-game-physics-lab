@@ -736,7 +736,7 @@ impl Track {
         }
     }
 
-    /// The frame over the start line, and the line itself. The lamps on it are the game's.
+    /// The posts beside the start line, and the line itself. The beam between them is the game's.
     fn gantry(&mut self) {
         let station = self.stations[0];
         let along = Vec3::new(station.along.x, 0.0, station.along.y);
@@ -765,19 +765,12 @@ impl Track {
             let block = [across * 0.55, Vec3::Y * 0.3, along * 0.6];
             self.props.block(foot + Vec3::Y * 0.2, block, 0x39_42_52);
         }
-        let beam = middle + Vec3::Y * GANTRY;
-        let face = [across * POST, Vec3::Y * 0.62, along * 0.16];
-        self.props.block(beam, face, 0x1a_20_2c);
-        // Checkers along both faces of the beam, and on the ground.
+        // Checkers on the ground.
         for k in 0..24 {
             let side = (k as f32 + 0.5) / 24.0 * 2.0 - 1.0;
             for row in 0..2 {
                 let light = (k + row) % 2 == 0;
                 let color = if light { 0xf5_f5_f0 } else { 0x14_17_1e };
-                let y = Vec3::Y * (0.86 - 0.24 * row as f32 - 0.12);
-                let at = beam + y + across * side * POST;
-                let half = [across * POST / 24.0, Vec3::Y * 0.12, along * 0.17];
-                self.props.block(at, half, color);
                 let ground = middle
                     + across * side * (HALF - PIPE)
                     + along * (row as f32 - 0.5) * 0.36
@@ -921,7 +914,7 @@ impl Track {
 /// How high the beam over the start line is.
 pub const GANTRY: f32 = 4.9;
 /// How far from the middle its posts stand: far enough for a truck that rides on the pipe.
-const POST: f32 = HALF + 2.2;
+pub const POST: f32 = HALF + 2.2;
 
 /// Normals that take after all triangles around a point.
 fn smooth(land: &mut Land) {

@@ -940,7 +940,7 @@ impl Game for Gadgets {
         }
         let mut part = Vec::new();
         if self.level.deep {
-            for (id, name, front) in [(BACK, "Back", false), (FRONT, "Front", true)] {
+            for (id, name, front) in [(BACK, "Back row", false), (FRONT, "Front row", true)] {
                 let mut key = Key::new(id, name);
                 key.on = self.front == front;
                 part.push(key);
@@ -1056,15 +1056,18 @@ impl Game for Gadgets {
         let facts = vec![("Parts", format!("{} of {}", self.used(), self.own.len()))];
         let hint = if let Some(works) = &self.works {
             let over = works.calm > 1.5 || works.clock > 30.0;
-            (over && self.met.is_none())
-                .then(|| "It has come to rest. Stop, and change something.".to_owned())
+            if over && self.met.is_none() {
+                Some("It has come to rest. Stop, and change something.".to_owned())
+            } else {
+                Some(self.level.ask.to_owned())
+            }
         } else if let Some(note) = &self.note {
             Some(note.clone())
         } else if let Some(spot) = self.hint {
             let plane = match (self.level.deep, spot.front) {
                 (false, _) => "",
-                (_, false) => ", at the back",
-                (_, true) => ", at the front",
+                (_, false) => ", in the back row",
+                (_, true) => ", in the front row",
             };
             let name = spot.kind.name().to_lowercase();
             Some(format!("The {name} goes here{plane}."))

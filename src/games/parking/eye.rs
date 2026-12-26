@@ -116,7 +116,7 @@ impl Eye {
         }
         if self.view == View::Above {
             // Straight below the eye, the tall cab reaches further down the screen.
-            low.y -= 4.0;
+            low.y -= 7.0;
         }
         let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0 + 1.6);
         // The part of the screen that nothing covers.

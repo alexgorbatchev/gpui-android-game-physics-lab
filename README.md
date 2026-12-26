@@ -10,6 +10,8 @@
 
 ![Bridge builder, with a bridge being drawn, a truck on it, another that fell, and a lorry on a cable-stayed bridge](docs/bridges.png)
 
+![RC race with four trucks and a win, a machine of Chain reaction being built and running, and an 18-wheeler backing into a dock and a bay at night](docs/races.png)
+
 ![Rolling a ball through the labyrinth, dice after a roll, marbles tossed in Fold, sand in the hourglass and the pinball table on an Android emulator](docs/toys.png)
 
 # What It Does
