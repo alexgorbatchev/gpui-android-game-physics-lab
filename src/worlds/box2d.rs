@@ -104,11 +104,12 @@ impl World for Box2d {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
+            | Shape::Drum(_, r)
             | Shape::Die(r) => {
                 let ball = Circle::new(Vec2::ZERO, r);
                 vec![self.world.create_circle_shape(id, own, ball)]
             }
-            Shape::Cuboid(half) => {
+            Shape::Cuboid(half) | Shape::Wedge(half) => {
                 let block = Polygon::try_box(half.x, half.y).expect("a box has size");
                 vec![self.world.create_polygon_shape(id, own, block)]
             }

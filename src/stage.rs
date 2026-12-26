@@ -1,6 +1,7 @@
 //! Bevy as a renderer without a window: it draws a scene into a texture on demand.
 
 mod die;
+mod kit;
 mod light;
 mod sky;
 mod truck;
@@ -116,6 +117,7 @@ pub struct Stage {
     /// These models and their lighting are made on first use.
     dice: Option<die::Dice>,
     truck: Option<truck::Truck>,
+    kit: Option<kit::Kit>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -314,6 +316,7 @@ impl Stage {
             clumps: Vec::new(),
             dice: None,
             truck: None,
+            kit: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -434,6 +437,9 @@ impl Stage {
             };
             (place, color as usize, trim.round)
         });
+        // Lines that a building game draws in the air, which would lay a net of shadows over all.
+        let builds = matches!(sim.scene, Scene::Construction | Scene::Workshop);
+        let drawn = |k: usize| builds && sim.trims.get(k).is_none_or(|trim| trim.body == 0);
         let ropes = sim.ropes().into_iter().map(|[a, b]| {
             let place = Transform::from_translation((a + b) / 2.0)
                 .with_rotation(Quat::from_rotation_arc(
@@ -471,7 +477,11 @@ impl Stage {
                 MeshMaterial3d(self.materials[color].clone()),
                 place,
             ));
-            self.boxes.push((part.id(), color));
+            let part = part.id();
+            if drawn(k) {
+                world.entity_mut(part).insert(NotShadowCaster);
+            }
+            self.boxes.push((part, color));
         }
         for (part, _) in self.boxes.drain(shown..) {
             world.despawn(part);
@@ -570,6 +580,15 @@ impl Stage {
                             (&self.truck, truck::Mount::for_body(sim, body)) =>
                     {
                         truck.finish(mount)
+                    }
+                    (_, shape)
+                        if slot == sim.bodies[body].color as usize
+                            && let Some(paint) = self
+                                .kit
+                                .as_ref()
+                                .and_then(|kit| kit.finish(sim.scene, shape, slot as u8)) =>
+                    {
+                        paint
                     }
                     _ => self.materials[slot].clone(),
                 };
@@ -728,6 +747,17 @@ impl Stage {
                 return;
             }
         }
+        if matches!(sim.scene, Scene::Construction | Scene::Workshop) {
+            let world = self.app.world_mut();
+            let kit = self.kit.get_or_insert_with(|| kit::Kit::new(world));
+            if let Some(mesh) = kit.mesh(world, sim.scene, shape, color) {
+                let paint = kit.finish(sim.scene, shape, color);
+                let paint = paint.expect("what has a mesh has a finish");
+                let part = world.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY));
+                self.props.push((part.id(), color as usize));
+                return;
+            }
+        }
         let (mesh, scale) = match sim.bodies[body].shape {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
@@ -740,6 +770,9 @@ impl Stage {
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
+            // The kit dressed these already, in the scenes that have any.
+            Shape::Wedge(half) => (self.cube.clone(), half),
+            Shape::Drum(half, r) => (self.sphere.clone(), Vec3::new(r, r, half)),
         };
         let slot = 0;
         let prop = self

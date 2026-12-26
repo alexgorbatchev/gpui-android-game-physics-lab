@@ -91,10 +91,13 @@ impl World for Rapier {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
+            | Shape::Drum(_, r)
             | Shape::Die(r) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }
-            Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
+            Shape::Cuboid(half) | Shape::Wedge(half) => {
+                vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)]
+            }
             Shape::Capsule(half, r) => vec![(ColliderBuilder::capsule_y(half, r), body.layer)],
             Shape::Polygon(sides, r) => vec![(hull(&Shape::corners(sides, r)), body.layer)],
             Shape::Gear(..) | Shape::Cup(..) => {

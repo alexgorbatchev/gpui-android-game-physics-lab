@@ -8,6 +8,7 @@ mod fold;
 mod gadgets;
 mod golf;
 mod hourglass;
+mod kit;
 mod labyrinth;
 mod parking;
 mod pinball;
@@ -22,7 +23,7 @@ mod workshop;
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    camera::Orbit,
+    camera::{Camera, Orbit},
     feel::Feel,
     scene::{Body, Recipe, Scene, Trim},
     settings::Tweaks,
@@ -178,6 +179,8 @@ pub struct Tip {
     /// In points from the top left of the scene, and how large the scene is.
     pub at: Vec2,
     pub area: Vec2,
+    /// What the ray came from, to go from there to the scene and back.
+    pub camera: Camera,
 }
 
 /// What a finger on the scene just did.
@@ -206,6 +209,8 @@ pub trait Game {
     fn finger(&mut self, _tip: Tip, _touch: Touch, _field: &mut Field) -> bool {
         false
     }
+    /// A finger that the game did not claim lifted right where it landed.
+    fn tap(&mut self, _tip: Tip, _field: &mut Field) {}
     /// Where every finger on the scene is, in points from its top left, before each frame. A
     /// computer has one at most. For controls that take two hands, which must also claim their
     /// places in `finger`, or the first of them turns the eye.
@@ -268,6 +273,10 @@ pub trait Game {
     fn ropes(&self) -> Vec<[Vec3; 2]> {
         Vec::new()
     }
+    /// What the button is called that starts the level over once it ended.
+    fn again(&self) -> &'static str {
+        "Play again"
+    }
     fn hud(&self) -> Hud;
     fn verdict(&self) -> Option<&Verdict>;
 }
@@ -301,6 +310,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
     match scene {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
+        Scene::Construction => &construction::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
         _ => &[],
     }

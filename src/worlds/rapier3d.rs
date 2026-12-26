@@ -10,7 +10,7 @@ use super::{
     rig::{self, Gait},
 };
 use crate::{
-    scene::{Body, Joint, Rig, Shape, Sheet, truck::Shock},
+    scene::{Body, Joint, Rig, Shape, Sheet, Weld, truck::Shock},
     settings::Tweaks,
     sim::Ray,
 };
@@ -29,6 +29,12 @@ const HANDFUL: f32 = 0.35;
 /// Where a piece of cloth that fell off the floor is forgotten.
 const ABYSS: f32 = -15.0;
 
+/// How firmly a weld holds: with a spring of so many hertz, much damped, about as in Box3D. A stiffer
+/// one answers every knock with a load that breaks it.
+const WELD: SpringCoefficients<f32> = SpringCoefficients {
+    natural_frequency: 120.0,
+    damping_ratio: 2.0,
+};
 /// How firmly an arm's motors hold it.
 const STIFFNESS: f32 = 220.0;
 const DAMPING: f32 = 26.0;
@@ -54,6 +60,8 @@ pub struct Rapier {
     /// The impulse each joint met at the start of the last step.
     jerks: Vec<f32>,
     machine: Option<Machine>,
+    /// Whether anything is welded, which takes more passes to hold firm.
+    welded: bool,
     tweaks: Tweaks,
 }
 
@@ -66,6 +74,7 @@ impl Rapier {
             surfaces: Vec::new(),
             jerks: Vec::new(),
             machine: None,
+            welded: false,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -251,6 +260,10 @@ impl World for Rapier {
                 });
                 ColliderBuilder::compound(pieces.collect())
             }
+            Shape::Wedge(_) | Shape::Drum(..) => {
+                let points = body.shape.hull().unwrap_or_default();
+                ColliderBuilder::convex_hull(&points).expect("a hull has volume")
+            }
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
             Shape::Die(half) => ColliderBuilder::cuboid(half, half, half),
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
@@ -332,6 +345,71 @@ impl World for Rapier {
         ));
     }
 
+    fn weld(&mut self, weld: &Weld, bodies: &[Body]) {
+        // Both frames lie along the axes of the world.
+        let local = |k: usize| {
+            let back = bodies[k].turn.inverse();
+            Pose::from_parts(back * (weld.at - bodies[k].at), back)
+        };
+        // The limit on axes that are locked anyway does nothing but keep the weld out of the
+        // solver that takes four joints at a time, which mixes force and torque up in the
+        // figures that `strain` reads.
+        let link = GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
+            .coupled_axes(JointAxesMask::ANG_X | JointAxesMask::ANG_Y)
+            .limits(JointAxis::AngX, [0.0, 0.0])
+            .softness(WELD)
+            .local_frame1(local(weld.a))
+            .local_frame2(local(weld.b))
+            .contacts_enabled(false);
+        self.welded = true;
+        self.joints.push(self.world.insert_impulse_joint(
+            self.bodies[weld.a],
+            self.bodies[weld.b],
+            link,
+        ));
+    }
+
+    fn strain(&self, joint: usize) -> (Vec3, Vec3) {
+        let settings = &self.world.integration_parameters;
+        let substep = settings.dt / settings.num_solver_iterations as f32;
+        let Some(found) = self.world.impulse_joints.get(self.joints[joint]) else {
+            return (Vec3::ZERO, Vec3::ZERO);
+        };
+        let turn =
+            self.world.bodies[found.body1()].position().rotation * found.data.local_frame1.rotation;
+        let part = |from: usize| Vec3::from([0, 1, 2].map(|axis| found.impulses[from + axis]));
+        // Rapier gives what the first body gets.
+        let force = turn * part(0) / -substep;
+        // Its rows for turning are half as long as they should be, and it counts what the force
+        // turns as torque.
+        let (mut give, mut share) = (Mat3::ZERO, Vec3::ZERO);
+        for (body, anchor) in [
+            (found.body1(), found.data.local_anchor1()),
+            (found.body2(), found.data.local_anchor2()),
+        ] {
+            let body = &self.world.bodies[body];
+            if !body.is_dynamic() {
+                continue;
+            }
+            let mass = body.mass_properties();
+            let arm = body.position().transform_point(anchor) - mass.world_com;
+            let answer = |turn: Vec3| mass.effective_world_inv_inertia.mul_vec(turn);
+            give += Mat3::from_cols(answer(Vec3::X), answer(Vec3::Y), answer(Vec3::Z));
+            share += answer(arm.cross(force));
+        }
+        let torque = turn * part(3) / (-2.0 * substep) - give.inverse() * share;
+        (force, torque)
+    }
+
+    fn whirl(&mut self, joint: usize, speed: f32, torque: f32) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint
+                .data
+                .set_motor_velocity(JointAxis::AngX, speed, 1e3)
+                .set_motor_max_force(JointAxis::AngX, torque);
+        }
+    }
+
     fn free(&mut self, joint: usize) {
         if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
             joint.data.limit_axes.remove(JointAxesMask::ANG_X);
@@ -373,7 +451,7 @@ impl World for Rapier {
             .map_or(0.0, |found| {
                 // These are the last substep's alone, and the first already absorbed any jerk.
                 let [x, y, z] = [0, 1, 2].map(|axis| found.impulses[axis]);
-                Vec3::new(x, y, z).length() / substep + self.jerks[joint] / GIVE
+                Vec3::new(x, y, z).length() / substep + self.jerks.get(joint).unwrap_or(&0.0) / GIVE
             })
     }
 
@@ -514,6 +592,8 @@ impl World for Rapier {
             passes = passes.max((dt * 180.0).round() as usize);
             self.world.bodies[self.bodies[car.chassis]]
                 .set_additional_solver_iterations(truck - passes);
+        } else if self.welded {
+            passes += super::FIRM as usize;
         } else {
             self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
         }

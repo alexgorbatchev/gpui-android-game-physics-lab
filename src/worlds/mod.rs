@@ -11,7 +11,7 @@ mod tape;
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    scene::{Blob, Body, Joint, Rig, Sheet},
+    scene::{Blob, Body, Joint, Rig, Sheet, Weld},
     settings::{Engine, Tweaks},
     sim::Ray,
 };
@@ -60,6 +60,16 @@ pub trait World {
     fn pull(&self, joint: usize) -> f32;
     /// Removes a joint. Once only.
     fn cut(&mut self, joint: usize);
+    /// Holds two bodies together, in a 3D engine. It gets the next number, as a joint does.
+    fn weld(&mut self, _weld: &Weld, _bodies: &[Body]) {}
+    /// The force and the torque that a weld puts on the second of its bodies, in newtons and
+    /// newton meters along the axes of the world.
+    fn strain(&self, _joint: usize) -> (Vec3, Vec3) {
+        (Vec3::ZERO, Vec3::ZERO)
+    }
+    /// Sets the speed and the greatest torque of the motor on a hinge that has one, in radians a
+    /// second and newton meters.
+    fn whirl(&mut self, _joint: usize, _speed: f32, _torque: f32) {}
     /// Takes the limits off a hinge.
     fn free(&mut self, _joint: usize) {}
     /// Makes the surface of a body move at `speed` to the right on its top side, as a belt
@@ -149,6 +159,10 @@ pub trait World {
     /// Applies gravity, surface and sleep settings to what is already there.
     fn retune(&mut self, tweaks: &Tweaks);
 }
+
+/// How many more substeps, or passes of the solver, a world takes in which things are welded.
+/// Without them, what is built sags and shakes.
+const FIRM: u32 = 6;
 
 /// Where bodies are that were taken out of a scene.
 const AWAY: Vec3 = Vec3::new(0.0, -500.0, 0.0);

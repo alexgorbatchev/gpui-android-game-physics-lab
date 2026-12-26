@@ -18,8 +18,8 @@ use gpui_mobile::android::{host, jni};
 use gpui_mobile_updater::Updater;
 
 use crate::{
-    feel::Feel, lab::Lab, records::Records, scene::Scene, settings::Engine, settings::Tweaks, ui,
-    update::Ask,
+    feel::Feel, lab::Lab, records::Records, saves, scene::Scene, settings::Engine,
+    settings::Tweaks, ui, update::Ask,
 };
 
 /// The least time between checks for a new version on return to the app.
@@ -203,6 +203,9 @@ fn android_main(app: AndroidApp) {
     let records = app
         .internal_data_path()
         .map(|directory| directory.join("records"));
+    if let Some(directory) = app.internal_data_path() {
+        saves::open(directory.join("builds"));
+    }
     jni::init_platform(&app);
     let (send, states) = async_channel::unbounded();
     // SAFETY: android-activity keeps both pointers valid while the app runs.

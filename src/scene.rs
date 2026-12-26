@@ -80,6 +80,12 @@ pub enum Shape {
     Tile(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
+    /// Half a box, cut from its lower front edge to its upper back edge, by half the size of the
+    /// box. What is left is below and behind the cut: behind is toward -z. 3D scenes only.
+    Wedge(Vec3),
+    /// A wheel with its axle along z, by half its width and its radius. All engines have it as
+    /// it looks. 3D scenes only.
+    Drum(f32, f32),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -97,6 +103,8 @@ const THIN: f32 = 0.045;
 /// Half as thick as a gear in a 3D scene, and how far its bars stand out in front of it.
 pub const GEAR_HALF: f32 = 0.12;
 pub const PADDLE: f32 = 0.9;
+/// How many flats a drum rolls on.
+const DRUM_SIDES: u8 = 32;
 
 /// A piece of a gear in a 3D scene: corners, counterclockwise, drawn out along z.
 pub struct Prism {
@@ -177,6 +185,13 @@ impl Shape {
         if let Self::Tile(half, hole) = self {
             return tile(half, hole);
         }
+        if let Self::Drum(half, r) = self {
+            return vec![Prism {
+                corners: Self::corners(DRUM_SIDES, r),
+                back: -half,
+                front: half,
+            }];
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -209,6 +224,25 @@ impl Shape {
             .collect()
     }
 
+    /// The corners of a shape without dents that is neither round nor a box.
+    pub fn hull(self) -> Option<Vec<Vec3>> {
+        match self {
+            Self::Wedge(half) => {
+                let corner = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) * half;
+                Some(vec![
+                    corner(-1.0, -1.0, -1.0),
+                    corner(1.0, -1.0, -1.0),
+                    corner(-1.0, 1.0, -1.0),
+                    corner(1.0, 1.0, -1.0),
+                    corner(-1.0, -1.0, 1.0),
+                    corner(1.0, -1.0, 1.0),
+                ])
+            }
+            Self::Drum(..) => Some(self.prisms()[0].points().collect()),
+            _ => None,
+        }
+    }
+
     /// The box around it before it turns.
     pub fn half_extents(self) -> Vec3 {
         match self {
@@ -220,6 +254,8 @@ impl Shape {
             Self::Cuboid(half) | Self::Tile(half, _) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
+            Self::Wedge(half) => half,
+            Self::Drum(half, r) => Vec3::new(r, r, half),
             // Thin, so that a finger finds what is in front of a gear first.
             Self::Gear(teeth, _, reach) => {
                 let r = Self::pitch(teeth).max(reach);
@@ -418,6 +454,16 @@ pub struct Joint {
     pub hold: f32,
 }
 
+/// Two bodies held together at a point, so that neither moves nor turns against the other. For
+/// 3D scenes only.
+#[derive(Clone, Copy, Debug)]
+pub struct Weld {
+    pub a: usize,
+    pub b: usize,
+    /// In world space, where the bodies start.
+    pub at: Vec3,
+}
+
 /// Joints that give way together once the first of them is pulled hard enough.
 #[derive(Clone, Debug)]
 pub struct Tie {
@@ -546,6 +592,8 @@ impl Rig {
 pub struct Recipe {
     pub bodies: Vec<Body>,
     pub joints: Vec<Joint>,
+    /// Numbered after the joints.
+    pub welds: Vec<Weld>,
     pub ties: Vec<Tie>,
     pub blobs: Vec<Blob>,
     pub sheets: Vec<Sheet>,

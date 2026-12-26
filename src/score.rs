@@ -104,6 +104,7 @@ impl Lab {
                 .justify_center()
                 .child(
                     div()
+                        .min_w_0()
                         .px(px(14.0))
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
@@ -163,9 +164,10 @@ impl Lab {
         };
         let won = verdict.stars.is_some_and(|stars| stars > 0);
         let next = won && !games::levels(self.sim.scene).is_empty();
+        let again = self.sim.game.as_ref().map(|game| game.again());
         let again = ui::button(
             "again",
-            "Play again",
+            again.unwrap_or_default(),
             if next { Look::Plain } else { Look::Filled },
             cx,
         )

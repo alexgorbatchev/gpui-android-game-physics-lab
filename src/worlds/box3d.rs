@@ -2,8 +2,8 @@ use bevy::math::{Quat, Vec3};
 use boxddd::{
     BodyId, BodyType, BoxHull, Capsule, CollisionPlane, DistanceJointDef, ExplosionDef, Filter,
     Foundation, Hull, JointId, JointTuning, MotionLockJointDef, PrismaticJointDef, QueryFilter,
-    RevoluteJointDef, ShapeId, Sphere, SphericalJointDef, Transform, WorldTransform, clip_vector,
-    solve_planes,
+    RevoluteJointDef, ShapeId, Sphere, SphericalJointDef, Transform, WeldJointDef, WorldTransform,
+    clip_vector, solve_planes,
 };
 
 use super::{
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     scene::{
-        Body, Joint, Rig, Shape, Water,
+        Body, Joint, Rig, Shape, Water, Weld,
         truck::{RADIUS, Shock},
     },
     settings::Tweaks,
@@ -49,6 +49,8 @@ pub struct Box3d {
     /// Each shape, how many times the usual friction it has, and its own bounce.
     surfaces: Vec<(ShapeId, f32, Option<f32>)>,
     joints: Vec<JointId>,
+    /// Whether anything is welded, which takes more substeps to hold firm.
+    welded: bool,
     machine: Option<Machine>,
     /// Seconds since the scene began.
     time: f32,
@@ -84,6 +86,7 @@ impl Box3d {
             shapes: Vec::new(),
             surfaces: Vec::new(),
             joints: Vec::new(),
+            welded: false,
             machine: None,
             time: 0.0,
             recording: None,
@@ -275,6 +278,13 @@ impl World for Box3d {
                     .extend(rest.iter().map(|&k| (k, body.grip, body.bounce)));
                 first
             }
+            Shape::Wedge(_) | Shape::Drum(..) => {
+                let points = body.shape.hull().unwrap_or_default();
+                let points: Vec<_> = points.into_iter().map(vector).collect();
+                let hull = Hull::from_points(&points, points.len() as i32);
+                let hull = hull.expect("a hull has volume");
+                self.world.create_created_hull_shape(id, &surface, &hull)
+            }
             Shape::Wheel(half, r) => {
                 // A coarse tread bounces from one flat to the next under hard acceleration.
                 // The hull needs three edges per side out of Box3D's limit of 128.
@@ -292,7 +302,7 @@ impl World for Box3d {
             }
         }
         .expect("the shape is valid");
-        if body.ballast > 0.0 {
+        if body.ballast > 0.0 && !body.fixed {
             self.world
                 .body_mass_data(id)
                 .and_then(|mut weight| {
@@ -357,6 +367,44 @@ impl World for Box3d {
         self.world
             .joint_constraint_force(self.joints[joint])
             .map_or(0.0, |force| Vec3::new(force.x, force.y, force.z).length())
+    }
+
+    fn weld(&mut self, weld: &Weld, bodies: &[Body]) {
+        // Both frames lie along the axes of the world.
+        let frame = |k: usize| {
+            let back = bodies[k].turn.inverse();
+            let at = vector(back * (weld.at - bodies[k].at));
+            Transform::new(at, rotation(back))
+        };
+        let weld = WeldJointDef::new(self.bodies[weld.a], self.bodies[weld.b])
+            .local_frame_a(frame(weld.a))
+            .local_frame_b(frame(weld.b));
+        let weld = self.world.create_joint(weld).expect("the weld is valid");
+        self.joints.push(weld);
+        self.welded = true;
+    }
+
+    fn strain(&self, joint: usize) -> (Vec3, Vec3) {
+        let joint = self.joints[joint];
+        let given = |found: boxddd::Result<boxddd::Vec3>| {
+            found.map_or(Vec3::ZERO, |all| Vec3::new(all.x, all.y, all.z))
+        };
+        (
+            given(self.world.joint_constraint_force(joint)),
+            given(self.world.joint_constraint_torque(joint)),
+        )
+    }
+
+    fn whirl(&mut self, joint: usize, speed: f32, torque: f32) {
+        let joint = self.joints[joint];
+        self.world
+            .set_revolute_joint_motor_speed(joint, speed)
+            .and_then(|()| {
+                self.world
+                    .set_revolute_joint_max_motor_torque(joint, torque)
+            })
+            .and_then(|()| self.world.wake_joint_bodies(joint))
+            .expect("Box3D owns the hinge");
     }
 
     fn cut(&mut self, joint: usize) {
@@ -529,6 +577,8 @@ impl World for Box3d {
         // slowest step rate. The substep control adds accuracy on top of those passes.
         let extra = if matches!(self.machine, Some(Machine::Car(_))) {
             (dt * 240.0).round() as i32
+        } else if self.welded {
+            super::FIRM as i32
         } else {
             0
         };

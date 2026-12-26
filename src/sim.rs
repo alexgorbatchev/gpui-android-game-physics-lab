@@ -136,6 +136,7 @@ impl Sim {
         let Recipe {
             bodies,
             joints,
+            welds,
             ties,
             blobs,
             sheets,
@@ -149,6 +150,9 @@ impl Sim {
         }
         for joint in &joints {
             world.join(joint, &bodies);
+        }
+        for weld in &welds {
+            world.weld(weld, &bodies);
         }
         for blob in &blobs {
             world.soften(blob);
@@ -165,7 +169,7 @@ impl Sim {
             scene.name(),
             engine.package(),
             bodies.len(),
-            joints.len(),
+            joints.len() + welds.len(),
             soft
         );
         Self {
@@ -234,6 +238,11 @@ impl Sim {
     pub fn finger(&mut self, tip: Tip, touch: Touch) -> bool {
         self.game(|game, field| game.finger(tip, touch, field))
             .unwrap_or_default()
+    }
+
+    /// Tells the game that a finger only tapped the scene.
+    pub fn tap(&mut self, tip: Tip) {
+        self.game(|game, field| game.tap(tip, field));
     }
 
     /// Tells the game which of its buttons was tapped.
