@@ -11,6 +11,7 @@ use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
     feel::{EARTH, Feel},
     lab::{Lab, Reach, Tool},
+    saves,
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
     sim::Sim,
@@ -46,6 +47,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(marks())
         .scenes(updates())
         .scenes(toys())
+        .scenes(builds())
         .scenes(clips())
         .scenes(toy_clips())
         .exit_after_capture(true)
@@ -638,6 +640,277 @@ fn setups() -> Vec<Shot> {
     ]
 }
 
+/// What stands in a building game, a line for each part: its kind, what it is made of, how it is
+/// set down, how it is turned, and its lowest corner in steps of the grid.
+const TOWER: &str = "\
+Post Stone 0 0 -1 0 -1
+Post Stone 0 0 -1 8 -1
+";
+const TABLE: &str = "\
+Post Wood 0 0 -4 0 -4
+Post Wood 0 0 2 0 -4
+Post Wood 0 0 -4 0 2
+Post Wood 0 0 2 0 2
+Wall Wood 1 0 -4 8 -4
+";
+
+const POSTS: &str = "\
+Post Wood 0 0 -4 0 -4
+Post Wood 0 0 2 0 -4
+Post Wood 0 0 -4 0 2
+Post Wood 0 0 2 0 2
+";
+
+const ROOF: &str = "\
+Figure Wood 0 0 -1 0 -1
+Post Wood 0 0 -4 0 -1
+Post Wood 0 0 2 0 -1
+Wall Wood 1 0 -4 8 -4
+";
+const SHELTER: &str = "\
+Block Stone 0 0 -2 0 -2
+Block Stone 0 0 -2 4 -2
+Block Stone 0 0 -2 8 -2
+Post Wood 0 0 -1 12 -2
+Figure Wood 0 0 -1 12 0
+";
+const SHIELD: &str = "\
+Globe Wood 0 0 -1 0 -1
+Block Stone 0 0 -4 0 -8
+Block Stone 0 0 0 0 -8
+Block Stone 0 0 -2 4 -8
+";
+const SLIM: &str = "\
+Post Stone 0 0 -2 0 -2
+Post Stone 0 0 -2 8 -2
+Post Stone 0 0 -2 16 -2
+";
+const HALT: &str = "\
+Figure Wood 0 0 -1 0 -1
+Block Stone 0 0 -4 0 -6
+Block Stone 0 0 0 0 -6
+Block Stone 0 0 -2 4 -6
+";
+const DAM: &str = "\
+Globe Wood 0 0 -1 0 -1
+Block Stone 0 0 -4 0 -6
+Block Stone 0 0 0 0 -6
+Block Stone 0 0 -2 4 -6
+";
+const PILLAR: &str = "\
+Block Stone 0 0 -2 0 -2
+Block Stone 0 0 -2 4 -2
+Block Stone 0 0 -2 8 -2
+Block Stone 0 0 -2 12 -2
+";
+const BUNKER: &str = "\
+Block Stone 0 0 -2 0 2
+Globe Wood 0 0 -1 4 3
+Block Stone 0 0 -4 0 -8
+Block Stone 0 0 0 0 -8
+Block Stone 0 0 -4 4 -8
+Block Stone 0 0 0 4 -8
+Post Wood 0 0 -4 0 0
+Post Wood 0 0 2 0 0
+Post Wood 0 0 -4 0 6
+Post Wood 0 0 2 0 6
+Wall Wood 1 0 -4 8 0
+Wall Wood 1 0 -4 9 0
+";
+
+/// The size of an unfolded phone's screen.
+const WIDE: Vec2 = Vec2::new(850.0, 880.0);
+
+/// Taps a button of a game, if it is there and of any use.
+fn strike(lab: &mut Lab, label: &str) {
+    let keys = lab.sim.game.as_ref().map(|game| game.keys());
+    let mut keys = keys.unwrap_or_default().into_iter().flatten();
+    if let Some(key) = keys.find(|key| key.label == label && key.live) {
+        lab.sim.strike(key.id);
+    }
+}
+
+/// The scene that holds a build and lets it loose.
+fn workshop(name: &str, size: Vec2, step: impl Fn(Hand) -> anyhow::Result<()> + 'static) -> Shot {
+    shot(name, size, Engine::Rapier3d, Setup::Workshop, step)
+}
+
+/// Starts from one of the builds that come with the app.
+fn ready(driver: Hand, label: &'static str) -> anyhow::Result<()> {
+    plain(0)(driver)?;
+    with(driver, |lab| {
+        strike(lab, "Builds");
+        strike(lab, label);
+    })?;
+    play(driver, 40)
+}
+
+/// Opens a level of the building game with a plan in place.
+fn planned(level: isize, plan: &'static str) -> impl Fn(Hand) -> anyhow::Result<()> {
+    move |driver| {
+        saves::keep(&format!("construction-{level}"), plan.into());
+        plain(0)(driver)?;
+        with(driver, |lab| {
+            lab.reset();
+            lab.turn_to(level);
+        })?;
+        play(driver, 40)
+    }
+}
+
+/// Lets the plan loose for `frames`.
+fn tested(level: isize, plan: &'static str, frames: u32) -> impl Fn(Hand) -> anyhow::Result<()> {
+    move |driver| {
+        planned(level, plan)(driver)?;
+        with(driver, |lab| strike(lab, "Test"))?;
+        play(driver, frames)
+    }
+}
+
+/// Moves the chosen part to where its middle is at `to`, with the finger a little below it, as a
+/// player does. Leaves the finger down.
+fn carry(driver: Hand, part: usize, to: Vec3) -> anyhow::Result<()> {
+    let [from, to] = driver.read_view(|lab, _| {
+        let body = lab.sim.bodies.len() - part;
+        [lab.sim.pose(body).0, to].map(|at| lab.shown(at).unwrap_or_default())
+    })?;
+    let to = to + Vec2::Y * 62.0;
+    with(driver, |lab| lab.press(from))?;
+    for k in 1..=24 {
+        with(driver, |lab| lab.drag(from.lerp(to, k as f32 / 24.0)))?;
+        play(driver, 1)?;
+    }
+    play(driver, 12)
+}
+
+/// The games in which the player builds.
+fn builds() -> Vec<Shot> {
+    let shot = |name, size, step: Box<dyn Fn(Hand) -> anyhow::Result<()>>| {
+        shot(name, size, Engine::Rapier3d, Setup::Construction, step)
+    };
+    let mut all = vec![
+        shot("build-start", PHONE, Box::new(planned(0, ""))),
+        shot("build-tower", PHONE, Box::new(planned(0, TOWER))),
+        shot("build-table", PHONE, Box::new(planned(1, TABLE))),
+        shot(
+            "build-added",
+            PHONE,
+            Box::new(|driver| {
+                planned(1, POSTS)(driver)?;
+                with(driver, |lab| strike(lab, "Wall"))?;
+                play(driver, 20)?;
+                with(driver, |lab| strike(lab, "Tip"))?;
+                play(driver, 30)
+            }),
+        ),
+        shot(
+            "build-carry",
+            PHONE,
+            Box::new(|driver| {
+                planned(1, POSTS)(driver)?;
+                with(driver, |lab| strike(lab, "Wall"))?;
+                play(driver, 20)?;
+                with(driver, |lab| strike(lab, "Tip"))?;
+                play(driver, 30)?;
+                carry(driver, 1, Vec3::new(0.0, 2.1, 0.0))
+            }),
+        ),
+        shot("build-load", PHONE, Box::new(tested(1, TABLE, 200))),
+        shot("trial-hail", PHONE, Box::new(tested(2, ROOF, 110))),
+        shot("trial-storm", PHONE, Box::new(tested(3, SHELTER, 260))),
+        shot("trial-cannon", PHONE, Box::new(tested(4, SHIELD, 95))),
+        shot("trial-quake", PHONE, Box::new(tested(5, SLIM, 185))),
+        shot("trial-ball", PHONE, Box::new(tested(6, HALT, 80))),
+        shot("trial-rocks", PHONE, Box::new(tested(7, DAM, 115))),
+        shot("trial-pillar", PHONE, Box::new(tested(8, PILLAR, 330))),
+        shot("trial-bunker", PHONE, Box::new(tested(9, BUNKER, 330))),
+        shot(
+            "trial-edit",
+            PHONE,
+            Box::new(|driver| {
+                tested(5, SLIM, 300)(driver)?;
+                with(driver, |lab| strike(lab, "Edit"))?;
+                play(driver, 40)
+            }),
+        ),
+        shot("build-won", PHONE, Box::new(tested(1, TABLE, 900))),
+        shot("build-wide", WIDE, Box::new(planned(1, TABLE))),
+    ];
+    for (name, label, seconds, keys) in [
+        ("shop-car", "Car", 0, &[][..]),
+        ("shop-catapult", "Catapult", 0, &[]),
+        ("shop-tower", "Tower", 0, &[]),
+        ("shop-windmill", "Windmill", 0, &[]),
+        ("run-car", "Car", 90, &["Forward"]),
+        ("run-catapult", "Catapult", 60, &[]),
+        ("run-catapult-2", "Catapult", 14, &["Push"]),
+        ("run-tower", "Tower", 8, &["Bang"]),
+        ("run-windmill", "Windmill", 90, &[]),
+    ] {
+        all.push(workshop(name, PHONE, move |driver| {
+            ready(driver, label)?;
+            if name.starts_with("run") {
+                with(driver, |lab| strike(lab, "Run"))?;
+                play(driver, 60)?;
+                for key in keys {
+                    with(driver, |lab| strike(lab, key))?;
+                }
+                play(driver, seconds)?;
+            }
+            Ok(())
+        }));
+    }
+    for (name, tab, part) in [
+        ("shop-shapes", "Shapes", ""),
+        ("shop-moving", "Moving", ""),
+        ("shop-chosen", "Moving", "Motor"),
+        ("shop-piston", "Moving", "Piston"),
+    ] {
+        all.push(workshop(name, PHONE, move |driver| {
+            ready(driver, if part == "Piston" { "Tower" } else { "Car" })?;
+            with(driver, |lab| {
+                strike(lab, tab);
+                strike(lab, part);
+            })?;
+            play(driver, 40)
+        }));
+    }
+    all.push(workshop("shop-wide", WIDE, |driver| {
+        ready(driver, "Catapult")
+    }));
+    all.push(workshop("run-wide", WIDE, |driver| {
+        ready(driver, "Car")?;
+        with(driver, |lab| strike(lab, "Run"))?;
+        play(driver, 60)?;
+        with(driver, |lab| {
+            strike(lab, "Forward");
+            strike(lab, "Right");
+        })?;
+        play(driver, 70)
+    }));
+    all.push(workshop("run-pulled", PHONE, |driver| {
+        ready(driver, "Tower")?;
+        with(driver, |lab| strike(lab, "Run"))?;
+        play(driver, 60)?;
+        let at = driver.read_view(|lab, _| {
+            let top = lab.sim.pose(lab.sim.bodies.len() - 3).0;
+            lab.shown(top).unwrap_or_default()
+        })?;
+        with(driver, |lab| lab.press(at))?;
+        for k in 1..=20 {
+            with(driver, |lab| lab.drag(at + Vec2::new(k as f32 * 6.0, 0.0)))?;
+            play(driver, 1)?;
+        }
+        play(driver, 20)
+    }));
+    all.push(shot("build-lost", PHONE, Box::new(tested(4, "", 200))));
+    for level in 0..10 {
+        let name: &'static str = format!("level-{level}").leak();
+        all.push(shot(name, PHONE, Box::new(planned(level, ""))));
+    }
+    all
+}
+
 fn stats() -> Vec<Shot> {
     vec![
         shot("stats", PHONE, Engine::Rapier2d, Setup::Pile, |driver| {
@@ -789,6 +1062,7 @@ fn updates() -> Vec<Shot> {
 }
 
 /// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
+/// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
 fn clips() -> Vec<Shot> {
     vec![
         shot("grab", LOW, Engine::Rapier2d, Setup::Pile, |driver| {
@@ -932,6 +1206,65 @@ fn clips() -> Vec<Shot> {
                 }
             })
         }),
+        shot(
+            "building",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Construction,
+            |driver| {
+                planned(1, POSTS)(driver)?;
+                let path: Cell<Option<[Vec2; 2]>> = Cell::new(None);
+                film(driver, "building", 17.0, |lab, t| {
+                    let frame = (t * 30.0).round() as u32;
+                    match frame {
+                        24 => strike(lab, "Wall"),
+                        48 => strike(lab, "Tip"),
+                        72 => {
+                            let from = lab.sim.pose(lab.sim.bodies.len() - 1).0;
+                            let ends = [from, Vec3::new(0.0, 2.1, 0.0)];
+                            let [from, to] = ends.map(|at| lab.shown(at).unwrap_or_default());
+                            path.set(Some([from, to + Vec2::Y * 62.0]));
+                            lab.press(from);
+                        }
+                        73..=140 => {
+                            if let Some([from, to]) = path.get() {
+                                // Off to the side first, and back onto the posts.
+                                let aside = from + Vec2::new(-110.0, 90.0);
+                                let share = (frame - 72) as f32 / 34.0;
+                                lab.drag(if share < 1.0 {
+                                    from.lerp(aside, share)
+                                } else {
+                                    aside.lerp(to, share - 1.0)
+                                });
+                            }
+                        }
+                        150 => lab.release(),
+                        175 => strike(lab, "Test"),
+                        _ => {}
+                    }
+                })
+            },
+        ),
+        shot(
+            "tinkering",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Workshop,
+            |driver| {
+                ready(driver, "Car")?;
+                film(driver, "tinkering", 15.0, |lab, t| {
+                    match (t * 30.0).round() as u32 {
+                        24 => strike(lab, "Run"),
+                        54 => strike(lab, "Forward"),
+                        165 => strike(lab, "Stop"),
+                        190 => strike(lab, "Catapult"),
+                        225 => strike(lab, "Run"),
+                        265 => strike(lab, "Push"),
+                        _ => {}
+                    }
+                })
+            },
+        ),
         shot(
             "stacking",
             PHONE,

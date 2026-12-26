@@ -560,6 +560,33 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S37",
+    name: "Construction",
+    description:
+      "Ten levels of building in 3D, each with a goal and a budget. Parts of wood, stone and steel snap to each other and hold where they touch, until something pulls too hard. Drag a part to place it, tap one to pick it up again. Test brings on the trial, such as hail, a cannon, an earthquake or a wrecking ball, and Edit brings the plan back with a red cross where it broke first. What costs little earns up to three stars. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Grid", "Steps of 25 centimeters; finer ones would allow more and be harder to hit."],
+      ["Finger", "The part floats 62 points above it; it could float higher or stay under it."],
+      ["Trials", "Begin at once and last until the time is up; they could be shown once before anything is built."],
+      ["Strength", "Joints break where the parts are weak; the most strained ones could change color first."],
+    ],
+    keywords: "game build house block beam post plank wall wedge wood stone steel budget earthquake wrecking ball cannon storm figure globe 3d",
+    clip: true,
+  },
+  {
+    code: "S38",
+    name: "Free build",
+    description:
+      "Building without a goal or a budget. Besides plain parts there are wheels, drives, hinges, motors, pistons, springs, jets, balloons, ropes and bombs. Run lets the build loose, with buttons for whatever it can do. Drag anything to pull at it, or switch to Blast and tap. Stop brings the build back. A car, a catapult, a tower and a windmill are there to start from, and four slots keep what the player makes. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Buttons", "All wheels, motors, pistons and jets work together; each could have a button of its own."],
+      ["Strength", "Joints bear twice what they do in Construction; more would make machines harder to break."],
+      ["Slots", "Four, saved after every change; they could have names."],
+    ],
+    keywords: "game sandbox build car catapult windmill tower wheel hinge motor piston spring jet balloon rope bomb save slot 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
