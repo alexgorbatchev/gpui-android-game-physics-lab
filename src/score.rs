@@ -88,7 +88,12 @@ impl Lab {
             all.push(self.card(verdict, cx).into_any_element());
         } else if let Some(hint) = hud.hint {
             // The buttons of the game, or the stick, take the bottom.
-            let high = !keys.is_empty() || self.sim.driven();
+            let cab = self
+                .sim
+                .game
+                .as_ref()
+                .is_some_and(|game| game.cab().is_some());
+            let high = !keys.is_empty() || self.sim.driven() || cab;
             let hint = div()
                 .absolute()
                 .map(|hint| {
@@ -105,11 +110,11 @@ impl Lab {
                 .child(
                     div()
                         .min_w_0()
-                        .text_center()
                         .px(px(14.0))
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
                         .bg(dark())
+                        .text_center()
                         .child(hint),
                 );
             all.push(hint.into_any_element());

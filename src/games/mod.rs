@@ -9,7 +9,7 @@ mod gadgets;
 mod golf;
 mod hourglass;
 mod labyrinth;
-mod parking;
+pub mod parking;
 mod pinball;
 mod race;
 mod siege;
@@ -24,7 +24,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::Orbit,
     feel::Feel,
-    scene::{Body, Recipe, Scene, Trim},
+    scene::{Body, Recipe, Scene, Trim, semi},
     settings::Tweaks,
     sim::Ray,
     worlds::World,
@@ -268,6 +268,18 @@ pub trait Game {
     fn ropes(&self) -> Vec<[Vec3; 2]> {
         Vec::new()
     }
+    /// The truck to draw, in the game that has one.
+    fn semi(&self) -> Option<semi::Look> {
+        None
+    }
+    /// The controls of a truck to lay over the scene.
+    fn cab(&self) -> Option<parking::Cab> {
+        None
+    }
+    /// A key of a keyboard went down or up. Says whether the game wants it.
+    fn typed(&mut self, _key: &str, _down: bool) -> bool {
+        false
+    }
     fn hud(&self) -> Hud;
     fn verdict(&self) -> Option<&Verdict>;
 }
@@ -303,6 +315,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Golf => &golf::NAMES,
         Scene::Span => &span::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
+        Scene::Parking => &parking::NAMES,
         _ => &[],
     }
 }

@@ -4,7 +4,12 @@
 //! Every scene runs on GPUI's simulated clock, so the same frame comes out each time. Figures
 //! that depend on the machine are replaced with made-up ones.
 
-use std::{cell::Cell, time::Duration};
+mod parking;
+
+use std::{
+    cell::{Cell, RefCell},
+    time::Duration,
+};
 
 use bevy::math::{Quat, Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
@@ -21,6 +26,7 @@ use gpui_android_game_physics_lab::{
 };
 use gpui_mobile_updater::{Notes, Reason, State, Update};
 use gpui_screenshots::{Driver, Runner, Scene};
+use parking::{Leg, Pilot};
 
 type Shot = Scene<(), Lab>;
 type Hand<'a, 'b> = &'a mut Driver<'b, Lab>;
@@ -35,6 +41,8 @@ const SHORT: Vec2 = Vec2::new(412.0, 560.0);
 const LOW: Vec2 = Vec2::new(412.0, 422.0);
 /// What the bars above and below the scene take from the window's height.
 const BARS: f32 = 174.0;
+/// What the bars above it take.
+const TOP: f32 = 98.0;
 /// One frame at 60 a second.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -52,6 +60,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(bridges())
         .scenes(clips())
         .scenes(toy_clips())
+        .scenes(trucks())
         .exit_after_capture(true)
         .run()
 }
@@ -249,6 +258,109 @@ fn toy_clips() -> Vec<Shot> {
             plain(0)(driver)?;
             film(driver, "flipping", 16.0, flip)
         }),
+    ]
+}
+
+/// The phone unfolded.
+const WIDE: Vec2 = Vec2::new(850.0, 880.0);
+
+/// Drives the truck of a level for `seconds`, or until only `left` of its legs are left.
+fn drive(
+    driver: Hand,
+    window: Vec2,
+    level: isize,
+    pilot: &mut Pilot,
+    (seconds, left): (f32, usize),
+) -> anyhow::Result<()> {
+    let area = window - Vec2::Y * BARS;
+    with(driver, |lab| {
+        lab.show_stats = false;
+        lab.turn_to(level);
+        for _ in 0..(seconds * 60.0) as u32 {
+            if pilot.left() <= left {
+                break;
+            }
+            let fingers = pilot.fingers(&lab.sim, area, 1.0 / 60.0);
+            if let Some(game) = &mut lab.sim.game {
+                game.fingers(&fingers, area);
+            }
+            lab.sim.step(1.0 / 60.0, &lab.tweaks);
+            // Where they stay for the picture.
+            let down = fingers.into_iter().map(|at| at + Vec2::Y * TOP);
+            lab.sim.feel.fingers = Some(down.collect());
+        }
+        lab.sim.bangs.clear();
+    })?;
+    play(driver, 3)?;
+    whole(driver)
+}
+
+/// Truck parking, driven by script.
+fn trucks() -> Vec<Shot> {
+    let still = |name: &str, size, level, legs: fn() -> Vec<Leg>, until| {
+        shot(
+            name,
+            size,
+            Engine::Rapier3d,
+            Setup::Parking,
+            move |driver| drive(driver, size, level, &mut Pilot::new(legs()), until),
+        )
+    };
+    let view = |name: &str, times: usize| {
+        shot(
+            name,
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Parking,
+            move |driver| {
+                let mut pilot = Pilot::new(parking::docking());
+                drive(driver, PHONE, 4, &mut pilot, (28.0, 0))?;
+                for _ in 0..times {
+                    with(driver, |lab| {
+                        let spot = lab.sim.game.as_ref().and_then(|game| game.cab());
+                        if let Some(cab) = spot {
+                            lab.press(cab.places.view.middle());
+                            lab.release();
+                        }
+                    })?;
+                    play(driver, 2)?;
+                }
+                whole(driver)
+            },
+        )
+    };
+    vec![
+        still("parking", PHONE, 0, parking::docking, (0.0, 0)),
+        still("parking-dock", PHONE, 4, parking::docking, (28.0, 0)),
+        still("parking-won", PHONE, 4, parking::docking, (90.0, 0)),
+        still("parking-far", PHONE, 8, parking::docking, (0.0, 0)),
+        still("parking-lost", PHONE, 0, parking::crash, (60.0, 0)),
+        still("parking-wide", WIDE, 4, parking::docking, (28.0, 0)),
+        still("parking-night", PHONE, 7, parking::resting, (34.0, 0)),
+        still("parking-curb", WIDE, 6, parking::curb, (26.0, 0)),
+        view("parking-above", 1),
+        view("parking-tail", 2),
+        view("parking-side", 3),
+        shot(
+            "docking",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Parking,
+            |driver| {
+                let pilot = RefCell::new(Pilot::new(parking::docking()));
+                // From where the trailer comes round.
+                drive(driver, PHONE, 4, &mut pilot.borrow_mut(), (24.0, 0))?;
+                let last = Cell::new(0.0);
+                film(driver, "docking", 24.0, move |lab, t| {
+                    let area = PHONE - Vec2::Y * BARS;
+                    let fingers = pilot
+                        .borrow_mut()
+                        .fingers(&lab.sim, area, t - last.replace(t));
+                    let fingers = fingers.into_iter().map(|at| at + Vec2::Y * TOP).collect();
+                    lab.sim.feel.fingers = Some(fingers);
+                })
+            },
+        ),
     ]
 }
 

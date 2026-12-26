@@ -2,7 +2,7 @@
 //! follow the body the engine simulates, even when the scene is playing a recording.
 
 mod body;
-mod mesh;
+pub(super) mod mesh;
 mod suspension;
 mod wheel;
 

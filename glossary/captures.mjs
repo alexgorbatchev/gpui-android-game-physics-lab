@@ -206,6 +206,7 @@ export default {
     S33: { source: ["src/games/hourglass.rs"], scene: scene("sand"), ...phone, seconds: 16, poster: 0.4 },
     S34: { source: ["src/games/pinball.rs"], scene: scene("flipping"), ...phone, seconds: 16, poster: 0.4 },
     S36: { source: ["src/games/span.rs", "src/games/span/plan.rs", "src/games/span/model.rs"], scene: scene("crossing"), ...phone, seconds: 15, poster: 0.72 },
+    S40: { source: ["src/games/parking/mod.rs", "src/games/parking/cab.rs", "src/games/parking/drive.rs", "src/games/parking/lots.rs", "src/stage/semi/mod.rs", "src/painter/cab.rs"], scene: scene("docking"), ...phone, seconds: 24, poster: 0.35 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

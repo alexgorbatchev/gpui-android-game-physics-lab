@@ -2,6 +2,7 @@
 
 mod die;
 mod light;
+mod semi;
 mod sky;
 mod truck;
 
@@ -116,6 +117,7 @@ pub struct Stage {
     /// These models and their lighting are made on first use.
     dice: Option<die::Dice>,
     truck: Option<truck::Truck>,
+    semi: Option<semi::Semi>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -314,6 +316,7 @@ impl Stage {
             clumps: Vec::new(),
             dice: None,
             truck: None,
+            semi: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -352,6 +355,9 @@ impl Stage {
         self.strip(0);
         if let Some(dice) = &mut self.dice {
             dice.clear(self.app.world_mut());
+        }
+        if let Some(semi) = &mut self.semi {
+            semi.clear(self.app.world_mut());
         }
         if let Some(heavens) = self.heavens.take() {
             self.app.world_mut().despawn(heavens.stars);
@@ -546,6 +552,9 @@ impl Stage {
         if let (Some(truck), Some(car)) = (&self.truck, sim.car()) {
             truck.suspend(world, sim, car, tweaks.shadows);
         }
+        if let Some(semi) = &mut self.semi {
+            semi.follow(world, sim);
+        }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
             let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
@@ -561,7 +570,7 @@ impl Stage {
                 transform.rotation = turn;
             }
             let slot = palette::slot(sim, body, tweaks);
-            if slot != *worn && !globe {
+            if slot != *worn && !globe && semi::part(sim, body).is_none() {
                 *worn = slot;
                 let paint = match (&mut self.dice, sim.bodies[body].shape) {
                     (Some(dice), Shape::Die(_)) => dice.paint(world, slot),
@@ -627,11 +636,18 @@ impl Stage {
             Scene::Dice => [(eye.z - 7.0).max(0.1), eye.z + 3.0],
             // From the side, a wide river is seen from far away.
             Scene::Span if still => [(eye.z - 25.0).max(0.1), eye.z + 25.0],
+            Scene::Parking => {
+                // The eye is high over it. In steps, or the shadows would crawl as it moves.
+                let high = (eye.y / 12.0).ceil() * 12.0;
+                [(high * 0.55 - 8.0).max(0.1), (high * 1.7).max(50.0)]
+            }
             _ => [0.1, 60.0],
         };
         let bright = match sim.scene {
             Scene::Dice => ROOMLIGHT,
             Scene::Car => 4_500.0,
+            Scene::Parking if semi::night(sim) => semi::MOON,
+            Scene::Parking => semi::SUN,
             _ => FULL_LIGHT,
         };
         let mut suns = world.query::<(
@@ -718,6 +734,13 @@ impl Stage {
             self.props.push((part, color as usize));
             return;
         }
+        if let Some(part) = semi::part(sim, body) {
+            let world = self.app.world_mut();
+            let semi = self.semi.get_or_insert_with(|| semi::Semi::new(world));
+            let prop = semi.spawn(world, sim, body, part);
+            self.props.push((prop, color as usize));
+            return;
+        }
         if let (Shape::Cuboid(half), true) = (shape, fixed)
             && sim.scene == Scene::Dice
         {
@@ -734,7 +757,7 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..)) => {
+            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Semi(_)) => {
                 (self.clump(shape), Vec3::ONE)
             }
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
@@ -801,6 +824,7 @@ impl Stage {
         let light = match sim.scene {
             Scene::Dice => self.dice.as_ref().map(|dice| &dice.room),
             Scene::Car => self.truck.as_ref().map(|truck| &truck.sky),
+            Scene::Parking => self.semi.as_ref().map(|semi| semi.sky(semi::night(sim))),
             _ => None,
         };
         let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();
