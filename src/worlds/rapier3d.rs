@@ -190,7 +190,12 @@ impl Rapier {
         for shock in truck.shocks {
             let a = self.bodies[truck.chassis];
             let b = self.bodies[shock.arm];
-            let spring = SpringJointBuilder::new(shock.free_length(), 1000.0, 140.0)
+            // A truck in a race rides on springs that are twice as stiff, or it wallows.
+            let (length, stiff, damping) = match truck.slim {
+                true => (shock.span.length() + 0.065, 2000.0, 170.0),
+                false => (shock.free_length(), 1000.0, 140.0),
+            };
+            let spring = SpringJointBuilder::new(length, stiff, damping)
                 .local_anchor1(shock.top)
                 .local_anchor2(shock.foot)
                 .contacts_enabled(false);
@@ -218,13 +223,27 @@ impl Rapier {
             None => {}
             Some(Machine::Cars(cars)) => {
                 for car in cars {
+                    let wheels = car
+                        .wheels
+                        .map(|k| world.bodies[self.bodies[k]].translation());
                     let chassis = &mut world.bodies[self.bodies[car.chassis]];
                     if car.to != Vec3::ZERO {
                         chassis.wake_up(true);
                     }
                     let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
                     let targets = car.targets(dt, speed);
+                    let frame = rig::Motion {
+                        at: chassis.translation(),
+                        turn: chassis.position().rotation,
+                        velocity: chassis.linvel(),
+                        spin: chassis.angvel(),
+                    };
+                    if let Some((push, spin)) = car.steady(dt, frame, wheels) {
+                        chassis.set_linvel(frame.velocity + push, false);
+                        chassis.set_angvel(frame.spin + spin, false);
+                    }
                     let torque = if targets.braking { 46.0 } else { 32.0 } + targets.extra_torque;
+                    let torque = torque * targets.share;
                     for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                         if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
                             hinge

@@ -15,16 +15,30 @@ use crate::{
 const COUNT: usize = 5;
 /// Half the size of a die.
 const HALF: f32 = 0.64;
-/// How far the sides stand out, and how high a die may jump.
+/// How far the sides stand out.
 const TALL: f32 = 1.3;
-const ROOF: f32 = 4.2;
+/// How far toward the eye the hardest flick throws them, as a share of the way.
+const ROOF: f32 = 0.55;
+/// How high a tap throws them, as a share of that, and the least that a flick does.
+const TAPPED: f32 = 0.6;
+const LEAST: f32 = 0.35;
+/// A finger this fast, in points a second, throws them all the way up, and so does a shake this
+/// hard, in m/s².
+const SWIFT: f32 = 2200.0;
+const FIERCE: f32 = 38.0;
+/// A finger that went less far than this, in points, tapped.
+const TAP: f32 = 14.0;
+/// How far back to look for how fast a finger is, in seconds.
+const LATELY: f32 = 0.08;
+/// How fast a flick sends them the way the finger went, in m/s.
+const ALONG: f32 = 6.0;
 /// How many times as fast as they should they fall, so that they move like small ones.
 const QUICK: f32 = 3.2;
 /// How many times more than that a shake moves them. A hand moves a phone by a few centimeters.
 const RATTLE: f32 = 4.0;
 /// A shake this hard, in m/s², throws up dice that lie on the floor, so often a second.
 const HARD: f32 = 9.0;
-const OFTEN: f32 = 7.0;
+const OFTEN: f32 = 25.0;
 /// The phone gets used to a new way of being held in so many seconds.
 const DRIFT: f32 = 1.2;
 /// A roll begins once the dice move this fast, and ends once they stay slower than that for a
@@ -42,7 +56,13 @@ struct Roller {
     hold: Hold,
     ear: Ear,
     tilts: bool,
-    toss: bool,
+    /// How high to throw them in the next step, and which way.
+    toss: Option<(f32, Vec2)>,
+    /// Seconds since the scene began, and where the finger was when.
+    clock: f32,
+    path: Vec<(f32, Vec2)>,
+    /// How well each die flies: the share it gets of the height of a throw.
+    lifts: [f32; COUNT],
     /// How long they have been still, unless they did not roll since they were last read.
     rolling: Option<f32>,
     rolls: u32,
@@ -118,7 +138,10 @@ pub fn build(height: f32) -> (Recipe, Box<dyn Game>) {
         hold: Hold::default(),
         ear: Ear::default(),
         tilts: false,
-        toss: false,
+        toss: None,
+        clock: 0.0,
+        path: Vec::new(),
+        lifts: [1.0; COUNT],
         rolling: Some(0.0),
         rolls: 0,
         faces: Vec::new(),
@@ -158,6 +181,70 @@ fn name(faces: &[u8]) -> Option<&'static str> {
 }
 
 impl Roller {
+    /// How high the hardest flick throws a die.
+    fn roof(&self) -> f32 {
+        ROOF * self.hold.sight(tray::screen(self.height)).at.length()
+    }
+
+    /// Where the middle of a die may be that is `high` up. The higher it flies, the less the eye
+    /// sees around it, and it should stay before the tray.
+    fn bounds(&self, high: f32) -> (Vec2, Vec2) {
+        let (low, top) = inside(self.height);
+        let share = 1.0 - high * ROOF / self.roof();
+        let room = Vec2::splat(HALF);
+        let middle = (low + top) / 2.0 * share;
+        // In a very low window there is no room at all.
+        let half = ((top - low) / 2.0 * share - room).max(Vec2::ZERO);
+        (middle - half, middle + half)
+    }
+
+    /// Throws one so that it gets up to `share` of the roof, about.
+    fn throw(&mut self, field: &mut Field, which: usize, share: f32, along: Vec2, pull: f32) {
+        let lift = 0.65 + 0.35 * self.luck.unit();
+        self.lifts[which] = lift;
+        let up = (2.0 * pull * self.roof() * share * lift).sqrt();
+        // It gets there while the eye still sees it.
+        let at = field.world.pose(self.dice[which]).0.truncate();
+        let (low, high) = self.bounds(up * up / (2.0 * pull));
+        let inward = (at.clamp(low, high) - at) * pull / up;
+        let mut any = |most: f32| self.luck.spread(most);
+        let to = (along + inward + Vec2::new(any(2.0), any(2.0))).extend(up);
+        let spin = along.perp().extend(0.0) * -2.0 + Vec3::new(any(16.0), any(16.0), any(16.0));
+        field.world.push(self.dice[which], to);
+        field.world.spin(self.dice[which], spin);
+    }
+
+    /// Keeps a die below the roof and on the screen.
+    fn mind(&self, field: &mut Field, k: usize, pull: f32) {
+        let ((at, turn), speed) = (field.world.pose(k), field.world.velocity(k));
+        let mut to = speed;
+        // No faster than gets it there, so it slows down on the way like anything thrown.
+        let most = (2.0 * pull * (self.roof() - at.z).max(0.0)).sqrt();
+        to.z = to.z.min(most);
+        let flat = at.truncate();
+        if at.z > TALL + HALF {
+            let (low, high) = self.bounds(at.z);
+            for way in 0..2 {
+                let out = flat[way] - flat[way].clamp(low[way], high[way]);
+                if out * to[way] > 0.0 {
+                    to[way] *= -0.4;
+                }
+                to[way] -= out * 0.8;
+            }
+        }
+        if to != speed {
+            field.world.push(k, to);
+        }
+        // Over the side, or through it.
+        let (low, high) = self.bounds(0.0);
+        let back = flat.clamp(low, high);
+        if flat.distance(back) > HALF || at.z < -0.5 {
+            let high = at.z.clamp(HALF, self.roof());
+            field.world.place(k, back.extend(high), turn);
+            field.world.push(k, ((back - flat) * 3.0).extend(0.0));
+        }
+    }
+
     /// Reads the dice once they lie still.
     fn read(&mut self, field: &mut Field, dt: f32) {
         let fastest = self
@@ -211,42 +298,38 @@ impl Game for Roller {
         let shake = pull - Vec3::NEG_Z * EARTH;
         let hard = shake.length() > HARD;
         let rattle = if hard { shake * RATTLE } else { Vec3::ZERO };
-        let pull = (pull + rattle) * QUICK * gravity / EARTH;
+        // Whatever presses them to the floor would only cut their flight short.
+        let rattle = rattle.with_z(rattle.z.max(0.0));
+        let quick = QUICK * gravity / EARTH;
+        // What a throw works against. Without gravity they still need some speed.
+        let weight = (pull.length() * quick).max(8.0);
+        let pull = (pull + rattle) * quick;
         self.hold.look(pull, dt);
         self.hold.tilt(field, pull);
-        if std::mem::take(&mut self.toss) {
-            for &k in &self.dice {
-                let mut any = |most: f32| self.luck.spread(most);
-                let to = Vec3::new(any(11.0), any(11.0), 13.0 + any(3.0));
-                let spin = Vec3::new(any(16.0), any(16.0), any(16.0));
-                field.world.push(k, to);
-                field.world.spin(k, spin);
+        self.clock += dt;
+        if let Some((share, along)) = self.toss.take() {
+            for which in 0..COUNT {
+                self.throw(field, which, share, along, weight);
             }
             field.thump(0.6);
         }
-        let (low, high) = inside(self.height);
-        for &k in &self.dice {
-            let (at, turn) = field.world.pose(k);
-            let speed = field.world.velocity(k);
-            if at.z > ROOF && speed.z > 0.0 {
-                field.world.push(k, speed.with_z(-speed.z * 0.3));
+        let share = (shake.length() / FIERCE).clamp(LEAST, 1.0);
+        for which in 0..COUNT {
+            let k = self.dice[which];
+            let (at, rise) = (field.world.pose(k).0, field.world.velocity(k).z);
+            if hard && at.z < HALF * 1.8 && rise < 3.0 {
+                if self.luck.unit() < OFTEN * dt {
+                    self.throw(field, which, share, Vec2::ZERO, weight);
+                }
+            } else if hard && at.z < 4.0 && rise > 3.0 {
+                // The shake got harder since it left the floor.
+                let up = (2.0 * weight * self.roof() * share * self.lifts[which]).sqrt();
+                let speed = field.world.velocity(k);
+                if up > rise {
+                    field.world.push(k, speed.with_z(up));
+                }
             }
-            if hard && at.z < HALF * 1.8 && self.luck.unit() < OFTEN * dt {
-                let mut any = |most: f32| self.luck.spread(most);
-                let up = Vec3::new(any(5.0), any(5.0), 9.0 + any(3.0));
-                let spin = Vec3::new(any(15.0), any(15.0), any(15.0));
-                field.world.push(k, up);
-                field.world.spin(k, spin);
-            }
-            // Over the side, or through it.
-            let flat = at.truncate();
-            let back = flat.clamp(low + Vec2::splat(HALF), high - Vec2::splat(HALF));
-            if flat.distance(back) > HALF || at.z < -0.5 {
-                field
-                    .world
-                    .place(k, back.extend(at.z.clamp(HALF, ROOF)), turn);
-                field.world.push(k, ((back - flat) * 3.0).extend(0.0));
-            }
+            self.mind(field, k, weight);
         }
         let knock = self.ear.listen(field, &self.dice, pull, dt);
         if knock > 2.5 {
@@ -260,7 +343,32 @@ impl Game for Roller {
     }
 
     fn press(&mut self) {
-        self.toss = true;
+        self.path = vec![(self.clock, Vec2::ZERO)];
+    }
+
+    fn aim(&mut self, by: Vec2, _yaw: f32) {
+        self.path.push((self.clock, by));
+    }
+
+    fn release(&mut self, _field: &mut Field) {
+        let path = std::mem::take(&mut self.path);
+        let Some(&(_, end)) = path.last() else { return };
+        self.toss = Some(if path.iter().all(|(_, by)| by.length() < TAP) {
+            (TAPPED, Vec2::ZERO)
+        } else {
+            // Where the finger was a moment ago tells how fast it left.
+            let since = self.clock - LATELY;
+            let from = path.iter().rev().find(|(when, _)| *when <= since);
+            let &(when, start) = from.unwrap_or(&path[0]);
+            let speed = (end - start) / (self.clock - when).max(1.0 / 60.0);
+            let share = (speed.length() / SWIFT).clamp(LEAST, 1.0);
+            let along = Vec2::new(speed.x, -speed.y).normalize_or_zero() * ALONG * share;
+            (share, along)
+        });
+    }
+
+    fn cancel(&mut self) {
+        self.path.clear();
     }
 
     fn view(&self) -> (Vec3, f32) {
@@ -283,8 +391,8 @@ impl Game for Roller {
         let total: u32 = self.faces.iter().map(|&face| u32::from(face)).sum();
         let hint = match self.rolling {
             Some(_) => None,
-            None if self.rolls < 2 && self.tilts => Some("Shake the phone, or tap.".into()),
-            None if self.rolls < 2 => Some("Tap to roll.".into()),
+            None if self.rolls < 2 && self.tilts => Some("Shake the phone, or flick up.".into()),
+            None if self.rolls < 2 => Some("Flick to throw, tap to roll.".into()),
             None => name(&self.faces).map(Into::into),
         };
         Hud {

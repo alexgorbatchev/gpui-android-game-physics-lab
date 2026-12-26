@@ -142,7 +142,7 @@ impl Painter<'_> {
             if !(own || built) {
                 continue;
             }
-            let (at, turn) = self.sim.pose(k);
+            let (at, turn) = self.sim.shown(k);
             let slot = palette::slot(self.sim, k, self.tweaks);
             let corner = |x: f32, y: f32| self.flat((at + turn * Vec3::new(x, y, 0.0)).truncate());
             match body.shape {
@@ -273,7 +273,7 @@ impl Painter<'_> {
                 if body.fixed || velocity.length_squared() < 0.02 {
                     continue;
                 }
-                let at = self.sim.pose(k).0;
+                let at = self.sim.shown(k).0;
                 let tip = self.place(at + velocity * 0.12);
                 if let (Some(at), Some(tip)) = (self.place(at), tip) {
                     arrows.line(at, tip, 1.5);
@@ -383,7 +383,7 @@ impl Painter<'_> {
 
     /// The box around a body before it turned, drawn as it lies now.
     fn frame(&self, body: usize, half: Vec3, batch: &mut Batch) {
-        let (at, turn) = self.sim.pose(body);
+        let (at, turn) = self.sim.shown(body);
         let corner = |k: usize| {
             let side = |bit: usize| if k >> bit & 1 == 1 { 1.0 } else { -1.0 };
             let depth = if self.sim.engine.space() == Space::Flat {

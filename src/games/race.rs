@@ -295,9 +295,13 @@ impl Race {
     /// What the eye looks at: a spot between the truck and the lane ahead of it.
     fn look(&self) -> Vec3 {
         let own = &self.racers[0].place;
-        let far = (6.0 + own.speed().max(0.0) * 0.7) / self.track.step;
-        let ahead = self.track.stations[self.track.on(own.station, far as isize)];
-        let ahead = Vec3::new(ahead.at.x, own.at.y, ahead.at.y);
+        let station = self.track.stations[own.station];
+        let past = (Vec2::new(own.at.x, own.at.z) - station.at).dot(station.along);
+        // The stations are too far apart to go from one to the next.
+        let far = (6.0 + own.speed().max(0.0) * 0.7 + past) / self.track.step;
+        let spot = |by: f32| self.track.stations[self.track.on(own.station, by as isize)].at;
+        let ahead = spot(far.floor()).lerp(spot(far.floor() + 1.0), far - far.floor());
+        let ahead = Vec3::new(ahead.x, own.at.y, ahead.y);
         let lead = (ahead - own.at).clamp_length_max(18.0);
         // Off the lane there is nothing to see ahead but the truck.
         let lead = lead * (1.0 - self.racers[0].off).max(0.0);

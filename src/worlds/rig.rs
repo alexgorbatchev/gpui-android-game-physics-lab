@@ -27,6 +27,14 @@ pub struct Gear {
     pull: f32,
     kick: f32,
     bite: f32,
+    /// How quickly the front wheels follow the stick, a second.
+    quick: f32,
+    /// How far a stick is pushed to a side before it counts, as a share of the whole way.
+    slack: f32,
+    /// How hard it brakes once the stick is let go of, as a share of all its brakes.
+    coast: f32,
+    /// Whether it is helped to stay on its course.
+    steady: bool,
 }
 
 /// For climbing about among crates.
@@ -40,19 +48,33 @@ const CRAWL: Gear = Gear {
     pull: 0.0,
     kick: 24.0,
     bite: 0.0,
+    quick: 10.0,
+    slack: SLACK,
+    coast: 1.0,
+    steady: false,
 };
 /// For a race track.
 pub const RACE: Gear = Gear {
-    cornering: 15.0,
+    cornering: 26.0,
     drive: 16.0,
     boost: 8.0,
     ease: 0.25,
     reverse: 6.0,
-    roll: 7.0,
+    roll: 10.0,
     pull: 24.0,
     kick: 24.0,
     bite: 34.0,
+    quick: 30.0,
+    slack: 0.08,
+    coast: 0.4,
+    steady: true,
 };
+/// How quickly a frame in a race takes up the turn that its front wheels ask for, and how quickly
+/// it stops sliding to a side, a second.
+const TURNS: f32 = 18.0;
+const HOLDS: f32 = 18.0;
+/// The same for how it comes back onto its wheels when it tips.
+const RIGHTS: f32 = 10.0;
 /// How far a stick is pushed before it counts, as a share of the whole way.
 const SLACK: f32 = 0.14;
 /// A walker's top speed, in m/s.
@@ -66,10 +88,10 @@ fn drive(gear: &Gear, speed: f32, stick: Vec3) -> (f32, f32) {
     // A stick goes round in a circle. Halfway between two directions it is all the way in both.
     let most = stick.x.abs().max(stick.z.abs());
     let scale = stick.length().min(1.0) / most.max(1e-3);
-    let [side, ahead] = [stick.x, stick.z].map(|part| {
+    let [side, ahead] = [(stick.x, gear.slack), (stick.z, SLACK)].map(|(part, slack)| {
         // A thumb that means straight ahead is never quite straight.
         let part = part * scale;
-        ((part.abs() - SLACK).max(0.0) / (1.0 - SLACK)).copysign(part)
+        ((part.abs() - slack).max(0.0) / (1.0 - slack)).copysign(part)
     });
     let lock = most_lock(gear, speed);
     // It slows down for a sharp turn.
@@ -95,11 +117,11 @@ pub fn hold(gear: &Gear, speed: f32, angle: f32, goal: f32) -> Vec3 {
         goal / gear.drive
     };
     let ahead = (pedal / (1.0 - gear.ease * side.abs())).clamp(-1.0, 1.0);
-    let past = |part: f32| match part {
+    let past = |part: f32, slack: f32| match part {
         0.0 => 0.0,
-        part => (part.abs() * (1.0 - SLACK) + SLACK).copysign(part),
+        part => (part.abs() * (1.0 - slack) + slack).copysign(part),
     };
-    let to = Vec3::new(past(side), 0.0, past(ahead));
+    let to = Vec3::new(past(side, gear.slack), 0.0, past(ahead, SLACK));
     // From the square back to the circle that a stick goes round in.
     to.normalize_or_zero() * to.abs().max_element()
 }
@@ -118,14 +140,26 @@ pub struct Motors {
     pub spin: [usize; 4],
     pub steer: [usize; 2],
     pub to: Vec3,
+    pub wheels: [usize; 4],
     gear: Gear,
     lock: f32,
+}
+
+/// How a frame moves.
+#[derive(Clone, Copy, Debug)]
+pub struct Motion {
+    pub at: Vec3,
+    pub turn: Quat,
+    pub velocity: Vec3,
+    pub spin: Vec3,
 }
 
 pub struct Targets {
     pub angles: [f32; 2],
     pub rates: [f32; 4],
     pub braking: bool,
+    /// How much of its torque a wheel may use, as a share.
+    pub share: f32,
     /// Added torque at each wheel, in newton meters.
     pub extra_torque: f32,
 }
@@ -137,14 +171,53 @@ impl Motors {
             spin: truck.spin,
             steer: truck.front.map(|hub| hub.steer),
             to: Vec3::ZERO,
+            wheels: truck.wheels,
             gear: if truck.slim { RACE } else { CRAWL },
             lock: 0.0,
         }
     }
 
+    /// What keeps a truck in a race on its course: how much to add to the velocity and the spin
+    /// of its frame, with its wheels at `wheels`. Tires alone answer late and drift, which no
+    /// thumb can correct in time.
+    pub fn steady(&self, dt: f32, frame: Motion, wheels: [Vec3; 4]) -> Option<(Vec3, Vec3)> {
+        if !self.gear.steady {
+            return None;
+        }
+        let Motion { at, turn, .. } = frame;
+        // Wheels hang down in the air, where nothing helps.
+        let bears = |k: usize| {
+            let hangs = truck::seat(k).y - (turn.inverse() * (wheels[k] - at)).y;
+            (1.0 - (hangs - 0.02) / 0.08).clamp(0.0, 1.0)
+        };
+        let loaded = (0..4).map(bears).sum::<f32>() / 4.0;
+        let [left, up, ahead] = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| turn * axis);
+        let speed = frame.velocity.dot(ahead);
+        let goal = self.lock.tan() / WHEELBASE * speed;
+        let turns = (goal - frame.spin.dot(up)) * (1.0 - (-dt * TURNS).exp());
+        // The rear wheels go where they point, and the frame's middle swings out ahead of them.
+        let drift = frame.velocity.dot(left) - goal * truck::HALF_BASE;
+        let most = self.gear.cornering * dt;
+        let slides = (-drift * (1.0 - (-dt * HOLDS).exp())).clamp(-most, most);
+        // It never tips over for long, wherever it comes down.
+        let rights = |tilt: f32, free: f32, rate: f32| {
+            let past = tilt.abs() - free;
+            let share = (past / 0.2).clamp(0.0, 1.0) * (1.0 - (-dt * RIGHTS).exp());
+            (-(past * RIGHTS).min(5.0).copysign(tilt) - rate) * share
+        };
+        let roll = rights(left.y.atan2(up.y), 0.2, frame.spin.dot(ahead));
+        let nose = rights(
+            (-ahead.y).clamp(-1.0, 1.0).asin(),
+            0.45,
+            frame.spin.dot(left),
+        );
+        let spin = up * turns * loaded + ahead * roll + left * nose;
+        Some((left * slides * loaded, spin))
+    }
+
     pub fn targets(&mut self, dt: f32, speed: f32) -> Targets {
         let (lock, pedal) = drive(&self.gear, speed, self.to);
-        self.lock += (lock - self.lock) * (dt * 10.0).min(1.0);
+        self.lock += (lock - self.lock) * (1.0 - (-dt * self.gear.quick).exp());
         let bend = self.lock.tan() / WHEELBASE;
         // Ackermann steering. Aim the two front wheels around the same center on the
         // rear axle line, letting the outside wheels cover more ground.
@@ -163,6 +236,7 @@ impl Motors {
             angles,
             rates,
             braking,
+            share: if pedal == 0.0 { self.gear.coast } else { 1.0 },
             extra_torque: match braking {
                 true => self.gear.bite,
                 false => self.gear.pull + self.gear.kick * boost,

@@ -112,6 +112,12 @@ pub struct Sim {
     world: Box<dyn World>,
     grab: Option<Grab>,
     owed: f32,
+    /// Where all bodies were a step ago, and where the eye of the game looked.
+    before: Vec<(Vec3, Quat)>,
+    gazed: Option<(Vec3, f32)>,
+    /// How far the picture is from there to where they are now, from 0 to 1. A screen that is
+    /// not in step with the engine would show them jerk along otherwise.
+    blend: f32,
     dice: Dice,
     height: f32,
 }
@@ -200,6 +206,9 @@ impl Sim {
             world,
             grab: None,
             owed: 0.0,
+            before: Vec::new(),
+            gazed: None,
+            blend: 1.0,
             dice: Dice(0x1234_5678),
             height,
         }
@@ -281,9 +290,19 @@ impl Sim {
             let start = Instant::now();
             let next = *at + elapsed * tweaks.speed / *dt;
             let length = *steps as f32 + 1.0;
-            self.tape_jumped |= next >= length;
+            let looped = next >= length;
+            let from = *at as u32;
             *at = next % length;
-            self.world.seek(*at as u32);
+            let (to, part) = (*at as u32, at.fract());
+            self.tape_jumped |= looped;
+            if looped {
+                self.before.clear();
+            } else if to > from {
+                self.world.seek(to - 1);
+                self.keep();
+            }
+            self.world.seek(to);
+            self.blend = part;
             return Tick {
                 cost: start.elapsed().as_secs_f32() * 1000.0,
                 ..Tick::default()
@@ -297,9 +316,13 @@ impl Sim {
         self.owed -= due as f32 * dt;
         let steps = due.min(MOST_STEPS * pace as u32);
         let start = Instant::now();
-        for _ in 0..steps {
+        for k in 0..steps {
+            if k + 1 == steps {
+                self.keep();
+            }
             self.step(dt, tweaks);
         }
+        self.blend = if self.glides() { self.owed / dt } else { 1.0 };
         Tick {
             steps,
             dropped: due - steps,
@@ -307,7 +330,24 @@ impl Sim {
         }
     }
 
+    /// Whether bodies are drawn between two steps. An eye that a game moves itself goes from step
+    /// to step, and they go along with it.
+    fn glides(&self) -> bool {
+        let game = self.game.as_ref();
+        game.is_none_or(|game| game.sight().is_none())
+    }
+
+    /// Remembers where everything is before a step.
+    fn keep(&mut self) {
+        let world = &self.world;
+        self.before.clear();
+        self.before
+            .extend((0..self.bodies.len()).map(|body| world.pose(body)));
+        self.gazed = self.game.as_ref().map(|game| game.view());
+    }
+
     pub fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        self.blend = 1.0;
         if let Tape::Playing { at, steps, .. } = &mut self.tape {
             *at = (at.floor() + 1.0) % (*steps as f32 + 1.0);
             self.tape_jumped |= *at == 0.0;
@@ -474,9 +514,26 @@ impl Sim {
         self.world.pose(body)
     }
 
+    /// Where a body is between the last two steps, by the time that went by since.
+    fn midway(&self, body: usize) -> (Vec3, Quat) {
+        let (at, turn) = self.pose(body);
+        let Some(&(from, turned)) = self.before.get(body).filter(|_| self.blend < 1.0) else {
+            return (at, turn);
+        };
+        // What was put somewhere else did not travel there.
+        let far = at.distance(from);
+        if far > 0.25 && far > self.velocity(body).length() * 0.1 {
+            return (at, turn);
+        }
+        (
+            from.lerp(at, self.blend),
+            turned.slerp(turn, self.blend).normalize(),
+        )
+    }
+
     /// Where a body is drawn, which a game may tilt for looks.
     pub fn shown(&self, body: usize) -> (Vec3, Quat) {
-        let (at, turn) = self.pose(body);
+        let (at, turn) = self.midway(body);
         let game = self.game.as_ref();
         (at, game.map_or(turn, |game| game.shown(body, turn)))
     }
@@ -530,6 +587,7 @@ impl Sim {
     pub fn scrub(&mut self, share: f32) {
         if let Tape::Playing { at, steps, .. } = &mut self.tape {
             self.tape_jumped = true;
+            self.blend = 1.0;
             *at = (share.clamp(0.0, 1.0) * *steps as f32).round();
             self.world.seek(*at as u32);
         }
@@ -538,6 +596,7 @@ impl Sim {
     /// Leaves the recording and goes on from where the scene was when it ended.
     pub fn resume(&mut self) {
         self.world.resume();
+        self.blend = 1.0;
         self.tape_jumped = true;
         self.tape = Tape::Off;
     }
@@ -591,14 +650,18 @@ impl Sim {
         // Above the middle, so that scenes sit in the lower half of the screen, clear of the
         // stats.
         if let Some(game) = &self.game {
-            return game.view();
+            let (at, near) = game.view();
+            return match self.gazed.filter(|_| self.blend < 1.0) {
+                Some((from, _)) if from.distance(at) < 1.5 => (from.lerp(at, self.blend), near),
+                _ => (at, near),
+            };
         }
         let still = (Vec3::Y * 5.0, 1.0);
         if self.scene == Scene::Contraption {
             return (Vec3::Y * 7.6, 0.75);
         }
         let Some(rig) = &self.rig else { return still };
-        let at = |lead: usize| self.world.pose(lead).0;
+        let at = |lead: usize| self.midway(lead).0;
         match rig {
             // As the eye comes in, look at the truck itself. Keeping the two meters of
             // headroom would take it below the bottom of a short screen.
@@ -619,7 +682,7 @@ impl Sim {
         let Some(Rig::Car(truck)) = &self.rig else {
             return None;
         };
-        let back = self.world.pose(truck.chassis).1 * Vec3::NEG_Z;
+        let back = self.midway(truck.chassis).1 * Vec3::NEG_Z;
         let speed = self.world.velocity(truck.chassis).length();
         (back.y.abs() < 0.9).then(|| (back.x.atan2(back.z), speed))
     }
@@ -662,7 +725,7 @@ impl Sim {
             .iter()
             .flat_map(|pulley| {
                 let end = |side: usize| {
-                    let (at, turn) = self.world.pose(pulley.weights[side]);
+                    let (at, turn) = self.midway(pulley.weights[side]);
                     at + turn * pulley.knots[side]
                 };
                 let [left, right] = pulley.over;
@@ -769,7 +832,7 @@ impl Sim {
     pub fn grabbed(&self) -> Option<[Vec3; 2]> {
         let grab = self.grab.as_ref()?;
         let at = match &grab.held {
-            Held::Body(k) | Held::Hand(k) => self.world.pose(*k).0,
+            Held::Body(k) | Held::Hand(k) => self.midway(*k).0,
             Held::Soft(clutch) => self.world.held(clutch).unwrap_or(grab.at),
         };
         Some([at, grab.target])

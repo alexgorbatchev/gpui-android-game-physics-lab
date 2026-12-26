@@ -40,6 +40,8 @@ const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
 const CHASE: f32 = 5.0;
 /// How quickly it comes around behind a car that goes at least this many m/s, per second.
 const TRAIL: f32 = 2.6;
+/// The same in a race, where the next turn comes sooner.
+const RACING: f32 = 4.0;
 const BRISK: f32 = 3.0;
 
 /// How near a finger must land to the ball it plays, in points.
@@ -137,6 +139,8 @@ pub struct Lab {
     orbit: Orbit,
     /// What the 3D eye looks at, and how near it stands.
     view: (Vec3, f32),
+    /// Where it was asked to look in the last frame.
+    wanted: Vec3,
     camera: Camera,
     hold: Hold,
     /// How far the finger that turns the eye went, in points.
@@ -165,6 +169,7 @@ impl Lab {
         Self {
             sim,
             view,
+            wanted: view.0,
             tool: Tool::Grab,
             paused: false,
             show_stats: !scene.tall(),
@@ -322,6 +327,7 @@ impl Lab {
         self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
         self.sim.feel = feel;
         self.view = self.sim.view(self.tweaks.zoom);
+        self.wanted = self.view.0;
         // Another try is seen as the last one was, but a car faces the way it did at first.
         if !same && (left || placed(&self.sim)) || self.sim.behind().is_some() {
             self.orbit = self.sim.orbit();
@@ -472,6 +478,20 @@ impl Lab {
         self.sim.lean(lean, self.orbit.yaw);
     }
 
+    /// Moves the eye toward what it follows.
+    fn chase(&mut self, dt: f32) {
+        let (to, near) = self.sim.view(self.tweaks.zoom);
+        let from = std::mem::replace(&mut self.wanted, to);
+        if dt > 0.0 {
+            // As if what it follows went there evenly. However long each frame takes, the eye
+            // then stays as far behind.
+            let behind = (to - from) / (dt * CHASE);
+            let at = to - behind + (self.view.0 - from + behind) * (-dt * CHASE).exp();
+            self.view.0 = at;
+        }
+        self.view.1 = near;
+    }
+
     /// Swings the eye around behind a car that drives. Around one that stands still, it stays
     /// where a finger turned it.
     fn trail(&mut self, dt: f32) {
@@ -480,7 +500,11 @@ impl Lab {
             return;
         };
         // Slowly at first, so that setting off does not jerk it around.
-        let share = 1.0 - (-dt * TRAIL * ((speed - 0.5) / BRISK).clamp(0.0, 1.0)).exp();
+        let trail = match self.sim.scene {
+            Scene::Race => RACING,
+            _ => TRAIL,
+        };
+        let share = 1.0 - (-dt * trail * ((speed - 0.5) / BRISK).clamp(0.0, 1.0)).exp();
         let off = (yaw - self.orbit.yaw + PI).rem_euclid(TAU) - PI;
         self.orbit.yaw += off * share;
     }
@@ -549,13 +573,6 @@ impl Lab {
             // Paused, what is new still needs its first step to show.
             self.single = self.paused;
         }
-        let (focus, near) = self.sim.view(self.tweaks.zoom);
-        let share = 1.0 - (-interval.as_secs_f32() * CHASE).exp();
-        self.view = (self.view.0.lerp(focus, share), near);
-        self.trail(interval.as_secs_f32());
-        let game = self.sim.game.as_ref();
-        let front = game.and_then(|game| game.frame());
-        let sight = game.and_then(|game| game.sight());
         self.steer();
         self.touch(vec(bounds.origin), area, window);
 
@@ -569,10 +586,17 @@ impl Lab {
             let elapsed = interval.min(Duration::from_millis(250));
             self.sim.advance(elapsed.as_secs_f32(), &self.tweaks)
         };
+        // Where everything is now decides where the eye goes, or one of them would jerk.
+        self.chase(interval.as_secs_f32());
+        self.trail(interval.as_secs_f32());
         // A seek or loop can move the truck the whole length of the course.
         if std::mem::take(&mut self.sim.tape_jumped) && self.sim.car().is_some() {
             self.view = self.sim.view(self.tweaks.zoom);
+            self.wanted = self.view.0;
         }
+        let game = self.sim.game.as_ref();
+        let front = game.and_then(|game| game.frame());
+        let sight = game.and_then(|game| game.sight());
         self.camera = match (front, sight) {
             (Some(half), _) => Camera::front(area, half, self.tweaks.zoom),
             (None, Some(sight)) => Camera::free(area, sight, self.tweaks.zoom),

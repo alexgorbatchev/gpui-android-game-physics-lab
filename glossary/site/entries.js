@@ -511,14 +511,15 @@ export const entries = [
     code: "S31",
     name: "Dice",
     description:
-      "A toy with five dice in a tray. They look like polished ivory ones, with round edges, drilled black pips and a red one, on green felt in a walnut tray, and reflect a window. Shaking the phone or tapping rolls them. Once they lie still, the line at the top shows their total, and the strip at the bottom names a pair, a straight, a full house and the like. A die that leans on another is thrown again. Rapier, Box3D and Avian have it.",
+      "A toy with five dice in a tray. They look like polished ivory ones, with round edges, drilled black pips and a red one, on green felt in a walnut tray, and reflect a window. Flicking the phone or a finger throws them up toward the eye, the harder the higher, up to about half the way. Shaking or a tap rolls them too. Once they lie still, the line at the top shows their total, and the strip at the bottom names a pair, a straight, a full house and the like. A die that leans on another is thrown again. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Count", "Five; the player could choose."],
       ["Material", "Opaque ivory; they could be clear red casino dice with sharp edges."],
       ["Shake", "A firm one rolls them; a softer one could do."],
+      ["Height", "The hardest flick makes them look twice as large as on the felt; higher would fill the screen."],
       ["Keep", "Every roll takes all five; a tap could hold one back."],
     ],
-    keywords: "toy dice roll shake throw random total pair straight full house yahtzee accelerometer haptic 3d",
+    keywords: "toy dice roll shake flick toss throw height random total pair straight full house yahtzee accelerometer haptic 3d",
     clip: true,
   },
   {
@@ -566,6 +567,7 @@ export const entries = [
       "Three laps of a dirt track against three other trophy trucks, on four tracks with jumps, rollers and hairpins. The stick drives, and the race starts when the lamps over the line turn green. The rivals have the same truck and a stick of their own: they follow a racing line, go around whoever is slower, and slip up now and then. Only the lane counts, so nobody gains by cutting across. A truck that ends up on its roof or off the track goes back on it, or at once with the button. The place at the finish gives the stars, and the race time is the record. Rapier and Box3D have it.",
     adjustments: [
       ["Rivals", "Drive at about two thirds to four fifths of the best speed, faster on each track; they could be slower still for younger players."],
+      ["Handling", "The truck is helped to hold its line and to stay on its wheels; less help would let it slide and tip."],
       ["Laps", "Three, which takes one to two minutes; two would do on the long tracks."],
       ["Grid", "The player starts last; a win could move the next start further ahead."],
       ["Camera", "Looks ahead along the lane from behind the truck and draws back with speed; higher up would show more of the turn after next."],

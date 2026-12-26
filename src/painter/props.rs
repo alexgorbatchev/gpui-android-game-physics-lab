@@ -89,7 +89,7 @@ impl Painter<'_> {
                 Shape::Ball(r) if body.layer == Layer::Back => r,
                 _ => continue,
             };
-            let (at, turn) = self.sim.pose(k);
+            let (at, turn) = self.sim.shown(k);
             for hole in 0..5 {
                 let out = Vec2::from_angle(hole as f32 / 5.0 * std::f32::consts::TAU) * r * 0.6;
                 let hole = self.flat((at + turn * out.extend(0.0)).truncate());
@@ -105,7 +105,7 @@ impl Painter<'_> {
         let scale = self.camera.scale();
         let (at, turn) = match prop.body {
             Some(body) => {
-                let (at, turn) = self.sim.pose(body);
+                let (at, turn) = self.sim.shown(body);
                 let turn = Vec2::from_angle(2.0 * turn.z.atan2(turn.w));
                 (at.truncate() + turn.rotate(prop.at), turn)
             }

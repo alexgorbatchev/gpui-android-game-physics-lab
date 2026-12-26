@@ -141,6 +141,15 @@ fn toys() -> Vec<Shot> {
                 held(hand() + way * shake)
             })
         }),
+        shot("dice-flick", PHONE, Rapier3d, Setup::Dice, |driver| {
+            felt(driver, 4.0, |_, _| held(hand()))?;
+            with(driver, |lab| {
+                flick(lab, Vec2::new(40.0, -260.0));
+                coast(lab, 0.7);
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
         shot("fold", PHONE, Rapier3d, Setup::Fold, |driver| {
             felt(driver, 4.3, |_, t| Feel {
                 fold: Some(match t {
@@ -390,9 +399,16 @@ fn toy_clips() -> Vec<Shot> {
         shot("shaking", PHONE, Rapier3d, Setup::Dice, |driver| {
             felt(driver, 5.0, |_, _| held(hand()))?;
             film(driver, "shaking", 9.0, |lab, t| {
-                let hard = (0.6..1.5).contains(&t) || (5.0..5.9).contains(&t);
+                let hard = (0.6..1.5).contains(&t);
                 let way = Vec3::new((t * 31.0).sin(), (t * 23.0).cos(), (t * 27.0).sin());
-                lab.sim.feel = held(hand() + way * if hard { 24.0 } else { 0.0 });
+                // A shake at first, and later a flick toward the player.
+                let shove = match t - 5.0 {
+                    _ if hard => way * 24.0,
+                    t if (0.0..0.12).contains(&t) => hand().normalize() * 45.0,
+                    t if (0.12..0.22).contains(&t) => hand().normalize() * -45.0,
+                    _ => Vec3::ZERO,
+                };
+                lab.sim.feel = held(hand() + shove);
             })
         }),
         shot("folding", PHONE, Rapier3d, Setup::Fold, |driver| {
@@ -524,6 +540,30 @@ fn trucks() -> Vec<Shot> {
         view("parking-above", 1),
         view("parking-tail", 2),
         view("parking-side", 3),
+        // The eye as low and as far out as it goes, where shadows once were missing.
+        shot(
+            "parking-low",
+            OPEN,
+            Engine::Rapier3d,
+            Setup::Parking,
+            |driver| {
+                drive(
+                    driver,
+                    OPEN,
+                    4,
+                    &mut Pilot::new(parking::docking()),
+                    (28.0, 0),
+                )?;
+                with(driver, |lab| {
+                    lab.press(Vec2::new(200.0, 300.0));
+                    lab.drag(Vec2::new(200.0, 220.0));
+                    lab.release();
+                    lab.tweaks.zoom = 0.6;
+                })?;
+                play(driver, 60)?;
+                whole(driver)
+            },
+        ),
         shot(
             "docking",
             PHONE,
@@ -695,6 +735,25 @@ fn plain(steps: u32) -> impl Fn(Hand) -> anyhow::Result<()> {
         })?;
         play(driver, 4)?;
         whole(driver)
+    }
+}
+
+/// Flicks a finger `by` points across the middle of the scene in a tenth of a second.
+fn flick(lab: &mut Lab, by: Vec2) {
+    let from = lab.area() / 2.0 - by / 2.0;
+    lab.press(from);
+    for part in 1..=6 {
+        coast(lab, 1.0 / 60.0);
+        lab.drag(from + by * part as f32 / 6.0);
+    }
+    lab.release();
+}
+
+/// Lets the scene go on for so many seconds.
+fn coast(lab: &mut Lab, seconds: f32) {
+    let dt = 1.0 / lab.tweaks.hertz as f32;
+    for _ in 0..(seconds / dt).round() as u32 {
+        lab.sim.step(dt, &lab.tweaks);
     }
 }
 
@@ -2023,6 +2082,10 @@ fn races() -> Vec<Shot> {
             raced(driver, PHONE, 0, 0.5, 200.0)
         }),
         shot("race-open", OPEN, Rapier3d, Setup::Race, |driver| {
+            raced(driver, OPEN, 3, 0.95, 20.0)
+        }),
+        shot("race-far", OPEN, Rapier3d, Setup::Race, |driver| {
+            with(driver, |lab| lab.tweaks.zoom = 0.4)?;
             raced(driver, OPEN, 3, 0.95, 20.0)
         }),
         shot("racing", PHONE, Rapier3d, Setup::Race, |driver| {

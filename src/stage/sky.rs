@@ -361,7 +361,7 @@ impl Sheet {
             self.halo(halo.at, halo.size, Vec3::from_array(halo.color));
         }
         for (body, size, color) in &shine.near {
-            let at = sim.pose(*body).0 + self.turn * Vec3::Z * 0.4;
+            let at = sim.shown(*body).0 + self.turn * Vec3::Z * 0.4;
             if shows(at) {
                 self.halo(at, *size, Vec3::from_array(*color));
             }
@@ -370,7 +370,7 @@ impl Sheet {
             self.streak(&streak.points, Vec3::from_array(streak.color));
         }
         for (body, wide, color) in &shine.tails {
-            let at = sim.pose(*body).0;
+            let at = sim.shown(*body).0;
             let back = sim.velocity(*body) * -0.085;
             let points = [
                 (at + back, 0.02, 0.0),

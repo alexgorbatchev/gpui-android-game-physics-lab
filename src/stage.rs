@@ -294,7 +294,7 @@ impl Stage {
                 shadow_maps_enabled: true,
                 ..Default::default()
             },
-            covering([0.1, 60.0]),
+            shadows([0.1, 60.0]),
             Transform::from_translation(DAYLIGHT).looking_at(Vec3::ZERO, Vec3::Y),
         ));
         world.spawn((
@@ -671,21 +671,21 @@ impl Stage {
         // Shadows are the sharper the less they have to cover, and a tray is all in one place.
         let still = sim.game.as_ref().is_some_and(|game| game.sight().is_some());
         let reach = match sim.scene {
-            _ if let Some(air) = &air => air.reach,
-            Scene::Dice => [(eye.z - 7.0).max(0.1), eye.z + 3.0],
+            _ if let Some(air) = &air => shadows(air.reach),
+            // What falls on the felt and on dice that lie there. Those that fly shade it too.
+            Scene::Dice => shadows([eye.z - 4.0, eye.z + 3.0]),
             // A wide river is seen from far away.
-            Scene::Span if still => [(eye.z - 25.0).max(0.1), eye.z + 25.0],
+            Scene::Span if still => shadows([(eye.z - 25.0).max(0.1), eye.z + 25.0]),
             Scene::Span => {
                 // In steps, or the shadows would crawl as the eye moves.
                 let far = (eye.length() / 12.0).ceil() * 12.0;
-                [(far - 48.0).max(0.1), far + 24.0]
+                shadows([(far - 48.0).max(0.1), far + 24.0])
             }
-            Scene::Parking => {
-                // The eye is high over it. In steps, or the shadows would crawl as it moves.
-                let high = (eye.y / 12.0).ceil() * 12.0;
-                [(high * 0.55 - 8.0).max(0.1), (high * 1.7).max(50.0)]
+            // The eye is right in front of these.
+            _ if (still || self.heavens.is_some()) && sim.scene != Scene::Parking => {
+                shadows([0.1, 60.0])
             }
-            _ => [0.1, 60.0],
+            _ => overlook(eye, turn, camera),
         };
         let bright = match sim.scene {
             _ if let Some(air) = &air => air.lux,
@@ -701,8 +701,8 @@ impl Stage {
             &mut CascadeShadowConfig,
         )>();
         for (mut sun, mut place, mut cover) in suns.iter_mut(world) {
-            if (cover.minimum_distance, cover.bounds[0]) != (reach[0], reach[1]) {
-                *cover = covering(reach);
+            if (cover.minimum_distance, &cover.bounds) != (reach.minimum_distance, &reach.bounds) {
+                *cover = reach.clone();
             }
             if sun.illuminance != bright {
                 sun.illuminance = bright;
@@ -1033,8 +1033,52 @@ fn fabric(cloth: &Cloth, paint: Paint) -> Mesh {
     .with_inserted_indices(Indices::U32(cloth.triangles.concat()))
 }
 
+/// Shadow maps for all the ground that the eye sees from above: a sharp one for what it looks at
+/// and one for what is behind that. However far out it stands, nothing in view goes without.
+fn overlook(eye: Vec3, turn: Quat, camera: &crate::camera::Camera) -> CascadeShadowConfig {
+    /// How high above the ground anything stands.
+    const TALL: f32 = 10.0;
+    let down = |at: Vec2, floor: f32| {
+        let ray = camera.ray(at * camera.size).along;
+        // How far ahead of the eye it meets that height, and not how far along the ray.
+        let ahead = ray.dot(turn * Vec3::NEG_Z);
+        if ray.y < -1e-3 {
+            (eye.y - floor) / -ray.y * ahead
+        } else {
+            f32::MAX
+        }
+    };
+    if eye.y < 0.5 {
+        return shadows([0.1, 60.0]);
+    }
+    // In steps, or the shadows would crawl whenever the eye moves.
+    let step = |far: f32| 1.25_f32.powf((far.ln() / 1.25_f32.ln()).ceil());
+    let middle = down(Vec2::splat(0.5), 0.0).clamp(16.0, 150.0);
+    let [top, bottom] = [0.0, 1.0].map(|y| [0.0, 1.0].map(|x| Vec2::new(x, y)));
+    let far = top.map(|at| down(at, 0.0)).into_iter().fold(0.0, f32::max);
+    let far = step(far.min(middle * 5.0));
+    let near = bottom
+        .map(|at| down(at, TALL))
+        .into_iter()
+        .fold(f32::MAX, f32::min);
+    let near = if eye.y > TALL { near / 1.25 } else { 0.0 };
+    let near = if near > 1.0 { step(near) / 1.25 } else { 0.1 };
+    let split = step(middle * 1.4);
+    if far < split * 1.3 {
+        return shadows([near, far]);
+    }
+    CascadeShadowConfigBuilder {
+        num_cascades: 2,
+        minimum_distance: near,
+        first_cascade_far_bound: split,
+        maximum_distance: far,
+        ..Default::default()
+    }
+    .build()
+}
+
 /// One shadow map for what is this near and this far from the eye.
-fn covering([near, far]: [f32; 2]) -> CascadeShadowConfig {
+fn shadows([near, far]: [f32; 2]) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder {
         num_cascades: 1,
         minimum_distance: near,

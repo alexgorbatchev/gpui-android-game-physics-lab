@@ -24,8 +24,8 @@ const SKIRT: f32 = 2.4;
 /// How far the fence is from the outermost lane.
 const MARGIN: f32 = 14.0;
 /// How hard a truck can turn and slow down on dirt, in m/s², and its top speed.
-const TURNING: f32 = 9.0;
-const SLOWING: f32 = 8.5;
+const TURNING: f32 = 14.0;
+const SLOWING: f32 = 9.5;
 const TOP: f32 = 23.0;
 
 /// What is on a straight. Each is laid along the way a truck comes.
@@ -114,7 +114,7 @@ pub const PLANS: [Plan; 4] = [
     Plan {
         name: "Hairpins",
         laps: 3,
-        pace: [0.69, 0.65, 0.61],
+        pace: [0.71, 0.66, 0.61],
         corners: &[
             (-68.0, -48.0, 20.0, Bump::None, 0.0),
             (60.0, -48.0, 13.0, Bump::None, 0.0),
@@ -129,7 +129,7 @@ pub const PLANS: [Plan; 4] = [
     Plan {
         name: "Doubles",
         laps: 3,
-        pace: [0.74, 0.7, 0.65],
+        pace: [0.78, 0.73, 0.67],
         corners: &[
             (-80.0, -60.0, 20.0, Bump::None, 0.0),
             (68.0, -60.0, 26.0, Bump::None, 0.0),
@@ -148,7 +148,7 @@ pub const PLANS: [Plan; 4] = [
     Plan {
         name: "Grand final",
         laps: 3,
-        pace: [0.79, 0.75, 0.7],
+        pace: [0.84, 0.79, 0.73],
         corners: &[
             (-88.0, -60.0, 18.0, Bump::None, 0.0),
             (20.0, -60.0, 20.0, Bump::None, 0.0),

@@ -192,11 +192,16 @@ impl Box3d {
         for shock in truck.shocks {
             let pin = |at| Transform::new(vector(at), rotation(Quat::IDENTITY));
             let length = shock.span.length();
+            // A truck in a race rides on stiffer springs, or it wallows.
+            let (free, hertz, damping) = match truck.slim {
+                true => (length + 0.07, 10.0, 2.0),
+                false => (shock.free_length(), 7.5, 2.5),
+            };
             let spring = DistanceJointDef::new(self.bodies[truck.chassis], self.bodies[shock.arm])
                 .local_frame_a(pin(shock.top))
                 .local_frame_b(pin(shock.foot))
-                .length(shock.free_length())
-                .spring(true, 7.5, 2.5)
+                .length(free)
+                .spring(true, hertz, damping)
                 .limit(true, length - Shock::BUMP, length + Shock::DROOP);
             self.world.create_joint(spring).expect("the shock fits");
         }
@@ -233,9 +238,29 @@ impl Box3d {
                     let id = self.bodies[car.chassis];
                     let turn = self.world.body_rotation(id)?;
                     let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
-                    let speed = self.world.body_linear_velocity(id)?;
-                    let speed = Vec3::new(speed.x, speed.y, speed.z).dot(turn * Vec3::Z);
-                    let targets = car.targets(dt, speed);
+                    let velocity = self.world.body_linear_velocity(id)?;
+                    let velocity = Vec3::new(velocity.x, velocity.y, velocity.z);
+                    let targets = car.targets(dt, velocity.dot(turn * Vec3::Z));
+                    let speed = velocity.dot(turn * Vec3::Z);
+                    let at = self.world.body_position(id)?;
+                    let spin = self.world.body_angular_velocity(id)?;
+                    let frame = rig::Motion {
+                        at: Vec3::new(at.x, at.y, at.z),
+                        turn,
+                        velocity,
+                        spin: Vec3::new(spin.x, spin.y, spin.z),
+                    };
+                    let mut wheels = [Vec3::ZERO; 4];
+                    for (wheel, k) in wheels.iter_mut().zip(car.wheels) {
+                        let at = self.world.body_position(self.bodies[k])?;
+                        *wheel = Vec3::new(at.x, at.y, at.z);
+                    }
+                    if let Some((push, spin)) = car.steady(dt, frame, wheels) {
+                        self.world
+                            .set_body_linear_velocity(id, vector(velocity + push))?;
+                        self.world
+                            .set_body_angular_velocity(id, vector(frame.spin + spin))?;
+                    }
                     if car.to != Vec3::ZERO {
                         self.world.set_body_awake(id, true)?;
                     }
@@ -244,6 +269,7 @@ impl Box3d {
                     } else {
                         TORQUE + DRAG * speed.abs()
                     } + targets.extra_torque;
+                    let torque = torque * targets.share;
                     for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                         let wheel = self.joints[k];
                         self.world
