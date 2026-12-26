@@ -93,6 +93,10 @@ pub trait World {
     fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32);
     /// Sets how fast it turns, in radians a second about each axis, and wakes it.
     fn spin(&mut self, _body: usize, _rate: Vec3) {}
+    /// Pushes a body at `at` with `impulse`, in newton seconds, in a 3D scene.
+    fn shove(&mut self, _body: usize, _impulse: Vec3, _at: Vec3) {}
+    /// How much bodies grip each other, as the tweaks say.
+    fn friction(&self) -> f32;
     /// Moves the body, which keeps its velocity and how it turns.
     fn shift(&mut self, _body: usize, _at: Vec3) {}
     /// Takes a body out of the scene for good. It keeps its number, and what it was last like is

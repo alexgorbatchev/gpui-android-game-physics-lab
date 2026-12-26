@@ -174,6 +174,13 @@ impl Avian {
         self.app.world().get::<C>(self.bodies[body])
     }
 
+    /// The point a body balances on.
+    fn balance(&self, body: usize) -> Vec3 {
+        let (at, turn) = self.pose(body);
+        let middle = self.get::<ComputedCenterOfMass>(body);
+        at + turn * middle.map_or(Vec3::ZERO, |middle| middle.0)
+    }
+
     /// Gives the walker the velocity that takes it past what is in its way.
     fn walk(&mut self, dt: f32) {
         let Some(gait) = &mut self.gait else { return };
@@ -223,7 +230,7 @@ impl World for Avian {
             | Shape::Wheel(_, r)
             | Shape::Cup(r, _)
             | Shape::Globe(_, r) => Collider::sphere(r),
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Semi(_) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = Collider::convex_hull(&points).expect("a prism has volume");
@@ -484,6 +491,31 @@ impl World for Avian {
         let world = self.app.world_mut();
         world.entity_mut(entity).insert(AngularVelocity(rate));
         wake(world, entity);
+    }
+
+    fn shove(&mut self, body: usize, impulse: Vec3, at: Vec3) {
+        let arm = at - self.balance(body);
+        let turn = self.pose(body).1;
+        let lighter = self
+            .get::<ComputedMass>(body)
+            .map_or(0.0, |mass| mass.inverse());
+        let resist = self.get::<ComputedAngularInertia>(body);
+        let spin = resist.map_or(Vec3::ZERO, |inertia| {
+            inertia.rotated(turn).inverse() * arm.cross(impulse)
+        });
+        let entity = self.bodies[body];
+        let world = self.app.world_mut();
+        if let Some(mut velocity) = world.get_mut::<LinearVelocity>(entity) {
+            velocity.0 += impulse * lighter;
+        }
+        if let Some(mut turning) = world.get_mut::<AngularVelocity>(entity) {
+            turning.0 += spin;
+        }
+        wake(world, entity);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn shift(&mut self, body: usize, at: Vec3) {

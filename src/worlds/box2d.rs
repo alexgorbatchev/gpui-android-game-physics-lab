@@ -120,7 +120,7 @@ impl World for Box2d {
                 let block = hull(&Shape::corners(sides, r));
                 vec![self.world.create_polygon_shape(id, own, block)]
             }
-            Shape::Gear(..) | Shape::Cup(..) => {
+            Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                 let pieces = body.shape.pieces().into_iter();
                 let pieces = pieces.map(|(piece, depth)| match piece {
                     Piece::Disk(r) => {
@@ -306,6 +306,10 @@ impl World for Box2d {
         body.set_awake(true);
         body.set_linear_velocity(Vec2::new((at.x - from.x) / dt, (at.y - from.y) / dt));
         body.set_angular_velocity(angle(by) / dt);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn asleep(&self, body: usize) -> bool {

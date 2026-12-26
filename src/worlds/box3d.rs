@@ -261,7 +261,7 @@ impl World for Box3d {
                 );
                 self.world.create_capsule_shape(id, &surface, &capsule)
             }
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Semi(_) => {
                 let mut shapes = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<_> = prism.points().map(vector).collect();
                     let hull = Hull::from_points(points, 64).expect("a prism has volume");
@@ -596,6 +596,16 @@ impl World for Box3d {
         self.world
             .set_body_angular_velocity(id, vector(rate))
             .expect(ALIVE);
+    }
+
+    fn shove(&mut self, body: usize, impulse: Vec3, at: Vec3) {
+        self.world
+            .apply_linear_impulse(self.bodies[body], vector(impulse), vector(at), true)
+            .expect(ALIVE);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn shift(&mut self, body: usize, at: Vec3) {

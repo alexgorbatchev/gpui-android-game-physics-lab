@@ -243,7 +243,7 @@ impl World for Rapier {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) | Shape::Globe(_, r) => {
                 ColliderBuilder::ball(r)
             }
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Semi(_) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = SharedShape::convex_hull(&points).expect("a prism has volume");
@@ -548,6 +548,14 @@ impl World for Rapier {
 
     fn spin(&mut self, body: usize, rate: Vec3) {
         self.world.bodies[self.bodies[body]].set_angvel(rate, true);
+    }
+
+    fn shove(&mut self, body: usize, impulse: Vec3, at: Vec3) {
+        self.world.bodies[self.bodies[body]].apply_impulse_at_point(impulse, at, true);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn shift(&mut self, body: usize, at: Vec3) {

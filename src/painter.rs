@@ -1,5 +1,6 @@
 //! Draws flat scenes, and the marks laid over scenes of either kind, with GPUI alone.
 
+mod cab;
 mod props;
 
 use bevy::math::{Vec2, Vec3};
@@ -188,7 +189,7 @@ impl Painter<'_> {
                         .collect();
                     batches[slot].convex(&ring);
                 }
-                Shape::Gear(..) | Shape::Cup(..) => {
+                Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                     for (piece, layer) in body.shape.pieces() {
                         if !layers.contains(&layer) {
                             continue;

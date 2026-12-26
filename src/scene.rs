@@ -14,6 +14,7 @@ use crate::{
 
 mod contraption;
 mod machine;
+pub mod semi;
 pub mod truck;
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
@@ -80,6 +81,8 @@ pub enum Shape {
     Tile(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
+    /// A part of the yard that a semitrailer parks in. 3D scenes only.
+    Semi(semi::Part),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -177,6 +180,9 @@ impl Shape {
         if let Self::Tile(half, hole) = self {
             return tile(half, hole);
         }
+        if let Self::Semi(part) = self {
+            return part.prisms();
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -226,6 +232,7 @@ impl Shape {
                 Vec3::new(r, r, 0.01)
             }
             Self::Cup(x, y) => Vec3::new(x, y, 0.1),
+            Self::Semi(part) => part.half_extents(),
         }
     }
 
@@ -667,8 +674,9 @@ impl Scene {
             | Self::Gadgets
             | Self::Labyrinth
             | Self::Dice
-            | Self::Fold => &[Rapier3d, Box3d, Avian3d],
-            Self::Car | Self::Race | Self::Parking => &[Rapier3d, Box3d],
+            | Self::Fold
+            | Self::Parking => &[Rapier3d, Box3d, Avian3d],
+            Self::Car | Self::Race => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
             Self::Pulleys => &[Avian3d],
