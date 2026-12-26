@@ -760,7 +760,7 @@ export const entries = [
     code: "P02",
     name: "Game hint",
     description:
-      "A dark strip near the bottom of a game or toy that says how to play, until the first shot, or what just happened, such as a splash.",
+      "A dark strip near the bottom of a game or toy, or under the top line where buttons take the bottom, that says how to play, until the first shot, or what just happened, such as a splash.",
     adjustments: [["Stays", "Until the first shot; it could fade after a few seconds."]],
     keywords: "help instruction message toast how to play tip",
   },
@@ -792,6 +792,17 @@ export const entries = [
       ["Finger", "Pulling away from the target aims, as with a slingshot; pushing toward it could aim instead."],
     ],
     keywords: "trajectory preview path dotted line aim power direction",
+  },
+  {
+    code: "P06",
+    name: "Game buttons",
+    description:
+      "Rows of buttons at the lower left of a game that needs more than a finger on the scene. The chosen one is lit, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
+    adjustments: [
+      ["Place", "At the bottom, near the thumb; they cover the lower part of the scene."],
+      ["Labels", "Words; icons would take less room and need learning."],
+    ],
+    keywords: "game controls keys tools materials undo clear test edit run palette tray deck",
   },
   {
     code: "R01",

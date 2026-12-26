@@ -315,6 +315,14 @@ pub fn unit(scene: Scene) -> &'static str {
     }
 }
 
+/// How a record reads.
+pub fn figure(scene: Scene, score: u32) -> String {
+    match scene {
+        Scene::Span => format!("${score}"),
+        _ => score.to_string(),
+    }
+}
+
 /// Whether `new` beats `old` as a record.
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {

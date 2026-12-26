@@ -120,7 +120,7 @@ struct Run {
     /// How far the truck got, and seconds since it got any further.
     furthest: f32,
     stuck: f32,
-    /// Where the truck and the first joint to break are.
+    /// Where the truck is, and which part broke first and where.
     at: Vec3,
     broke: Option<(usize, Vec3)>,
 }
@@ -530,7 +530,7 @@ impl Span {
             }
             return match next.kind {
                 Kind::Road if self.plan.is_empty() => {
-                    "Drag along the dots, from one bank to the other, to lay the road.".into()
+                    "Drag along the dots from bank to bank to lay the road.".into()
                 }
                 Kind::Road => "Go on along the dots to the other bank.".into(),
                 _ => "Prop the road up: drag from the brass joint to the ringed one.".into(),
@@ -745,11 +745,6 @@ impl Game for Span {
         run.snap(field);
         run.paint(field);
         run.at = field.at(run.truck.chassis);
-        if let Some((k, at)) = &mut run.broke
-            && let Some(body) = run.members[*k].body
-        {
-            *at = field.at(body);
-        }
         if let Some(boat) = run.boat {
             let at = field.at(boat).with_z(model::voyage(run.time));
             field.world.swing(boat, at, Quat::IDENTITY, dt);
@@ -891,9 +886,10 @@ impl Game for Span {
         let wide = f32::from(self.level.span) * CELL;
         let near = 0.62 + wide * 0.018;
         match &self.run {
-            // Halfway between the truck and the middle of the bridge.
+            // Halfway between the truck and the middle of the bridge, but not down in the water
+            // with it, where the banks would hide what broke.
             Some(run) => (
-                Vec3::new(run.at.x * 0.6, run.at.y * 0.5 - 1.2, 0.0),
+                Vec3::new(run.at.x * 0.6, run.at.y.max(-2.0) * 0.5 - 1.2, 0.0),
                 near + 0.06,
             ),
             None => (Vec3::Y * -1.2, near + 0.2),
@@ -995,7 +991,8 @@ impl Game for Span {
         let cost = format!("${} of ${}", self.cost(), self.level.budget);
         Hud {
             facts: vec![("Cost", cost)],
-            hint: Some(self.hint()),
+            // Looking around needs none.
+            hint: (self.mode == Mode::Plan).then(|| self.hint()),
         }
     }
 

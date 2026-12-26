@@ -297,6 +297,7 @@ export default {
     P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
     P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
+    P06: { source: score("fn deck("), scene: scene("span-plan"), target: box(10, 732, 270, 90), spotlight: true },
     P05: {
       source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace("), ...code("games/flight", "fn trace(")],
       scene: scene("siege"),

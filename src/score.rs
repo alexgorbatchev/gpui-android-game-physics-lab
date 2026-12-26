@@ -38,7 +38,7 @@ impl Lab {
         let muted = theme.colors.fg_muted;
         let mut facts = hud.facts;
         if let Some(best) = self.records.best(self.sim.scene, self.sim.level) {
-            facts.push(("Best", best.to_string()));
+            facts.push(("Best", games::figure(self.sim.scene, best)));
         }
         let names = games::levels(self.sim.scene);
         let mut all = Vec::new();
@@ -104,6 +104,8 @@ impl Lab {
                 .justify_center()
                 .child(
                     div()
+                        .min_w_0()
+                        .text_center()
                         .px(px(14.0))
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
@@ -122,11 +124,15 @@ impl Lab {
     fn deck(&self, rows: Vec<Vec<Key>>, cx: &Context<Self>) -> impl IntoElement + use<> {
         let lab = cx.entity();
         let radius = cx.theme().radius(Radius::Lg);
+        let edge = cx.theme().colors.border.opacity(0.6);
         let rows = rows.into_iter().map(|row| {
             let keys = row.into_iter().map(|key| {
                 div()
                     .rounded(radius)
                     .bg(dark())
+                    // The scene may be as dark.
+                    .border_1()
+                    .border_color(edge)
                     .child(ui::key(&lab, key, cx))
             });
             div()

@@ -596,7 +596,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 32] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -623,12 +623,7 @@ impl Scene {
         Self::Tower,
         Self::Space,
         Self::Flight,
-        Self::Race,
         Self::Span,
-        Self::Construction,
-        Self::Workshop,
-        Self::Gadgets,
-        Self::Parking,
         Self::Labyrinth,
         Self::Dice,
         Self::Fold,

@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "a2263b238fd0"
+    "src/scene.rs#pub fn name(self)": "8b915a428731"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,17 +40,17 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "a69197abef78",
+    "src/scene.rs#pub fn engines(self)": "676cda1c5a14",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "a86198a21de7",
+    "src/lab.rs#pub fn press(": "814218699ca1",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "a86198a21de7",
-    "src/lab.rs#pub fn drag(": "7e91d0fb9164",
+    "src/lab.rs#pub fn press(": "814218699ca1",
+    "src/lab.rs#pub fn drag(": "bdc9f5a04449",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "7e91d0fb9164"
+    "src/lab.rs#pub fn drag(": "bdc9f5a04449"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -134,10 +134,10 @@
     "src/ui.rs#fn figures(": "5873525f2865"
   },
   "P01": {
-    "src/score.rs#pub fn score(": "0a592ba463e4"
+    "src/score.rs#pub fn score(": "936e3da90294"
   },
   "P02": {
-    "src/score.rs#if let Some(hint) = hud.hint": "00f5fe95ed2f"
+    "src/score.rs#if let Some(hint) = hud.hint": "691e74521cf8"
   },
   "P03": {
     "src/score.rs#fn card(": "907063379b7a",
@@ -151,6 +151,9 @@
     "src/games/siege.rs#fn trace(": "75b3ba12a118",
     "src/games/golf.rs#fn trace(": "db215b657a74",
     "src/games/flight.rs#fn trace(": "fbe912fed695"
+  },
+  "P06": {
+    "src/score.rs#fn deck(": "bfec31892df3"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -314,6 +317,11 @@
   },
   "S34": {
     "src/games/pinball.rs": "fc5e09293f27"
+  },
+  "S36": {
+    "src/games/span.rs": "ee9128965916",
+    "src/games/span/plan.rs": "c6727912786a",
+    "src/games/span/model.rs": "49dff54fd66f"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"
