@@ -118,6 +118,28 @@ impl Part {
     }
 }
 
+/// A drawing with a part on each line: its kind and its two ends.
+pub fn text(plan: &[Part]) -> String {
+    let lines = plan.iter().map(|part| {
+        let [a, b] = part.ends;
+        format!("{} {} {} {} {}\n", part.kind.name(), a.0, a.1, b.0, b.1)
+    });
+    lines.collect()
+}
+
+/// Leaves out what makes no sense.
+pub fn read(text: &str) -> Vec<Part> {
+    let part = |line: &str| {
+        let mut words = line.split_whitespace();
+        let name = words.next()?;
+        let kind = Kind::ALL.into_iter().find(|kind| kind.name() == name)?;
+        let mut next = || words.next()?.parse::<i8>().ok();
+        let (a, b) = ((next()?, next()?), (next()?, next()?));
+        Some(Part::new(kind, a, b))
+    };
+    text.lines().filter_map(part).collect()
+}
+
 pub fn cost(plan: &[Part]) -> u32 {
     let sum: f32 = plan.iter().map(Part::cost).sum();
     (sum / 10.0).round() as u32 * 10

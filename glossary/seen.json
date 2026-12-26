@@ -324,8 +324,8 @@
     "src/games/race/track.rs": "66256f59b3f7"
   },
   "S36": {
-    "src/games/span.rs": "ee9128965916",
-    "src/games/span/plan.rs": "c6727912786a",
+    "src/games/span.rs": "dd590d52b346",
+    "src/games/span/plan.rs": "2b77835e4801",
     "src/games/span/model.rs": "49dff54fd66f"
   },
   "S37": {

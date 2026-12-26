@@ -7,13 +7,12 @@
 mod model;
 mod plan;
 
-use std::{cell::RefCell, collections::HashMap};
-
 use bevy::math::{Quat, Vec2, Vec3};
 
 use super::{Field, Game, Hud, Key, Reach, Sight, Sign, Tip, Touch, Verdict};
 use crate::{
     camera::Orbit,
+    saves,
     scene::{BRASS, Body, GLOW, Joint, Layer, PALE, RUBBER, Recipe, Shape, Trim, UNSEEN},
     sim::Ray,
 };
@@ -61,10 +60,9 @@ const AGAIN: usize = 10;
 const GOLD: u32 = 0xff_c8_57;
 const ALARM: u32 = 0xff_5a_4a;
 
-thread_local! {
-    /// The last drawing for each level. It outlives the scene, so that another level, another
-    /// engine or a fresh start lose nothing.
-    static PLANS: RefCell<HashMap<usize, Vec<Part>>> = RefCell::default();
+/// What the last drawing for a level is kept under. It outlives the scene and the app.
+fn name(level: usize) -> String {
+    format!("bridge-{level}")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +162,7 @@ pub fn build(level: usize) -> (Recipe, Box<dyn Game>) {
         level: &LEVELS[number],
         mode: Mode::Plan,
         tool: Some(Kind::Road),
-        plan: PLANS.with_borrow(|all| all.get(&number).cloned().unwrap_or_default()),
+        plan: saves::load(&name(number)).map_or_else(Vec::new, |text| plan::read(&text)),
         past: Vec::new(),
         draft: None,
         touched: false,
@@ -375,7 +373,7 @@ impl Span {
     /// The plan changed.
     fn changed(&mut self) {
         self.failure = None;
-        PLANS.with_borrow_mut(|all| all.insert(self.number, self.plan.clone()));
+        saves::keep(&name(self.number), plan::text(&self.plan));
     }
 
     /// Builds a part in place of one between the same joints.
