@@ -45,6 +45,9 @@ const BRISK: f32 = 3.0;
 /// How near a finger must land to the ball it plays, in points.
 const NEARBY: f32 = 90.0;
 
+/// How far a finger may stray and still tap the scene, in points.
+const TAP: f32 = 9.0;
+
 /// The kinds of scene to pick from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -136,6 +139,8 @@ pub struct Lab {
     view: (Vec3, f32),
     camera: Camera,
     hold: Hold,
+    /// How far the finger that turns the eye went, in points.
+    strayed: f32,
     /// Where blasts went off, how far they reached, and when.
     blasts: Vec<(Vec3, f32, Instant)>,
     single: bool,
@@ -193,6 +198,7 @@ impl Lab {
             ),
             orbit,
             hold: Hold::Nothing,
+            strayed: 0.0,
             blasts: Vec::new(),
             single: false,
             listening: false,
@@ -354,18 +360,25 @@ impl Lab {
             ray: self.camera.ray(at),
             at,
             area: self.camera.size,
+            camera: self.camera,
         }
     }
 
     /// Where on the screen a finger plays the game, if that is one place.
     pub fn handle(&self) -> Option<Vec2> {
         match self.sim.game.as_ref()?.reach() {
-            Spot::Near(ball) => self.camera.project(ball),
+            Spot::Near(ball) => self.shown(ball),
             _ => None,
         }
     }
 
+    /// Where a place in the scene is on the screen, in points from the scene's top left.
+    pub fn shown(&self, at: Vec3) -> Option<Vec2> {
+        self.camera.project(at)
+    }
+
     pub fn press(&mut self, at: Vec2) {
+        self.strayed = 0.0;
         let ray = self.camera.ray(at);
         if self.sim.driven() && at.distance(self.stick()) < STICK * 1.25 {
             self.hold = Hold::Stick(Vec2::ZERO);
@@ -412,6 +425,7 @@ impl Lab {
             Hold::Nothing => {}
             Hold::Body => self.sim.drag(self.camera.ray(at)),
             Hold::Orbit(from) => {
+                self.strayed += at.distance(from);
                 self.orbit.turn(at - from);
                 self.hold = Hold::Orbit(at);
             }
@@ -485,6 +499,11 @@ impl Lab {
         if let Hold::Finger(at) = self.hold {
             self.sim.finger(self.tip(at), Touch::Lift);
             self.hold = Hold::Nothing;
+        }
+        if let Hold::Orbit(at) = self.hold
+            && self.strayed < TAP
+        {
+            self.sim.tap(self.tip(at));
         }
         if let Some((center, charge)) = self.charge() {
             self.sim.blast(center, charge);
@@ -630,6 +649,9 @@ impl Lab {
             {
                 let lean = ((at - from) / (STICK * 0.8)).clamp_length_max(1.0);
                 painter.stick(from, STICK, lean, window);
+            }
+            if let Some(cab) = self.sim.game.as_ref().and_then(|game| game.cab()) {
+                painter.cab(&cab, window, cx);
             }
         }
         costs.paint = milliseconds(start);

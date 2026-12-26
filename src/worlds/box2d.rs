@@ -104,12 +104,15 @@ impl World for Box2d {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
+            | Shape::Drum(_, r)
+            | Shape::Bin(_, r)
             | Shape::Die(r)
             | Shape::Cab(Vec3 { x: r, .. }) => {
                 let ball = Circle::new(Vec2::ZERO, r);
                 vec![self.world.create_circle_shape(id, own, ball)]
             }
-            Shape::Cuboid(half) => {
+            Shape::Land(_) => Vec::new(),
+            Shape::Cuboid(half) | Shape::Wedge(half) => {
                 let block = Polygon::try_box(half.x, half.y).expect("a box has size");
                 vec![self.world.create_polygon_shape(id, own, block)]
             }
@@ -121,7 +124,7 @@ impl World for Box2d {
                 let block = hull(&Shape::corners(sides, r));
                 vec![self.world.create_polygon_shape(id, own, block)]
             }
-            Shape::Gear(..) | Shape::Cup(..) => {
+            Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                 let pieces = body.shape.pieces().into_iter();
                 let pieces = pieces.map(|(piece, depth)| match piece {
                     Piece::Disk(r) => {
@@ -307,6 +310,10 @@ impl World for Box2d {
         body.set_awake(true);
         body.set_linear_velocity(Vec2::new((at.x - from.x) / dt, (at.y - from.y) / dt));
         body.set_angular_velocity(angle(by) / dt);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn asleep(&self, body: usize) -> bool {

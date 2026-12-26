@@ -11,7 +11,7 @@ use bevy::{
 use super::super::rgb;
 
 #[derive(Default)]
-pub(super) struct Skin {
+pub(in crate::stage) struct Skin {
     points: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
@@ -75,6 +75,14 @@ impl Skin {
         self.normals.extend(normals.map(|n| n.to_array()));
         self.colors
             .extend([rgb(color).to_linear().to_f32_array(); 4]);
+    }
+
+    /// Gives each corner of the last patch a color of its own.
+    pub fn blend(&mut self, colors: [u32; 4]) {
+        let from = self.colors.len() - 4;
+        for (old, color) in self.colors[from..].iter_mut().zip(colors) {
+            *old = rgb(color).to_linear().to_f32_array();
+        }
     }
 
     pub fn face(&mut self, corners: [Vec3; 4], out: Vec3, color: u32) {

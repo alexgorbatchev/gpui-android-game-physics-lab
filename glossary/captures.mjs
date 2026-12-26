@@ -205,6 +205,12 @@ export default {
     S32: { source: ["src/games/fold.rs"], scene: scene("folding"), ...phone, seconds: 10, poster: 0.25 },
     S33: { source: ["src/games/hourglass.rs"], scene: scene("sand"), ...phone, seconds: 16, poster: 0.4 },
     S34: { source: ["src/games/pinball.rs"], scene: scene("flipping"), ...phone, seconds: 16, poster: 0.4 },
+    S35: { source: ["src/games/race.rs", "src/games/race/driver.rs", "src/games/race/track.rs"], scene: scene("racing"), ...phone, seconds: 24, poster: 0.6 },
+    S36: { source: ["src/games/span.rs", "src/games/span/plan.rs", "src/games/span/model.rs"], scene: scene("crossing"), ...phone, seconds: 15, poster: 0.72 },
+    S37: { source: ["src/games/construction.rs", "src/games/kit.rs", "src/stage/kit.rs"], scene: scene("building"), ...phone, seconds: 17, poster: 0.2 },
+    S38: { source: ["src/games/workshop.rs", "src/games/kit.rs", "src/stage/kit.rs"], scene: scene("tinkering"), ...phone, seconds: 15, poster: 0.25 },
+    S39: { source: ["src/games/gadgets/mod.rs", "src/games/gadgets/levels.rs", "src/games/gadgets/parts.rs", "src/games/gadgets/run.rs", "src/stage/models.rs"], scene: scene("reaction"), ...phone, seconds: 11, poster: 0.2 },
+    S40: { source: ["src/games/parking/mod.rs", "src/games/parking/cab.rs", "src/games/parking/drive.rs", "src/games/parking/lots.rs", "src/stage/semi/mod.rs", "src/painter/cab.rs"], scene: scene("docking"), ...phone, seconds: 24, poster: 0.35 },
     S41: {
       source: ["src/games/elevators/mod.rs", "src/games/elevators/desk.rs", "src/panel.rs", "src/stage/highrise/mod.rs"],
       scene: scene("lifting"),
@@ -303,6 +309,7 @@ export default {
     P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
     P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
+    P06: { source: score("fn deck("), scene: scene("span-plan"), target: box(10, 732, 270, 90), spotlight: true },
     P05: {
       source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace("), ...code("games/flight", "fn trace(")],
       scene: scene("siege"),

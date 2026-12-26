@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "a2263b238fd0"
+    "src/scene.rs#pub fn name(self)": "8b915a428731"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,17 +40,17 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "a69197abef78",
+    "src/scene.rs#pub fn engines(self)": "8b82c5e88bb0",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "a86198a21de7",
+    "src/lab.rs#pub fn press(": "487dab3df7ab",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "a86198a21de7",
-    "src/lab.rs#pub fn drag(": "7e91d0fb9164",
+    "src/lab.rs#pub fn press(": "487dab3df7ab",
+    "src/lab.rs#pub fn drag(": "6e9cb1b3950d",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "7e91d0fb9164"
+    "src/lab.rs#pub fn drag(": "6e9cb1b3950d"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -134,13 +134,13 @@
     "src/ui.rs#fn figures(": "5873525f2865"
   },
   "P01": {
-    "src/score.rs#pub fn score(": "0a592ba463e4"
+    "src/score.rs#pub fn score(": "0854516231ce"
   },
   "P02": {
-    "src/score.rs#if let Some(hint) = hud.hint": "00f5fe95ed2f"
+    "src/score.rs#if let Some(hint) = hud.hint": "35928a2d01c9"
   },
   "P03": {
-    "src/score.rs#fn card(": "907063379b7a",
+    "src/score.rs#fn card(": "5e273e5e2651",
     "src/records.rs#pub fn enter(": "9dc7f8e68e6c"
   },
   "P04": {
@@ -151,6 +151,9 @@
     "src/games/siege.rs#fn trace(": "75b3ba12a118",
     "src/games/golf.rs#fn trace(": "db215b657a74",
     "src/games/flight.rs#fn trace(": "fbe912fed695"
+  },
+  "P06": {
+    "src/score.rs#fn deck(": "9a0f2bb10a99"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -169,7 +172,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "ede8bee26521",
+    "src/stage.rs#pub fn new(gpu": "76b05fa231ac",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "9aee2f6a27c5",
@@ -229,18 +232,18 @@
   "S17": {
     "src/scene.rs#fn car(": "db19276b80f1",
     "src/scene.rs#pub fn tall(": "c2d17a4a2fd1",
-    "src/sim.rs#fn right(": "02898c23b27a",
+    "src/sim.rs#fn right(": "370838432885",
     "src/sim.rs#pub fn behind(": "20f394e062c7",
     "src/sim.rs#pub fn view(": "9aee2f6a27c5",
     "src/lab.rs#fn trail(": "54d2ce9a4367",
     "src/lab.rs#fn stow(": "9e81f9709213",
-    "src/worlds/rig.rs#pub fn drive(": "7d9f8514f206",
-    "src/worlds/rig.rs#pub fn targets(": "da0fca0afb21",
-    "src/scene/truck.rs": "bf93c9c186b8",
+    "src/worlds/rig.rs#pub fn drive(": "8a7dc25b2a40",
+    "src/worlds/rig.rs#pub fn targets(": "73e90742f215",
+    "src/scene/truck.rs": "35eb1f2a54fa",
     "src/stage/truck/suspension.rs": "b831e30d68c7",
-    "src/stage/truck.rs": "c0196423c971",
-    "src/stage/truck/body.rs": "40b5136fcbe7",
-    "src/stage/truck/mesh.rs": "25c7a26a8b34",
+    "src/stage/truck.rs": "efde1b79ce2b",
+    "src/stage/truck/body.rs": "5cf384903ff2",
+    "src/stage/truck/mesh.rs": "531eabf5f9c1",
     "src/stage/truck/wheel.rs": "7acaa843a7cc",
     "src/stage/light.rs": "9fa390a9fde2"
   },
@@ -254,8 +257,8 @@
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "2ad09722add3",
-    "src/worlds/box3d.rs#fn work(": "d75b66befed7"
+    "src/stage.rs#fn furnish(": "460c28ca47e6",
+    "src/worlds/box3d.rs#fn work(": "ea6d830435b6"
   },
   "S21": {
     "src/scene.rs#fn flags(": "cbad5ecb18af",
@@ -275,8 +278,8 @@
   "S24": {
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
-    "src/stage.rs#fn furnish(": "2ad09722add3",
-    "src/stage.rs#fn clump(": "1184288782b3",
+    "src/stage.rs#fn furnish(": "460c28ca47e6",
+    "src/stage.rs#fn clump(": "81d593788e59",
     "src/lab.rs#fn stow(": "9e81f9709213"
   },
   "S25": {
@@ -314,6 +317,41 @@
   },
   "S34": {
     "src/games/pinball.rs": "fc5e09293f27"
+  },
+  "S35": {
+    "src/games/race.rs": "866ade9256d5",
+    "src/games/race/driver.rs": "9e3b6b590919",
+    "src/games/race/track.rs": "66256f59b3f7"
+  },
+  "S36": {
+    "src/games/span.rs": "dd590d52b346",
+    "src/games/span/plan.rs": "2b77835e4801",
+    "src/games/span/model.rs": "49dff54fd66f"
+  },
+  "S37": {
+    "src/games/construction.rs": "0ad95bf973ec",
+    "src/games/kit.rs": "8ddac5b4980e",
+    "src/stage/kit.rs": "25f0db8aa272"
+  },
+  "S38": {
+    "src/games/workshop.rs": "c8bf056d0224",
+    "src/games/kit.rs": "8ddac5b4980e",
+    "src/stage/kit.rs": "25f0db8aa272"
+  },
+  "S39": {
+    "src/games/gadgets/mod.rs": "958c3c9c641d",
+    "src/games/gadgets/levels.rs": "47810f316e2e",
+    "src/games/gadgets/parts.rs": "e88d09514f82",
+    "src/games/gadgets/run.rs": "638bfc260fe8",
+    "src/stage/models.rs": "ac2dfd255238"
+  },
+  "S40": {
+    "src/games/parking/mod.rs": "2af0f2be8ef9",
+    "src/games/parking/cab.rs": "5438b7730ee3",
+    "src/games/parking/drive.rs": "d85e16ef6742",
+    "src/games/parking/lots.rs": "7402d7379a8e",
+    "src/stage/semi/mod.rs": "0ba6c731daf0",
+    "src/painter/cab.rs": "af2d890a8e66"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "439a89437128"

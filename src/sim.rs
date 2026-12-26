@@ -86,6 +86,8 @@ pub struct Sim {
     pub bodies: Vec<Body>,
     pub trims: Vec<Trim>,
     rig: Option<Rig>,
+    /// The trucks that race the player's.
+    rivals: Vec<scene::truck::Truck>,
     /// The machine that runs by itself, if the scene has one.
     pub works: Option<Works>,
     /// What makes the scene a game, if it is one.
@@ -136,11 +138,13 @@ impl Sim {
         let Recipe {
             bodies,
             joints,
+            welds,
             ties,
             blobs,
             sheets,
             trims,
             rig,
+            rivals,
             works,
         } = recipe;
         let mut world = worlds::create(engine, tweaks);
@@ -149,6 +153,9 @@ impl Sim {
         }
         for joint in &joints {
             world.join(joint, &bodies);
+        }
+        for weld in &welds {
+            world.weld(weld, &bodies);
         }
         for blob in &blobs {
             world.soften(blob);
@@ -159,13 +166,16 @@ impl Sim {
         if let Some(rig) = &rig {
             world.rig(rig, &bodies);
         }
+        for rival in &rivals {
+            world.rival(rival, &bodies);
+        }
         let soft = blobs.len() + sheets.len();
         log::info!(
             "scene: {} in {}, {} bodies, {} joints, {} soft",
             scene.name(),
             engine.package(),
             bodies.len(),
-            joints.len(),
+            joints.len() + welds.len(),
             soft
         );
         Self {
@@ -175,6 +185,7 @@ impl Sim {
             bodies,
             trims,
             rig,
+            rivals,
             works,
             game,
             bangs: Vec::new(),
@@ -234,6 +245,11 @@ impl Sim {
     pub fn finger(&mut self, tip: Tip, touch: Touch) -> bool {
         self.game(|game, field| game.finger(tip, touch, field))
             .unwrap_or_default()
+    }
+
+    /// Tells the game that a finger only tapped the scene.
+    pub fn tap(&mut self, tip: Tip) {
+        self.game(|game, field| game.tap(tip, field));
     }
 
     /// Tells the game which of its buttons was tapped.
@@ -418,6 +434,10 @@ impl Sim {
 
     /// Sets a car that rolled over back on its wheels, facing the way it was.
     fn right(&mut self, dt: f32) {
+        if self.scene == Scene::Race {
+            // It sees to all of its trucks itself.
+            return;
+        }
         let Some(Rig::Car(truck)) = &self.rig else {
             return;
         };
@@ -539,6 +559,11 @@ impl Sim {
         }
     }
 
+    /// The player's truck, and then its rivals.
+    pub fn cars(&self) -> impl Iterator<Item = &scene::truck::Truck> {
+        self.car().into_iter().chain(&self.rivals)
+    }
+
     /// Whether the scene has something for the stick to drive.
     pub fn driven(&self) -> bool {
         matches!(self.rig, Some(Rig::Car(_) | Rig::Walker(_)))
@@ -556,7 +581,8 @@ impl Sim {
 
     pub fn steer(&mut self, to: Vec3) {
         if self.driven() {
-            self.world.steer(to);
+            let game = self.game.as_mut();
+            self.world.steer(game.map_or(to, |game| game.drives(to)));
         }
     }
 

@@ -1,5 +1,6 @@
 //! Draws flat scenes, and the marks laid over scenes of either kind, with GPUI alone.
 
+mod cab;
 mod props;
 
 use bevy::math::{Vec2, Vec3};
@@ -150,6 +151,8 @@ impl Painter<'_> {
                 | Shape::Rock(_, r)
                 | Shape::Globe(_, r)
                 | Shape::Tile(_, r)
+                | Shape::Drum(_, r)
+                | Shape::Bin(_, r)
                 | Shape::Die(r)
                 | Shape::Cab(Vec3 { x: r, .. }) => {
                     let center = self.flat(at.truncate());
@@ -164,7 +167,8 @@ impl Painter<'_> {
                         spokes.line(center, corner(r * 0.9, 0.0), 1.5);
                     }
                 }
-                Shape::Cuboid(half) => batches[slot].convex(&[
+                Shape::Land(_) => {}
+                Shape::Cuboid(half) | Shape::Wedge(half) => batches[slot].convex(&[
                     corner(-half.x, -half.y),
                     corner(half.x, -half.y),
                     corner(half.x, half.y),
@@ -189,7 +193,7 @@ impl Painter<'_> {
                         .collect();
                     batches[slot].convex(&ring);
                 }
-                Shape::Gear(..) | Shape::Cup(..) => {
+                Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                     for (piece, layer) in body.shape.pieces() {
                         if !layers.contains(&layer) {
                             continue;

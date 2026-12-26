@@ -560,6 +560,90 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S35",
+    name: "RC race",
+    description:
+      "Three laps of a dirt track against three other trophy trucks, on four tracks with jumps, rollers and hairpins. The stick drives, and the race starts when the lamps over the line turn green. The rivals have the same truck and a stick of their own: they follow a racing line, go around whoever is slower, and slip up now and then. Only the lane counts, so nobody gains by cutting across. A truck that ends up on its roof or off the track goes back on it, or at once with the button. The place at the finish gives the stars, and the race time is the record. Rapier and Box3D have it.",
+    adjustments: [
+      ["Rivals", "Drive at about half to two thirds of the best speed, faster on each track; they could be slower still for younger players."],
+      ["Laps", "Three, which takes one to two minutes; two would do on the long tracks."],
+      ["Grid", "The player starts last; a win could move the next start further ahead."],
+      ["Camera", "Looks ahead along the lane from behind the truck; higher up would show more of the turn after next."],
+    ],
+    keywords: "game race car truck baja trophy rc track dirt lap rivals opponents jump hairpin start lamps stick drive 3d",
+    clip: true,
+  },
+  {
+    code: "S36",
+    name: "Bridge builder",
+    description:
+      "A game with nine levels. A finger draws road, wood, steel and cables from joint to joint, seen from the side, and one drawing makes both sides of the bridge. Test lets go of everything and sends a truck across. Every part shows its load from green to red, and a joint that bears too much breaks. Edit returns to the drawing. The cheaper the bridge, the more stars. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Strength", "Steel bears three times as much as wood; a smaller gap would make wood more useful."],
+      ["Budget", "Leaves about a third to spare over a sound bridge; less would be harder."],
+      ["Truck", "Drives by itself; a button could hold the throttle."],
+      ["Water", "What falls in sinks; it could float or splash."],
+    ],
+    keywords: "game build truss beam road wood steel cable truck lorry river budget cost stress load break pier pylon boat 3d",
+    clip: true,
+  },
+  {
+    code: "S37",
+    name: "Construction",
+    description:
+      "Ten levels of building in 3D, each with a goal and a budget. Parts of wood, stone and steel snap to each other and hold where they touch, until something pulls too hard. Drag a part to place it, tap one to pick it up again. Test brings on the trial, such as hail, a cannon, an earthquake or a wrecking ball, and Edit brings the plan back with a red cross where it broke first. What costs little earns up to three stars. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Grid", "Steps of 25 centimeters; finer ones would allow more and be harder to hit."],
+      ["Finger", "The part floats 62 points above it; it could float higher or stay under it."],
+      ["Trials", "Begin at once and last until the time is up; they could be shown once before anything is built."],
+      ["Strength", "Joints break where the parts are weak; the most strained ones could change color first."],
+    ],
+    keywords: "game build house block beam post plank wall wedge wood stone steel budget earthquake wrecking ball cannon storm figure globe 3d",
+    clip: true,
+  },
+  {
+    code: "S38",
+    name: "Free build",
+    description:
+      "Building without a goal or a budget. Besides plain parts there are wheels, drives, hinges, motors, pistons, springs, jets, balloons, ropes and bombs. Run lets the build loose, with buttons for whatever it can do. Drag anything to pull at it, or switch to Blast and tap. Stop brings the build back. A car, a catapult, a tower and a windmill are there to start from, and four slots keep what the player makes. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Buttons", "All wheels, motors, pistons and jets work together; each could have a button of its own."],
+      ["Strength", "Joints bear twice what they do in Construction; more would make machines harder to break."],
+      ["Slots", "Four, saved after every change; they could have names."],
+    ],
+    keywords: "game sandbox build car catapult windmill tower wheel hinge motor piston spring jet balloon rope bomb save slot 3d",
+    clip: true,
+  },
+  {
+    code: "S39",
+    name: "Chain reaction",
+    description:
+      "A game with eighteen levels. Half a machine hangs on a pegboard, and the missing parts lie on a shelf, below it on a phone and beside it on a wide screen. A finger drags them to the board, where dots show the free places, and a tap chooses a part to turn or put away. Run starts the machine and Stop puts everything back. The player's parts are red; what hung there from the start is gray or a color of its own, and cannot be moved. Some levels have a second row in front of the first. Few parts and few runs earn three stars, and a hint is on offer after two failed runs. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Grid", "Half a meter; a finer one would allow more answers and harder aim."],
+      ["Lift", "A part hangs 58 points above the finger; less would feel closer to it."],
+      ["Stars", "One goes for parts that were not needed, one for a hint or more than four runs."],
+      ["Hint", "Shows where one part goes, after two failed runs; it could be there from the start."],
+    ],
+    keywords:
+      "game puzzle machine contraption pegboard shelf parts ramp chute dominoes seesaw trampoline spring conveyor belt fan buckets burner magnet passage run stop hint stars 3d",
+    clip: true,
+  },
+  {
+    code: "S40",
+    name: "Truck parking",
+    description:
+      "A game with ten yards, from a pull-through slot to a loading dock between parked trailers and a truck stop at night. The left thumb turns the steering wheel, which stays where it is left until a tap on its middle straightens it, and the right thumb pushes GO or BRAKE. R, N, D and P are the gears. The bow above the wheel shows how far the front wheels have followed it. The bay's lines turn green when the trailer stands right and red when it is over one; P then sets the brake and ends the level. Cones, touches, jackknifes and more than two pull-ups cost penalty points, and more than 12 of them, or one hard hit, fail the level. VIEW changes between the yard, straight above, over the trailer's tail and along its side. A finger elsewhere turns the eye, and two bring it nearer. With a mouse GO stays where it is left, and the arrow keys drive as well.",
+    adjustments: [
+      ["Tolerance", "45 cm to the side and 3.4°; 20 cm and 1.2° for three stars."],
+      ["Wheel", "1.4 turns to either side; a real truck takes about two and a half."],
+      ["Free pull-ups", "Two, as on some driving tests."],
+      ["Eye", "Keeps the map's direction; it could turn with the truck instead."],
+    ],
+    keywords: "game semi 18-wheeler tractor trailer jackknife reverse back up dock bay steering wheel pedals gears mirror cones multitouch two thumbs keyboard 3d",
+    clip: true,
+  },
+  {
     code: "S41",
     name: "Elevators",
     description:
@@ -760,7 +844,7 @@ export const entries = [
     code: "P02",
     name: "Game hint",
     description:
-      "A dark strip near the bottom of a game or toy that says how to play, until the first shot, or what just happened, such as a splash.",
+      "A dark strip near the bottom of a game or toy, or under the top line where buttons take the bottom, that says how to play, until the first shot, or what just happened, such as a splash.",
     adjustments: [["Stays", "Until the first shot; it could fade after a few seconds."]],
     keywords: "help instruction message toast how to play tip",
   },
@@ -792,6 +876,17 @@ export const entries = [
       ["Finger", "Pulling away from the target aims, as with a slingshot; pushing toward it could aim instead."],
     ],
     keywords: "trajectory preview path dotted line aim power direction",
+  },
+  {
+    code: "P06",
+    name: "Game buttons",
+    description:
+      "Rows of buttons at the lower left of a game that needs more than a finger on the scene. The chosen one is lit, the one to press next is white, and one that would do nothing now is faint. They leave once the end card shows.",
+    adjustments: [
+      ["Place", "At the bottom, near the thumb; they cover the lower part of the scene."],
+      ["Labels", "Words; icons would take less room and need learning."],
+    ],
+    keywords: "game controls keys tools materials undo clear test edit run palette tray deck",
   },
   {
     code: "R01",

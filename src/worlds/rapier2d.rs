@@ -91,14 +91,19 @@ impl World for Rapier {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
+            | Shape::Drum(_, r)
+            | Shape::Bin(_, r)
             | Shape::Die(r)
             | Shape::Cab(Vec3 { x: r, .. }) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }
-            Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
+            Shape::Cuboid(half) | Shape::Wedge(half) => {
+                vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)]
+            }
+            Shape::Land(_) => Vec::new(),
             Shape::Capsule(half, r) => vec![(ColliderBuilder::capsule_y(half, r), body.layer)],
             Shape::Polygon(sides, r) => vec![(hull(&Shape::corners(sides, r)), body.layer)],
-            Shape::Gear(..) | Shape::Cup(..) => {
+            Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                 let pieces = body.shape.pieces().into_iter();
                 let pieces = pieces.map(|(piece, layer)| match piece {
                     Piece::Disk(r) => (ColliderBuilder::ball(r), layer),
@@ -278,6 +283,10 @@ impl World for Rapier {
     fn swing(&mut self, body: usize, at: Vec3, turn: Quat, _: f32) {
         self.world.bodies[self.bodies[body]]
             .set_next_kinematic_position(Pose::new(at.truncate(), angle(turn)));
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn asleep(&self, body: usize) -> bool {

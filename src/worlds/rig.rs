@@ -7,11 +7,15 @@ use crate::scene::truck::{self, Truck};
 /// The furthest front wheels turn, in radians.
 const LOCK: f32 = 0.6;
 /// From the front axle to the rear one, in meters.
-const WHEELBASE: f32 = 2.0 * truck::HALF_BASE;
+pub const WHEELBASE: f32 = 2.0 * truck::HALF_BASE;
 /// How hard a car corners, in m/s². Its tires hold a little more.
 const CORNERING: f32 = 10.0;
 /// Base speed for steering and throttle, in m/s.
 const DRIVE: f32 = 10.0;
+/// What full throttle adds to it.
+const BOOST: f32 = 4.0;
+/// How much of the throttle a sharp turn takes away, as a share.
+const EASE: f32 = 0.55;
 /// The top speed in reverse, as a share of DRIVE.
 const REVERSE: f32 = 0.5;
 /// How fast a car rolls on in a turn without throttle at most, as a share of DRIVE.
@@ -34,12 +38,9 @@ pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
         let part = part * scale;
         ((part.abs() - SLACK).max(0.0) / (1.0 - SLACK)).copysign(part)
     });
-    // The faster it goes the less it steers, so it neither slides nor tips.
-    let lock = (WHEELBASE * CORNERING / (speed * speed).max(1.0))
-        .atan()
-        .min(LOCK);
+    let lock = most_lock(speed);
     // It slows down for a sharp turn.
-    let ease = 1.0 - 0.55 * side.abs();
+    let ease = 1.0 - EASE * side.abs();
     let pedal = if ahead < 0.0 {
         ahead * ease * REVERSE
     } else {
@@ -52,6 +53,33 @@ pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
         (ahead * ease).max(roll.min(ROLL * side.abs()))
     };
     (side * lock, pedal)
+}
+
+/// How to hold the stick at `speed` so that `drive` turns the front wheels by `angle` and goes
+/// for `goal`, in m/s, or as near to that as it gets.
+pub fn hold(speed: f32, angle: f32, goal: f32) -> Vec3 {
+    let side = (angle / most_lock(speed)).clamp(-1.0, 1.0);
+    let pedal = if goal > 0.5 * DRIVE {
+        // The top half of the throttle has the extra power.
+        (goal + BOOST) / (DRIVE + 2.0 * BOOST)
+    } else {
+        goal / DRIVE
+    };
+    let ahead = (pedal / (1.0 - EASE * side.abs())).clamp(-1.0, 1.0);
+    let past = |part: f32| match part {
+        0.0 => 0.0,
+        part => (part.abs() * (1.0 - SLACK) + SLACK).copysign(part),
+    };
+    let to = Vec3::new(past(side), 0.0, past(ahead));
+    // From the square back to the circle that a stick goes round in.
+    to.normalize_or_zero() * to.abs().max_element()
+}
+
+/// The faster it goes the less it steers, so it neither slides nor tips.
+fn most_lock(speed: f32) -> f32 {
+    (WHEELBASE * CORNERING / (speed * speed).max(1.0))
+        .atan()
+        .min(LOCK)
 }
 
 /// The same six actuators in both engines. The wheel bodies turn freely on their own
@@ -97,7 +125,7 @@ impl Motors {
         // Save the extra power for the top half of the throttle so a tight turn,
         // a gentle start and reverse all keep their low gearing.
         let boost = (2.0 * pedal - 1.0).max(0.0);
-        let target = pedal * DRIVE + 4.0 * boost;
+        let target = pedal * DRIVE + BOOST * boost;
         let rates = std::array::from_fn(|k| target * path(k).length() / truck::RADIUS);
         let braking = target == 0.0 || slows(target - speed, speed);
         Targets {

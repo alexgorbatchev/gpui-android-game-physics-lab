@@ -2,7 +2,10 @@
 
 mod die;
 mod highrise;
+mod kit;
 mod light;
+mod models;
+mod semi;
 mod sky;
 mod truck;
 
@@ -53,7 +56,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{Body, GLASS, GLOW, LAMP, PALE, Prism, Scene, Shape, UNSEEN},
+    scene::{Body, GLASS, GLOW, LAMP, PALE, Prism, Scene, Shape, UNSEEN, land::Land},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -119,6 +122,8 @@ pub struct Stage {
     truck: Option<truck::Truck>,
     /// Up only while its game is on.
     highrise: Option<highrise::Highrise>,
+    kit: Option<kit::Kit>,
+    semi: Option<semi::Semi>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -138,6 +143,8 @@ pub struct Stage {
     planets: Handle<StandardMaterial>,
     stars: Handle<StandardMaterial>,
     lights: Handle<StandardMaterial>,
+    /// What a game made in code.
+    models: models::Models,
 }
 
 struct Heavens {
@@ -318,6 +325,8 @@ impl Stage {
             dice: None,
             truck: None,
             highrise: None,
+            kit: None,
+            semi: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -329,6 +338,7 @@ impl Stage {
             planets,
             stars,
             lights,
+            models: models::Models::default(),
         }
     }
 
@@ -356,6 +366,9 @@ impl Stage {
         self.strip(0);
         if let Some(dice) = &mut self.dice {
             dice.clear(self.app.world_mut());
+        }
+        if let Some(semi) = &mut self.semi {
+            semi.clear(self.app.world_mut());
         }
         if let Some(heavens) = self.heavens.take() {
             self.app.world_mut().despawn(heavens.stars);
@@ -438,6 +451,9 @@ impl Stage {
             };
             (place, color as usize, trim.round)
         });
+        // Lines that a building game draws in the air, which would lay a net of shadows over all.
+        let builds = matches!(sim.scene, Scene::Construction | Scene::Workshop);
+        let drawn = |k: usize| builds && sim.trims.get(k).is_none_or(|trim| trim.body == 0);
         let ropes = sim.ropes().into_iter().map(|[a, b]| {
             let place = Transform::from_translation((a + b) / 2.0)
                 .with_rotation(Quat::from_rotation_arc(
@@ -475,7 +491,11 @@ impl Stage {
                 MeshMaterial3d(self.materials[color].clone()),
                 place,
             ));
-            self.boxes.push((part.id(), color));
+            let part = part.id();
+            if drawn(k) {
+                world.entity_mut(part).insert(NotShadowCaster);
+            }
+            self.boxes.push((part, color));
         }
         for (part, _) in self.boxes.drain(shown..) {
             world.despawn(part);
@@ -545,10 +565,18 @@ impl Stage {
         let front = (Vec3::ZERO, Quat::IDENTITY, FIELD_OF_VIEW);
         let (eye, turn, field) = camera.eye().unwrap_or(front);
         self.light_up(sim, eye, turn);
+        self.models.show(self.app.world_mut(), sim);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
-        if let (Some(truck), Some(car)) = (&self.truck, sim.car()) {
-            truck.suspend(world, sim, car, tweaks.shadows);
+        if let Some(truck) = &self.truck {
+            // The soft spots under the tires lie flat, so they need a flat floor.
+            let shades = tweaks.shadows && sim.scene != Scene::Race;
+            for car in sim.cars() {
+                truck.suspend(world, sim, car, shades);
+            }
+        }
+        if let Some(semi) = &mut self.semi {
+            semi.follow(world, sim);
         }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
@@ -565,15 +593,29 @@ impl Stage {
                 transform.rotation = turn;
             }
             let slot = palette::slot(sim, body, tweaks);
-            if slot != *worn && !globe {
+            // These have colors of their own.
+            let painted = matches!(
+                sim.bodies[body].shape,
+                Shape::Globe(..) | Shape::Land(_) | Shape::Semi(_)
+            );
+            if slot != *worn && !painted {
                 *worn = slot;
                 let paint = match (&mut self.dice, sim.bodies[body].shape) {
                     (Some(dice), Shape::Die(_)) => dice.paint(world, slot),
                     _ if slot == sim.bodies[body].color as usize
-                        && let (Some(truck), Some(mount)) =
+                        && let (Some(truck), Some((order, mount))) =
                             (&self.truck, truck::Mount::for_body(sim, body)) =>
                     {
-                        truck.finish(mount)
+                        truck.finish(order, mount)
+                    }
+                    (_, shape)
+                        if slot == sim.bodies[body].color as usize
+                            && let Some(paint) = self
+                                .kit
+                                .as_ref()
+                                .and_then(|kit| kit.finish(sim.scene, shape, slot as u8)) =>
+                    {
+                        paint
                     }
                     _ => self.materials[slot].clone(),
                 };
@@ -627,17 +669,25 @@ impl Stage {
             }
         }
         // Shadows are the sharper the less they have to cover, and a tray is all in one place.
-        let reach = if let Some(air) = &air {
-            air.reach
-        } else if sim.scene == Scene::Dice {
-            [(eye.z - 7.0).max(0.1), eye.z + 3.0]
-        } else {
-            [0.1, 60.0]
+        let still = sim.game.as_ref().is_some_and(|game| game.sight().is_some());
+        let reach = match sim.scene {
+            _ if let Some(air) = &air => air.reach,
+            Scene::Dice => [(eye.z - 7.0).max(0.1), eye.z + 3.0],
+            // From the side, a wide river is seen from far away.
+            Scene::Span if still => [(eye.z - 25.0).max(0.1), eye.z + 25.0],
+            Scene::Parking => {
+                // The eye is high over it. In steps, or the shadows would crawl as it moves.
+                let high = (eye.y / 12.0).ceil() * 12.0;
+                [(high * 0.55 - 8.0).max(0.1), (high * 1.7).max(50.0)]
+            }
+            _ => [0.1, 60.0],
         };
         let bright = match sim.scene {
             _ if let Some(air) = &air => air.lux,
             Scene::Dice => ROOMLIGHT,
-            Scene::Car => 4_500.0,
+            Scene::Car | Scene::Race => 4_500.0,
+            Scene::Parking if semi::night(sim) => semi::MOON,
+            Scene::Parking => semi::SUN,
             _ => FULL_LIGHT,
         };
         let mut suns = world.query::<(
@@ -722,11 +772,18 @@ impl Stage {
             color,
             ..
         } = sim.bodies[body];
-        if let Some(mount) = truck::Mount::for_body(sim, body) {
+        if let Some((order, mount)) = truck::Mount::for_body(sim, body) {
             let world = self.app.world_mut();
             let truck = self.truck.get_or_insert_with(|| truck::Truck::new(world));
-            let part = truck.spawn(world, mount);
+            let part = truck.spawn(world, order, mount);
             self.props.push((part, color as usize));
+            return;
+        }
+        if let Some(part) = semi::part(sim, body) {
+            let world = self.app.world_mut();
+            let semi = self.semi.get_or_insert_with(|| semi::Semi::new(world));
+            let prop = semi.spawn(world, sim, body, part);
+            self.props.push((prop, color as usize));
             return;
         }
         if let (Shape::Cuboid(half), true) = (shape, fixed)
@@ -741,18 +798,36 @@ impl Stage {
                 return;
             }
         }
+        if matches!(sim.scene, Scene::Construction | Scene::Workshop) {
+            let world = self.app.world_mut();
+            let kit = self.kit.get_or_insert_with(|| kit::Kit::new(world));
+            if let Some(mesh) = kit.mesh(world, sim.scene, shape, color) {
+                let paint = kit.finish(sim.scene, shape, color);
+                let paint = paint.expect("what has a mesh has a finish");
+                let part = world.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::IDENTITY));
+                self.props.push((part.id(), color as usize));
+                return;
+            }
+        }
         let (mesh, scale) = match sim.bodies[body].shape {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Cab(..)) => {
-                (self.clump(shape), Vec3::ONE)
-            }
+            shape @ (Shape::Gear(..)
+            | Shape::Rock(..)
+            | Shape::Tile(..)
+            | Shape::Bin(..)
+            | Shape::Cab(..)
+            | Shape::Semi(_)
+            | Shape::Land(_)) => (self.clump(shape), Vec3::ONE),
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
             Shape::Die(half) => (self.dice().mesh.clone(), Vec3::splat(half)),
             Shape::Cuboid(half) => (self.cube.clone(), half),
             Shape::Capsule(half, r) => (self.capsule(half, r), Vec3::ONE),
             Shape::Wheel(half, r) => (self.wheel.clone(), Vec3::new(half, r, r)),
+            // The kit dressed these already, in the scenes that have any.
+            Shape::Wedge(half) => (self.cube.clone(), half),
+            Shape::Drum(half, r) => (self.sphere.clone(), Vec3::new(r, r, half)),
         };
         let slot = 0;
         let prop = self
@@ -764,7 +839,7 @@ impl Stage {
                 Transform::from_scale(scale),
             ))
             .id();
-        if let Shape::Globe(..) = sim.bodies[body].shape {
+        if let Shape::Globe(..) | Shape::Land(_) = sim.bodies[body].shape {
             let paint = MeshMaterial3d(self.planets.clone());
             self.app.world_mut().entity_mut(prop).insert(paint);
         }
@@ -829,7 +904,8 @@ impl Stage {
         let world = self.app.world_mut();
         let light = match sim.scene {
             Scene::Dice => self.dice.as_ref().map(|dice| &dice.room),
-            Scene::Car => self.truck.as_ref().map(|truck| &truck.sky),
+            Scene::Car | Scene::Race => self.truck.as_ref().map(|truck| &truck.sky),
+            Scene::Parking => self.semi.as_ref().map(|semi| semi.sky(semi::night(sim))),
             Scene::Elevators => self.highrise.as_ref().map(|house| &house.sky),
             _ => None,
         };
@@ -862,12 +938,32 @@ impl Stage {
         if let Some((_, mesh)) = self.clumps.iter().find(|(known, _)| *known == shape) {
             return mesh.clone();
         }
-        let mesh = solid(&shape.prisms());
+        let mesh = match shape {
+            Shape::Land(land) => ground(land),
+            _ => solid(&shape.prisms()),
+        };
         let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
         let mesh = meshes.add(mesh);
         self.clumps.push((shape, mesh.clone()));
         mesh
     }
+}
+
+/// A land in its own colors.
+fn ground(land: &Land) -> Mesh {
+    let list = |all: &[Vec3]| all.iter().map(Vec3::to_array).collect::<Vec<_>>();
+    let colors = land.colors.iter();
+    let colors: Vec<[f32; 4]> = colors
+        .map(|&color| LinearRgba::from(rgb(color)).to_f32_array())
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, list(&land.points))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, list(&land.normals))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(land.triangles.concat()))
 }
 
 /// One mesh with flat faces from several prisms.

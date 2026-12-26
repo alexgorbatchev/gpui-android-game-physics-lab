@@ -5,6 +5,8 @@ use avian3d::{
         joints::{EntityConstraint, joint_graph::JointGraphPlugin},
         solver::{
             islands::{PhysicsIslands, WakeBody},
+            joint_damping,
+            schedule::SubstepSolverSystems,
             solver_body::{SolverBody, SolverBodyInertia},
             xpbd::{
                 AngularConstraint, PositionConstraint, XpbdConstraint, XpbdConstraintSolverData,
@@ -23,14 +25,14 @@ use bevy::{
         schedule::IntoScheduleConfigs,
         system::SystemState,
     },
-    math::{Quat, Vec3},
+    math::{Mat3, Quat, Vec3},
     prelude::{Command, Transform, TransformPlugin},
     time::TimeUpdateStrategy,
 };
 
 use super::{AWAY, Counts, World, rig::Gait};
 use crate::{
-    scene::{Body, Joint, Pulley, Rig, Shape},
+    scene::{Body, Joint, Layer, Pulley, Rig, Shape, Weld},
     settings::Tweaks,
 };
 
@@ -40,6 +42,8 @@ const LIMITS: (MaxLinearSpeed, MaxAngularSpeed) = (MaxLinearSpeed(40.0), MaxAngu
 
 /// Marks the colliders that stand still, which are all a walker minds.
 const GROUND: u32 = 2;
+/// Marks the colliders in the back layer.
+const BACK: u32 = 4;
 
 /// A rope over a beam: a constraint of our own, as Avian has none like it. What hangs down on
 /// both sides never adds up to more than its length.
@@ -129,6 +133,117 @@ impl XpbdConstraint<2> for Rope {
     }
 }
 
+/// Two bodies held together as if they were one: a constraint of our own. Avian's fixed joint
+/// puts right first how they are turned and then where they are, each at the cost of the other,
+/// and what is built of many of them shakes itself apart. This one does both at once.
+#[derive(Component)]
+#[require(Bond)]
+struct Weldment {
+    ends: [Entity; 2],
+    /// Where they are held, and how each was turned when nothing was, from each body.
+    knots: [Vec3; 2],
+    rest: [Quat; 2],
+}
+
+/// What a weld needs to know during a step, and what it bore.
+#[derive(Component, Default)]
+struct Bond {
+    /// From the middle of each body to where it is held.
+    arm: [Vec3; 2],
+    /// From the middle of the first body to that of the second.
+    between: Vec3,
+    /// How much more the second one is turned than the first.
+    turned: Quat,
+    /// On the second body.
+    force: Vec3,
+    torque: Vec3,
+}
+
+impl XpbdConstraintSolverData for Bond {
+    fn clear_lagrange_multipliers(&mut self) {
+        self.force = Vec3::ZERO;
+        self.torque = Vec3::ZERO;
+    }
+}
+
+impl EntityConstraint<2> for Weldment {
+    fn entities(&self) -> [Entity; 2] {
+        self.ends
+    }
+}
+
+impl MapEntities for Weldment {
+    fn map_entities<M: EntityMapper>(&mut self, mapper: &mut M) {
+        self.ends = self.ends.map(|end| mapper.get_mapped(end));
+    }
+}
+
+/// The cross product with this, as a matrix.
+fn crossed(by: Vec3) -> Mat3 {
+    Mat3::from_cols(by.cross(Vec3::X), by.cross(Vec3::Y), by.cross(Vec3::Z))
+}
+
+impl XpbdConstraint<2> for Weldment {
+    type SolverData = Bond;
+
+    fn prepare(&mut self, bodies: [&RigidBodyQueryReadOnlyItem; 2], bond: &mut Bond) {
+        let middle = bodies.map(|body| body.rotation * body.center_of_mass.0);
+        for (side, body) in bodies.into_iter().enumerate() {
+            bond.arm[side] = body.rotation * self.knots[side] - middle[side];
+        }
+        let [first, second] = bodies;
+        bond.between = second.position.0 + middle[1] - first.position.0 - middle[0];
+        let [one, two] = [0, 1].map(|side| bodies[side].rotation.0 * self.rest[side]);
+        bond.turned = two * one.inverse();
+    }
+
+    fn solve(
+        &mut self,
+        bodies: [&mut SolverBody; 2],
+        inertias: [&SolverBodyInertia; 2],
+        bond: &mut Bond,
+        _: f32,
+    ) {
+        let [first, second] = bodies;
+        let arms = [
+            first.delta_rotation * bond.arm[0],
+            second.delta_rotation * bond.arm[1],
+        ];
+        let apart = bond.between + second.delta_position - first.delta_position + arms[1] - arms[0];
+        let turned = second.delta_rotation * bond.turned * first.delta_rotation.inverse();
+        let turned = turned.xyz() * 2.0 * turned.w.signum();
+        // A push at the knot moves both and turns both, and so does a twist. Solved for the pair
+        // of them that leaves the bodies neither apart nor turned.
+        let gives = inertias.map(|inertia| Mat3::from(inertia.effective_inv_angular_inertia()));
+        let crosses = arms.map(crossed);
+        let light: Vec3 = inertias
+            .iter()
+            .map(|inertia| inertia.effective_inv_mass())
+            .sum();
+        let mut moves = Mat3::from_diagonal(light);
+        let mut turns = Mat3::ZERO;
+        for (give, cross) in gives.into_iter().zip(crosses) {
+            moves -= cross * give * cross;
+            turns += give * cross;
+        }
+        let twists = gives[0] + gives[1];
+        if twists.determinant().abs() < 1e-12 {
+            return;
+        }
+        let back = twists.inverse();
+        let both = moves - turns.transpose() * back * turns;
+        let force = both.inverse() * (turns.transpose() * (back * turned) - apart);
+        let torque = back * (-turned - turns * force);
+        bond.force += force;
+        bond.torque += torque;
+        for (k, (body, way)) in [(first, -1.0), (second, 1.0)].into_iter().enumerate() {
+            body.delta_position += force * inertias[k].effective_inv_mass() * way;
+            let by = gives[k] * (arms[k].cross(force) + torque) * way;
+            body.delta_rotation = Quat::from_scaled_axis(by) * body.delta_rotation;
+        }
+    }
+}
+
 /// Avian lives in a Bevy world of its own, with no renderer, so its step can be timed
 /// alone and compared with the other engines.
 pub struct Avian {
@@ -139,6 +254,12 @@ pub struct Avian {
     grips: Vec<f32>,
     gait: Option<Gait>,
     ropes: usize,
+    /// Whether anything is welded, which takes more substeps to hold firm.
+    welded: bool,
+    /// How long the last step was, in seconds.
+    last: f32,
+    /// Substeps beyond what the tweaks say.
+    passes: u32,
     tweaks: Tweaks,
 }
 
@@ -147,13 +268,26 @@ impl Avian {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, PhysicsPlugins::new(Update)));
         app.add_plugins(JointGraphPlugin::<Rope>::default());
+        app.add_plugins(JointGraphPlugin::<Weldment>::default());
         app.add_systems(
             PhysicsSchedule,
-            prepare_xpbd_joint::<Rope>.in_set(SolverSystems::PreSubstep),
+            (prepare_xpbd_joint::<Rope>, prepare_xpbd_joint::<Weldment>)
+                .in_set(SolverSystems::PreSubstep),
         );
         app.add_systems(
             SubstepSchedule,
-            solve_xpbd_joint::<Rope>.in_set(XpbdSolverSystems::SolveUserConstraints),
+            (
+                solve_xpbd_joint::<Rope>,
+                // Once more, for where welds close a ring and hand on what is left to each other.
+                solve_xpbd_joint::<Weldment>,
+                solve_xpbd_joint::<Weldment>,
+            )
+                .chain()
+                .in_set(XpbdSolverSystems::SolveUserConstraints),
+        );
+        app.add_systems(
+            SubstepSchedule,
+            joint_damping::<Weldment>.after(SubstepSolverSystems::Damping),
         );
         app.finish();
         app.cleanup();
@@ -164,6 +298,9 @@ impl Avian {
             grips: Vec::new(),
             gait: None,
             ropes: 0,
+            welded: false,
+            last: 0.0,
+            passes: 0,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -172,6 +309,13 @@ impl Avian {
 
     fn get<C: bevy::ecs::component::Component>(&self, body: usize) -> Option<&C> {
         self.app.world().get::<C>(self.bodies[body])
+    }
+
+    /// The point a body balances on.
+    fn balance(&self, body: usize) -> Vec3 {
+        let (at, turn) = self.pose(body);
+        let middle = self.get::<ComputedCenterOfMass>(body);
+        at + turn * middle.map_or(Vec3::ZERO, |middle| middle.0)
     }
 
     /// Gives the walker the velocity that takes it past what is in its way.
@@ -223,7 +367,12 @@ impl World for Avian {
             | Shape::Wheel(_, r)
             | Shape::Cup(r, _)
             | Shape::Globe(_, r) => Collider::sphere(r),
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Cab(..) => {
+            Shape::Gear(..)
+            | Shape::Rock(..)
+            | Shape::Tile(..)
+            | Shape::Bin(..)
+            | Shape::Semi(_)
+            | Shape::Cab(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = Collider::convex_hull(&points).expect("a prism has volume");
@@ -231,15 +380,29 @@ impl World for Avian {
                 });
                 Collider::compound(pieces.collect())
             }
+            Shape::Wedge(_) | Shape::Drum(..) => {
+                let points = body.shape.hull().unwrap_or_default();
+                Collider::convex_hull(&points).expect("a hull has volume")
+            }
             Shape::Cuboid(half) => Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0),
             Shape::Die(half) => Collider::cuboid(half * 2.0, half * 2.0, half * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
+            Shape::Land(land) if body.fixed => {
+                Collider::trimesh(land.points.clone(), land.triangles.clone())
+            }
+            Shape::Land(land) => Collider::convex_hull(&land.points).expect("a prop has volume"),
+        };
+        let layers = match body.layer {
+            Layer::Front if body.fixed => CollisionLayers::new(1 | GROUND, LayerMask::ALL),
+            Layer::Front => CollisionLayers::new(1, LayerMask::ALL),
+            Layer::Back => CollisionLayers::new(BACK, !BACK),
+            Layer::Ghost => CollisionLayers::NONE,
         };
         let mut entity = self.app.world_mut().spawn((
             kind,
             collider,
             ColliderDensity(body.density),
-            CollisionLayers::new(if body.fixed { 1 | GROUND } else { 1 }, LayerMask::ALL),
+            layers,
             Transform::from_translation(body.at).with_rotation(body.turn),
             Position(body.at),
             Rotation(body.turn),
@@ -335,15 +498,93 @@ impl World for Avian {
             .map_or(0.0, |forces| forces.force().length())
     }
 
+    fn weld(&mut self, weld: &Weld, bodies: &[Body]) {
+        // Both frames lie along the axes of the world.
+        let back = |k: usize| bodies[k].turn.inverse();
+        let local = |k: usize| back(k) * (weld.at - bodies[k].at);
+        let ends = [weld.a, weld.b];
+        let weld = (
+            Weldment {
+                ends: ends.map(|end| self.bodies[end]),
+                knots: ends.map(local),
+                rest: ends.map(back),
+            },
+            JointCollisionDisabled,
+            // Without it, what is welded in rings never quite comes to rest.
+            JointDamping {
+                linear: 0.0,
+                angular: 20.0,
+            },
+        );
+        self.joints.push(self.app.world_mut().spawn(weld).id());
+        self.welded = true;
+    }
+
+    fn strain(&self, joint: usize) -> (Vec3, Vec3) {
+        let world = self.app.world();
+        // Added up over the substeps, as Avian does for joints of its own.
+        let steps = world.resource::<SubstepCount>().0 as f32;
+        let share = steps / self.last.powi(2).max(1e-9);
+        world
+            .get::<Bond>(self.joints[joint])
+            .map_or((Vec3::ZERO, Vec3::ZERO), |bond| {
+                (bond.force * share, bond.torque * share)
+            })
+    }
+
     fn cut(&mut self, joint: usize) {
         let world = self.app.world_mut();
-        let ends = world
-            .get::<SphericalJoint>(self.joints[joint])
-            .map(|socket| [socket.body1, socket.body2]);
-        world.despawn(self.joints[joint]);
+        let id = self.joints[joint];
+        let joined = world.entity(id);
+        let ends = (joined
+            .get::<SphericalJoint>()
+            .map(EntityConstraint::entities))
+        .or_else(|| joined.get::<Weldment>().map(EntityConstraint::entities))
+        .or_else(|| {
+            joined
+                .get::<RevoluteJoint>()
+                .map(EntityConstraint::entities)
+        })
+        .or_else(|| {
+            joined
+                .get::<PrismaticJoint>()
+                .map(EntityConstraint::entities)
+        })
+        .or_else(|| {
+            joined
+                .get::<DistanceJoint>()
+                .map(EntityConstraint::entities)
+        });
+        world.despawn(id);
         for body in ends.into_iter().flatten() {
             wake(world, body);
         }
+    }
+
+    fn tether(&mut self, a: usize, b: usize) {
+        let length = self.pose(a).0.distance(self.pose(b).0);
+        let cable = DistanceJoint::new(self.bodies[a], self.bodies[b])
+            .with_local_anchor1(Vec3::ZERO)
+            .with_local_anchor2(Vec3::ZERO)
+            .with_limits(0.0, length);
+        let cable = (cable, JointCollisionDisabled, JointForces::new());
+        self.joints.push(self.app.world_mut().spawn(cable).id());
+    }
+
+    fn crank(&mut self, joint: usize, rate: f32, torque: f32) {
+        let world = self.app.world_mut();
+        if let Some(mut hinge) = world.get_mut::<RevoluteJoint>(self.joints[joint]) {
+            hinge.motor.target_velocity = rate;
+            hinge.motor.max_torque = torque;
+            let ends = [hinge.body1, hinge.body2];
+            for body in ends {
+                wake(world, body);
+            }
+        }
+    }
+
+    fn brace(&mut self, passes: u32) {
+        self.passes = passes;
     }
 
     fn free(&mut self, joint: usize) {
@@ -425,12 +666,14 @@ impl World for Avian {
     }
 
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
+        self.last = dt;
         self.walk(dt);
         let world = self.app.world_mut();
         world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             dt,
         )));
-        world.insert_resource(SubstepCount(tweaks.substeps));
+        let firm = if self.welded { super::FIRM } else { 0 };
+        world.insert_resource(SubstepCount(tweaks.substeps + self.passes + firm));
         self.app.update();
     }
 
@@ -486,6 +729,31 @@ impl World for Avian {
         let world = self.app.world_mut();
         world.entity_mut(entity).insert(AngularVelocity(rate));
         wake(world, entity);
+    }
+
+    fn shove(&mut self, body: usize, impulse: Vec3, at: Vec3) {
+        let arm = at - self.balance(body);
+        let turn = self.pose(body).1;
+        let lighter = self
+            .get::<ComputedMass>(body)
+            .map_or(0.0, |mass| mass.inverse());
+        let resist = self.get::<ComputedAngularInertia>(body);
+        let spin = resist.map_or(Vec3::ZERO, |inertia| {
+            inertia.rotated(turn).inverse() * arm.cross(impulse)
+        });
+        let entity = self.bodies[body];
+        let world = self.app.world_mut();
+        if let Some(mut velocity) = world.get_mut::<LinearVelocity>(entity) {
+            velocity.0 += impulse * lighter;
+        }
+        if let Some(mut turning) = world.get_mut::<AngularVelocity>(entity) {
+            turning.0 += spin;
+        }
+        wake(world, entity);
+    }
+
+    fn friction(&self) -> f32 {
+        self.tweaks.friction
     }
 
     fn shift(&mut self, body: usize, at: Vec3) {

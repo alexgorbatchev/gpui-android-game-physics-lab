@@ -39,7 +39,7 @@ impl Lab {
         let muted = theme.colors.fg_muted;
         let mut facts = hud.facts;
         if let Some(best) = self.records.best(self.sim.scene, self.sim.level) {
-            facts.push(("Best", best.to_string()));
+            facts.push(("Best", games::figure(self.sim.scene, best)));
         }
         let names = games::levels(self.sim.scene);
         let panel = game.panel().filter(|_| verdict.is_none());
@@ -95,7 +95,12 @@ impl Lab {
             all.push(self.card(verdict, cx).into_any_element());
         } else if let Some(hint) = hud.hint {
             // The buttons of the game, or the stick, take the bottom.
-            let high = !keys.is_empty() || self.sim.driven();
+            let cab = self
+                .sim
+                .game
+                .as_ref()
+                .is_some_and(|game| game.cab().is_some());
+            let high = !keys.is_empty() || self.sim.driven() || cab;
             let hint = div()
                 .absolute()
                 .map(|hint| {
@@ -116,6 +121,7 @@ impl Lab {
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
                         .bg(dark())
+                        .text_center()
                         .child(hint),
                 );
             all.push(hint.into_any_element());
@@ -138,11 +144,17 @@ impl Lab {
     fn deck(&self, rows: Vec<Vec<Key>>, cx: &Context<Self>) -> impl IntoElement + use<> {
         let lab = cx.entity();
         let radius = cx.theme().radius(Radius::Lg);
+        let edge = cx.theme().colors.border.opacity(0.6);
+        let chosen = cx.theme().colors.fg.opacity(0.8);
         let rows = rows.into_iter().map(|row| {
             let keys = row.into_iter().map(|key| {
                 div()
+                    .when(key.apart, |key| key.ml(px(10.0)))
                     .rounded(radius)
                     .bg(dark())
+                    // The scene may be as dark.
+                    .border_1()
+                    .border_color(if key.on { chosen } else { edge })
                     .child(ui::key(&lab, key, cx))
             });
             div()
@@ -179,9 +191,10 @@ impl Lab {
         };
         let won = verdict.stars.is_some_and(|stars| stars > 0);
         let next = won && !games::levels(self.sim.scene).is_empty();
+        let again = self.sim.game.as_ref().map(|game| game.again());
         let again = ui::button(
             "again",
-            "Play again",
+            again.unwrap_or_default(),
             if next { Look::Plain } else { Look::Filled },
             cx,
         )

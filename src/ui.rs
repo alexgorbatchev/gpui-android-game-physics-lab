@@ -7,9 +7,10 @@ use ely_core::{
     theme::{ActiveTheme, Density, IconSize, Mode, Radius, TextSize, Theme},
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Entity, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, TouchDragEvent,
-    TouchPhase, Window, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, IntoElement, KeyDownEvent, KeyUpEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent,
+    TouchDragEvent, TouchPhase, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
+    size,
 };
 
 use crate::{
@@ -67,7 +68,7 @@ impl Render for Lab {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(scene(cx.entity()))
+                    .child(self.keyboard(window, cx).child(scene(cx.entity())))
                     .when(self.show_stats, |area| area.child(self.nerd_stats(cx)))
                     .when_some(self.notice(), |area, notice| {
                         area.bg(rgb(crate::palette::BACKDROP)).child(
@@ -999,6 +1000,38 @@ pub fn slider(
         // GPUI turns a finger's drag into scrolling unless something claims it, and the
         // slider alone answers only a mouse.
         .child(track.absolute().inset_0())
+}
+
+impl Lab {
+    /// Passes keys on to a game that can be driven with them.
+    fn keyboard(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let focus = window.use_keyed_state("keyboard", cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx).clone();
+        if self
+            .sim
+            .game
+            .as_ref()
+            .is_some_and(|game| game.cab().is_some())
+        {
+            window.focus(&focus, cx);
+        }
+        let typed = |lab: &mut Self, key: &str, down: bool, cx: &mut Context<Self>| {
+            let game = lab.sim.game.as_mut();
+            if game.is_some_and(|game| game.typed(key, down)) {
+                cx.stop_propagation();
+            }
+        };
+        div()
+            .id("keyboard")
+            .size_full()
+            .track_focus(&focus)
+            .on_key_down(cx.listener(move |lab, event: &KeyDownEvent, _, cx| {
+                typed(lab, &event.keystroke.key, true, cx);
+            }))
+            .on_key_up(cx.listener(move |lab, event: &KeyUpEvent, _, cx| {
+                typed(lab, &event.keystroke.key, false, cx);
+            }))
+    }
 }
 
 /// The scene itself, and every way to touch it.

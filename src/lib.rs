@@ -2,6 +2,7 @@
 mod android;
 pub mod camera;
 pub mod feel;
+pub mod form;
 pub mod games;
 pub mod gpu;
 pub mod lab;
@@ -9,6 +10,7 @@ pub mod painter;
 pub mod palette;
 pub mod panel;
 pub mod records;
+pub mod saves;
 pub mod scene;
 pub mod score;
 pub mod settings;
