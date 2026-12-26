@@ -565,10 +565,10 @@ export const entries = [
     description:
       "Three laps of a dirt track against three other trophy trucks, on four tracks with jumps, rollers and hairpins. The stick drives, and the race starts when the lamps over the line turn green. The rivals have the same truck and a stick of their own: they follow a racing line, go around whoever is slower, and slip up now and then. Only the lane counts, so nobody gains by cutting across. A truck that ends up on its roof or off the track goes back on it, or at once with the button. The place at the finish gives the stars, and the race time is the record. Rapier and Box3D have it.",
     adjustments: [
-      ["Rivals", "Drive at about half to two thirds of the best speed, faster on each track; they could be slower still for younger players."],
+      ["Rivals", "Drive at about two thirds to four fifths of the best speed, faster on each track; they could be slower still for younger players."],
       ["Laps", "Three, which takes one to two minutes; two would do on the long tracks."],
       ["Grid", "The player starts last; a win could move the next start further ahead."],
-      ["Camera", "Looks ahead along the lane from behind the truck; higher up would show more of the turn after next."],
+      ["Camera", "Looks ahead along the lane from behind the truck and draws back with speed; higher up would show more of the turn after next."],
     ],
     keywords: "game race car truck baja trophy rc track dirt lap rivals opponents jump hairpin start lamps stick drive 3d",
     clip: true,

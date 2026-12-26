@@ -6,18 +6,18 @@ use bevy::math::{Quat, Vec2, Vec3};
 use super::track::{HALF, ROOM, Track};
 use crate::{
     scene::{Dice, truck::HALF_BASE},
-    worlds::rig::{self, WHEELBASE},
+    worlds::rig::{self, RACE, WHEELBASE},
 };
 
 /// How far a truck must stay from the side of another to pass it, in meters.
-const ABREAST: f32 = 2.7;
+const ABREAST: f32 = 3.2;
 /// From how far behind a driver starts to go around another truck.
-const EYE: f32 = 11.0;
+const EYE: f32 = 20.0;
 /// How far ahead a driver looks for a place to pass, and how fast the lane must be there.
-const AHEAD: f32 = 5.0;
-const BRISK: f32 = 6.0;
+const AHEAD: f32 = 9.0;
+const BRISK: f32 = 8.0;
 /// How fast a driver changes to another line, in m/s.
-const WEAVE: f32 = 3.2;
+const WEAVE: f32 = 5.0;
 /// How long a truck must stand before its driver backs up, and for how long that goes on.
 const PATIENCE: f32 = 1.1;
 const BACK: f32 = 0.9;
@@ -72,7 +72,7 @@ pub fn follow(track: &Track, truck: &Place, shift: f32, pace: f32) -> Vec3 {
     let soon = track.on(truck.station, (speed.max(0.0) * 0.12 / track.step) as isize);
     let best = track.stations[soon].speed * pace;
     let goal = if behind { 3.0 } else { best };
-    rig::hold(speed, angle, goal)
+    rig::hold(&RACE, speed, angle, goal)
 }
 
 /// Where to go to get past the nearest truck that is in the way or beside, in meters to the left

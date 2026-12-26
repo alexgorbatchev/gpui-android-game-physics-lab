@@ -36,7 +36,7 @@ pub const NAMES: [&str; PLANS.len()] = {
 /// far to a side their places, in meters.
 const FRONT: f32 = 4.0;
 const ROW: f32 = 5.6;
-const LEAN: f32 = 2.0;
+const LEAN: f32 = 2.8;
 /// The start lamps come on one after the other, this far apart in seconds.
 const BEAT: f32 = 0.7;
 const LAMPS: usize = 4;
@@ -94,6 +94,8 @@ struct Race {
     stuck: f32,
     pushed: bool,
     focus: Vec3,
+    /// How fast the player goes of late, in m/s.
+    haste: f32,
     /// The place the player had when it was last told.
     rank: usize,
     note: Option<(String, f32)>,
@@ -118,7 +120,7 @@ pub fn build(level: usize) -> (Recipe, Box<dyn Game>) {
     let middle = (track.low + track.high) / 2.0;
     // The truck is found by its place in the list, so the ground may come first.
     let mut grass = Body::wall(
-        Shape::Cuboid(Vec3::new(130.0, 0.5, 130.0)),
+        Shape::Cuboid(Vec3::new(230.0, 0.5, 230.0)),
         Vec3::new(middle.x, -0.59, middle.y),
     );
     grass.color = GRASS;
@@ -227,6 +229,7 @@ pub fn build(level: usize) -> (Recipe, Box<dyn Game>) {
         stuck: 0.0,
         pushed: false,
         focus: Vec3::ZERO,
+        haste: 0.0,
         rank: 3,
         note: None,
         verdict: None,
@@ -292,10 +295,12 @@ impl Race {
     /// What the eye looks at: a spot between the truck and the lane ahead of it.
     fn look(&self) -> Vec3 {
         let own = &self.racers[0].place;
-        let far = (6.0 + own.speed().max(0.0) * 0.45) / self.track.step;
+        let far = (6.0 + own.speed().max(0.0) * 0.7) / self.track.step;
         let ahead = self.track.stations[self.track.on(own.station, far as isize)];
         let ahead = Vec3::new(ahead.at.x, own.at.y, ahead.at.y);
-        let lead = (ahead - own.at).clamp_length_max(12.0);
+        let lead = (ahead - own.at).clamp_length_max(18.0);
+        // Off the lane there is nothing to see ahead but the truck.
+        let lead = lead * (1.0 - self.racers[0].off).max(0.0);
         own.at + lead * (0.45 + 0.15 * self.grid()) + Vec3::Y * 0.6
     }
 
@@ -535,6 +540,8 @@ impl Game for Race {
         self.lift(field);
         self.tell(before);
         self.focus = self.look();
+        let speed = self.racers[0].place.velocity.length();
+        self.haste += (speed - self.haste) * (dt * 1.2).min(1.0);
     }
 
     fn drives(&mut self, stick: Vec3) -> Vec3 {
@@ -570,13 +577,14 @@ impl Game for Race {
     }
 
     fn view(&self) -> (Vec3, f32) {
-        // On the grid it stands back, so that the lamps are clear of the hint.
-        (self.focus, 0.66 + 0.2 * self.grid())
+        // On the grid it stands back, so that the lamps are clear of the hint. At speed it
+        // stands back to show more of what comes.
+        (self.focus, 0.66 + 0.2 * self.grid() + 0.006 * self.haste)
     }
 
     fn orbit(&self) -> Orbit {
         Orbit {
-            pitch: 0.56,
+            pitch: 0.4,
             ..Orbit::default()
         }
     }

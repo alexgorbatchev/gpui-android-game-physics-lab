@@ -8,18 +8,51 @@ use crate::scene::truck::{self, Truck};
 const LOCK: f32 = 0.6;
 /// From the front axle to the rear one, in meters.
 pub const WHEELBASE: f32 = 2.0 * truck::HALF_BASE;
-/// How hard a car corners, in m/s². Its tires hold a little more.
-const CORNERING: f32 = 10.0;
-/// Base speed for steering and throttle, in m/s.
-const DRIVE: f32 = 10.0;
-/// What full throttle adds to it.
-const BOOST: f32 = 4.0;
-/// How much of the throttle a sharp turn takes away, as a share.
-const EASE: f32 = 0.55;
-/// The top speed in reverse, as a share of DRIVE.
-const REVERSE: f32 = 0.5;
-/// How fast a car rolls on in a turn without throttle at most, as a share of DRIVE.
-const ROLL: f32 = 0.45;
+/// How a truck is geared.
+#[derive(Clone, Copy, Debug)]
+pub struct Gear {
+    /// How hard it corners, in m/s². Its tires hold a little more.
+    cornering: f32,
+    /// Base speed for steering and throttle, in m/s.
+    drive: f32,
+    /// What full throttle adds to it.
+    boost: f32,
+    /// How much of the throttle a sharp turn takes away, as a share.
+    ease: f32,
+    /// The top speed in reverse, in m/s.
+    reverse: f32,
+    /// How fast it rolls on in a turn without throttle at most, in m/s.
+    roll: f32,
+    /// Added torque at each wheel, in newton meters: always, at full throttle, and to brake.
+    pull: f32,
+    kick: f32,
+    bite: f32,
+}
+
+/// For climbing about among crates.
+const CRAWL: Gear = Gear {
+    cornering: 10.0,
+    drive: 10.0,
+    boost: 4.0,
+    ease: 0.55,
+    reverse: 5.0,
+    roll: 4.5,
+    pull: 0.0,
+    kick: 24.0,
+    bite: 0.0,
+};
+/// For a race track.
+pub const RACE: Gear = Gear {
+    cornering: 15.0,
+    drive: 16.0,
+    boost: 8.0,
+    ease: 0.25,
+    reverse: 6.0,
+    roll: 7.0,
+    pull: 24.0,
+    kick: 24.0,
+    bite: 34.0,
+};
 /// How far a stick is pushed before it counts, as a share of the whole way.
 const SLACK: f32 = 0.14;
 /// A walker's top speed, in m/s.
@@ -29,7 +62,7 @@ pub const STEP: f32 = 0.45;
 
 /// Front wheel angle (positive to the left) and throttle (negative in reverse).
 /// The driver pushes `stick` ahead along z and to the left along x.
-pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
+fn drive(gear: &Gear, speed: f32, stick: Vec3) -> (f32, f32) {
     // A stick goes round in a circle. Halfway between two directions it is all the way in both.
     let most = stick.x.abs().max(stick.z.abs());
     let scale = stick.length().min(1.0) / most.max(1e-3);
@@ -38,34 +71,30 @@ pub fn drive(speed: f32, stick: Vec3) -> (f32, f32) {
         let part = part * scale;
         ((part.abs() - SLACK).max(0.0) / (1.0 - SLACK)).copysign(part)
     });
-    let lock = most_lock(speed);
+    let lock = most_lock(gear, speed);
     // It slows down for a sharp turn.
-    let ease = 1.0 - EASE * side.abs();
+    let ease = 1.0 - gear.ease * side.abs();
     let pedal = if ahead < 0.0 {
-        ahead * ease * REVERSE
+        ahead * ease * gear.reverse / gear.drive
     } else {
         // Pushed to a side it does not drive off, but if it moves it rolls on through a turn.
-        let roll = if speed > 1.0 {
-            speed * 0.75 / DRIVE
-        } else {
-            0.0
-        };
-        (ahead * ease).max(roll.min(ROLL * side.abs()))
+        let roll = if speed > 1.0 { speed * 0.75 } else { 0.0 };
+        (ahead * ease).max(roll.min(gear.roll * side.abs()) / gear.drive)
     };
     (side * lock, pedal)
 }
 
 /// How to hold the stick at `speed` so that `drive` turns the front wheels by `angle` and goes
 /// for `goal`, in m/s, or as near to that as it gets.
-pub fn hold(speed: f32, angle: f32, goal: f32) -> Vec3 {
-    let side = (angle / most_lock(speed)).clamp(-1.0, 1.0);
-    let pedal = if goal > 0.5 * DRIVE {
+pub fn hold(gear: &Gear, speed: f32, angle: f32, goal: f32) -> Vec3 {
+    let side = (angle / most_lock(gear, speed)).clamp(-1.0, 1.0);
+    let pedal = if goal > 0.5 * gear.drive {
         // The top half of the throttle has the extra power.
-        (goal + BOOST) / (DRIVE + 2.0 * BOOST)
+        (goal + gear.boost) / (gear.drive + 2.0 * gear.boost)
     } else {
-        goal / DRIVE
+        goal / gear.drive
     };
-    let ahead = (pedal / (1.0 - EASE * side.abs())).clamp(-1.0, 1.0);
+    let ahead = (pedal / (1.0 - gear.ease * side.abs())).clamp(-1.0, 1.0);
     let past = |part: f32| match part {
         0.0 => 0.0,
         part => (part.abs() * (1.0 - SLACK) + SLACK).copysign(part),
@@ -76,8 +105,8 @@ pub fn hold(speed: f32, angle: f32, goal: f32) -> Vec3 {
 }
 
 /// The faster it goes the less it steers, so it neither slides nor tips.
-fn most_lock(speed: f32) -> f32 {
-    (WHEELBASE * CORNERING / (speed * speed).max(1.0))
+fn most_lock(gear: &Gear, speed: f32) -> f32 {
+    (WHEELBASE * gear.cornering / (speed * speed).max(1.0))
         .atan()
         .min(LOCK)
 }
@@ -89,6 +118,7 @@ pub struct Motors {
     pub spin: [usize; 4],
     pub steer: [usize; 2],
     pub to: Vec3,
+    gear: Gear,
     lock: f32,
 }
 
@@ -107,12 +137,13 @@ impl Motors {
             spin: truck.spin,
             steer: truck.front.map(|hub| hub.steer),
             to: Vec3::ZERO,
+            gear: if truck.slim { RACE } else { CRAWL },
             lock: 0.0,
         }
     }
 
     pub fn targets(&mut self, dt: f32, speed: f32) -> Targets {
-        let (lock, pedal) = drive(speed, self.to);
+        let (lock, pedal) = drive(&self.gear, speed, self.to);
         self.lock += (lock - self.lock) * (dt * 10.0).min(1.0);
         let bend = self.lock.tan() / WHEELBASE;
         // Ackermann steering. Aim the two front wheels around the same center on the
@@ -125,14 +156,17 @@ impl Motors {
         // Save the extra power for the top half of the throttle so a tight turn,
         // a gentle start and reverse all keep their low gearing.
         let boost = (2.0 * pedal - 1.0).max(0.0);
-        let target = pedal * DRIVE + BOOST * boost;
+        let target = pedal * self.gear.drive + self.gear.boost * boost;
         let rates = std::array::from_fn(|k| target * path(k).length() / truck::RADIUS);
         let braking = target == 0.0 || slows(target - speed, speed);
         Targets {
             angles,
             rates,
             braking,
-            extra_torque: 24.0 * boost,
+            extra_torque: match braking {
+                true => self.gear.bite,
+                false => self.gear.pull + self.gear.kick * boost,
+            },
         }
     }
 }

@@ -673,8 +673,13 @@ impl Stage {
         let reach = match sim.scene {
             _ if let Some(air) = &air => air.reach,
             Scene::Dice => [(eye.z - 7.0).max(0.1), eye.z + 3.0],
-            // From the side, a wide river is seen from far away.
+            // A wide river is seen from far away.
             Scene::Span if still => [(eye.z - 25.0).max(0.1), eye.z + 25.0],
+            Scene::Span => {
+                // In steps, or the shadows would crawl as the eye moves.
+                let far = (eye.length() / 12.0).ceil() * 12.0;
+                [(far - 48.0).max(0.1), far + 24.0]
+            }
             Scene::Parking => {
                 // The eye is high over it. In steps, or the shadows would crawl as it moves.
                 let high = (eye.y / 12.0).ceil() * 12.0;

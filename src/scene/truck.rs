@@ -10,6 +10,8 @@ use super::{Body, Joint, RUBBER, Recipe, Rig, STEEL, Shape};
 pub const HALF_BASE: f32 = 1.5;
 pub const HALF_TRACK: f32 = 0.95;
 pub const RADIUS: f32 = 0.45;
+/// Half as wide as a tire.
+pub const TREAD: f32 = 0.15;
 const HUB_Y: f32 = -0.27;
 const KINGPIN: f32 = 0.89;
 const SIDES: [f32; 2] = [-1.0, 1.0];
@@ -204,6 +206,8 @@ pub fn enter(recipe: &mut Recipe, start: Vec3, turn: Quat, order: usize) -> Truc
         body.at = start + turn * body.at;
         body.turn = turn * body.turn;
     }
+    // Low enough to slide before it tips.
+    recipe.bodies[truck.chassis].ballast = 0.3;
     for joint in &mut recipe.joints[joints..] {
         joint.anchor = start + turn * joint.anchor;
         joint.axis = joint.axis.map(|axis| turn * axis);
@@ -238,7 +242,7 @@ fn assemble(recipe: &mut Recipe, start: Vec3) -> Truck {
             color: RUBBER,
             grip: 5.0,
             bounce: Some(0.0),
-            ..Body::new(Shape::Wheel(0.15, RADIUS), origin + seat(k)).density(8.0)
+            ..Body::new(Shape::Wheel(TREAD, RADIUS), origin + seat(k)).density(8.0)
         });
         wheel
     });

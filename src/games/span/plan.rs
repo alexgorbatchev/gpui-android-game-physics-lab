@@ -3,9 +3,9 @@
 use bevy::math::Vec2;
 
 /// How far apart the points of the grid are, in meters.
-pub const CELL: f32 = 2.0;
+pub const CELL: f32 = 3.0;
 /// The highest points, in cells over the road on the left.
-pub const TOP: i8 = 3;
+pub const TOP: i8 = 4;
 
 /// A point of the grid. The left end of the gap is at 0, 0.
 pub type Spot = (i8, i8);
@@ -66,10 +66,10 @@ impl Kind {
     /// What it bears at either end, in newtons.
     pub fn strength(self) -> f32 {
         match self {
-            Self::Road => 60_000.0,
-            Self::Wood => 26_000.0,
-            Self::Steel => 78_000.0,
-            Self::Cable => 50_000.0,
+            Self::Road => 110_000.0,
+            Self::Wood => 42_000.0,
+            Self::Steel => 126_000.0,
+            Self::Cable => 72_000.0,
         }
     }
 
@@ -257,7 +257,7 @@ pub const NAMES: [&str; 9] = [
 ];
 
 /// The parts of the first level, in the order it teaches them.
-pub const LESSON: [Part; 5] = [
+pub const LESSON: [Part; 9] = [
     Part {
         kind: Kind::Road,
         ends: [(0, 0), (1, 0)],
@@ -271,45 +271,61 @@ pub const LESSON: [Part; 5] = [
         ends: [(2, 0), (3, 0)],
     },
     Part {
+        kind: Kind::Road,
+        ends: [(3, 0), (4, 0)],
+    },
+    Part {
+        kind: Kind::Road,
+        ends: [(4, 0), (5, 0)],
+    },
+    Part {
         kind: Kind::Wood,
         ends: [(0, -1), (1, 0)],
     },
     Part {
         kind: Kind::Wood,
-        ends: [(2, 0), (3, -1)],
+        ends: [(0, -1), (2, 0)],
+    },
+    Part {
+        kind: Kind::Wood,
+        ends: [(4, 0), (5, -1)],
+    },
+    Part {
+        kind: Kind::Wood,
+        ends: [(3, 0), (5, -1)],
     },
 ];
 
 /// In the order of `NAMES`.
 pub const LEVELS: [Level; 9] = [
     Level {
-        span: 3,
+        span: 5,
         rise: 0,
-        anchors: &[(0, -1), (3, -1)],
+        anchors: &[(0, -1), (5, -1)],
         piers: &[],
         lane: None,
         depth: 3,
         load: Load::Pickup,
         kinds: &[Kind::Road, Kind::Wood],
-        budget: 1000,
-        pars: [500, 700],
+        budget: 2200,
+        pars: [1350, 1700],
         tip: "",
     },
     Level {
-        span: 5,
+        span: 7,
         rise: 0,
-        anchors: &[(0, -1), (5, -1), (0, -2), (5, -2)],
+        anchors: &[(0, -1), (7, -1), (0, -2), (7, -2)],
         piers: &[],
         lane: None,
         depth: 4,
         load: Load::Pickup,
         kinds: &[Kind::Road, Kind::Wood],
-        budget: 1600,
-        pars: [1000, 1250],
+        budget: 4200,
+        pars: [2700, 3300],
         tip: "Hold every joint of the road with triangles. They keep their shape.",
     },
     Level {
-        span: 5,
+        span: 7,
         rise: 0,
         anchors: &[],
         piers: &[],
@@ -317,86 +333,86 @@ pub const LEVELS: [Level; 9] = [
         depth: 1,
         load: Load::Pickup,
         kinds: NO_CABLE,
-        budget: 2200,
-        pars: [1750, 2000],
+        budget: 5600,
+        pars: [3600, 4400],
         tip: "The water is too high to build below. Hang the road from triangles above it.",
     },
     Level {
-        span: 8,
+        span: 10,
         rise: 0,
-        anchors: &[(0, -1), (8, -1)],
-        piers: &[(4, -1)],
+        anchors: &[(0, -1), (10, -1)],
+        piers: &[(5, -1)],
         lane: None,
         depth: 4,
         load: Load::Pickup,
         kinds: NO_CABLE,
-        budget: 2600,
-        pars: [1600, 2000],
+        budget: 4300,
+        pars: [2700, 3300],
         tip: "The pier holds whatever you join to its top.",
+    },
+    Level {
+        span: 9,
+        rise: 0,
+        anchors: &[(0, -1), (9, -1), (0, -2), (9, -2)],
+        piers: &[],
+        lane: Some((3, 6, 0)),
+        depth: 4,
+        load: Load::Pickup,
+        kinds: NO_CABLE,
+        budget: 5900,
+        pars: [3800, 4600],
+        tip: "The boat needs the water inside the red frame.",
+    },
+    Level {
+        span: 10,
+        rise: 1,
+        anchors: &[(0, -1), (10, 0), (10, -1)],
+        piers: &[(5, -2)],
+        lane: None,
+        depth: 4,
+        load: Load::Pickup,
+        kinds: NO_CABLE,
+        budget: 7400,
+        pars: [5400, 6200],
+        tip: "The road may climb one step over two cells.",
+    },
+    Level {
+        span: 10,
+        rise: 0,
+        anchors: &[(0, 3), (10, 3)],
+        piers: &[],
+        lane: None,
+        depth: 2,
+        load: Load::Pickup,
+        kinds: ALL,
+        budget: 8200,
+        pars: [5500, 6600],
+        tip: "Cables from the pylons can hold the road. They pull, but never push.",
     },
     Level {
         span: 7,
         rise: 0,
         anchors: &[(0, -1), (7, -1), (0, -2), (7, -2)],
         piers: &[],
-        lane: Some((2, 5, 0)),
-        depth: 4,
-        load: Load::Pickup,
-        kinds: NO_CABLE,
-        budget: 3000,
-        pars: [1900, 2400],
-        tip: "The boat needs the water inside the red frame.",
-    },
-    Level {
-        span: 8,
-        rise: 1,
-        anchors: &[(0, -1), (8, 0), (8, -1)],
-        piers: &[(4, -2)],
-        lane: None,
-        depth: 4,
-        load: Load::Pickup,
-        kinds: NO_CABLE,
-        budget: 3200,
-        pars: [2500, 2850],
-        tip: "The road may climb one step over two cells.",
-    },
-    Level {
-        span: 8,
-        rise: 0,
-        anchors: &[(0, 3), (8, 3)],
-        piers: &[],
-        lane: None,
-        depth: 2,
-        load: Load::Pickup,
-        kinds: ALL,
-        budget: 3400,
-        pars: [2450, 2900],
-        tip: "Cables from the pylons can hold the road. They pull, but never push.",
-    },
-    Level {
-        span: 6,
-        rise: 0,
-        anchors: &[(0, -1), (6, -1), (0, -2), (6, -2)],
-        piers: &[],
         lane: None,
         depth: 4,
         load: Load::Lorry,
         kinds: ALL,
-        budget: 3600,
-        pars: [2700, 3100],
+        budget: 6800,
+        pars: [4500, 5400],
         tip: "A loaded lorry weighs three times as much as the pickup.",
     },
     Level {
-        span: 10,
+        span: 12,
         rise: 0,
-        anchors: &[(0, 3), (10, 3), (0, -1), (10, -1)],
+        anchors: &[(0, 3), (12, 3), (0, -1), (12, -1)],
         piers: &[],
-        lane: Some((3, 7, 0)),
+        lane: Some((4, 8, 0)),
         depth: 4,
         load: Load::Lorry,
         kinds: ALL,
-        budget: 6500,
-        pars: [3700, 4700],
-        tip: "All of it at once: the lorry, a boat, and twenty meters of water.",
+        budget: 10500,
+        pars: [7000, 8500],
+        tip: "All of it at once: the lorry, a boat, and 36 meters of water.",
     },
 ];

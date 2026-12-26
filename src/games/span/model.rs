@@ -52,7 +52,8 @@ pub fn dress(part: &Part) -> Vec<(Vec3, Vec3, u8)> {
     match part.kind {
         Kind::Road => {
             let mut all = pair(v(half, 0.15, 0.1), STEEL).to_vec();
-            all.push((Vec3::ZERO, v(half - 0.02, SLAB, SIDE - 0.1), RUBBER));
+            // Up to the next one, for a gap thinner than a pixel would flicker.
+            all.push((Vec3::ZERO, v(half, SLAB, SIDE - 0.1), RUBBER));
             all.push((Vec3::Y * SLAB, v(0.4, 0.012, 0.06), PALE));
             all
         }
@@ -91,9 +92,11 @@ pub fn crossbar(level: &Level, plan: &[Part], at: Spot, color: u8) -> Vec<(Vec3,
             .map(|z| (Vec3::Z * z, v(0.17, 0.17, 0.2), color))
             .to_vec()
     } else {
+        let road = |part: &Part| part.kind == Kind::Road && part.ends.contains(&at);
+        let beam = if plan.iter().any(road) { RUBBER } else { STEEL };
         vec![
-            // Below the top of a road that ends here.
-            (Vec3::Y * -0.04, v(0.08, 0.06, SIDE), STEEL),
+            // Below the top of a road that ends here, and dark like it where the road opens.
+            (Vec3::Y * -0.04, v(0.08, 0.06, SIDE), beam),
             (Vec3::Z * SIDE, v(0.17, 0.17, 0.2), color),
             (Vec3::NEG_Z * SIDE, v(0.17, 0.17, 0.2), color),
         ]
@@ -155,12 +158,15 @@ pub fn scenery(recipe: &mut Recipe, level: &Level) -> Option<usize> {
         }
         for (z, deep) in [(-1.0, DEEP), (1.0, FRONT)] {
             let wide = (deep - SIDE) / 2.0;
-            let turf = v(x(BANK / 2.0), top, z * (SIDE + wide));
-            trims.push(Trim::new(0, turf, v(BANK / 2.0 + 0.12, 0.2, wide), GRASS));
+            // It stands out of the cliff on all sides, or the two would flicker.
+            let lip = 0.06;
+            let turf = v(x(BANK / 2.0), top, z * (SIDE + wide + lip));
+            let half = v(BANK / 2.0 + 0.12, 0.2, wide + lip);
+            trims.push(Trim::new(0, turf, half, GRASS));
             // Layers of rock that stand out of the cliff.
             for (k, color) in [(0.22, RUBBLE), (0.5, SAND), (0.74, RUBBLE)] {
                 let y = top + (river - top) * k;
-                let out = 0.1 + 0.08 * (k * 9.0 + side + z).sin();
+                let out = 0.13 + 0.08 * (k * 9.0 + side + z).sin();
                 let at = v(x(BANK / 2.0), y, z * (SIDE + wide + 0.1));
                 trims.push(Trim::new(0, at, v(BANK / 2.0 + out, 0.22, wide), color));
             }

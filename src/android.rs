@@ -183,6 +183,11 @@ fn watch_fingers() {
 
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    // `LabActivity` ends a process that is told to start again, and opens another.
+    static SPENT: AtomicBool = AtomicBool::new(false);
+    if SPENT.swap(true, Ordering::Relaxed) {
+        return;
+    }
     jni::install_panic_hook();
     let _ = bevy::android::ANDROID_APP.set(app.clone());
     // Some drivers crash while they compile Vulkan pipelines. The marker outlives such a

@@ -11,6 +11,16 @@ pub struct Records {
     best: Vec<(Scene, usize, u32)>,
 }
 
+/// What a game is called in the file. It gets a new name when its levels change so much that older
+/// results say nothing.
+fn title(game: Scene) -> &'static str {
+    match game {
+        Scene::Race => "RC race, wide tracks",
+        Scene::Span => "Bridge builder, wide water",
+        game => game.name(),
+    }
+}
+
 impl Records {
     /// Reads what an earlier run left in `file`, a line for each level: the game, the level's
     /// number from 0 and the score.
@@ -22,7 +32,7 @@ impl Records {
             let (score, level, game) = (words.next()?, words.next()?, words.next()?);
             let game = Scene::ALL
                 .into_iter()
-                .find(|scene| scene.game() && scene.name() == game)?;
+                .find(|scene| scene.game() && title(*scene) == game)?;
             Some((game, level.parse().ok()?, score.parse().ok()?))
         });
         Self {
@@ -51,7 +61,7 @@ impl Records {
         if let Some(file) = &self.file {
             let lines = self.best.iter();
             let text: String = lines
-                .map(|(scene, level, score)| format!("{} {level} {score}\n", scene.name()))
+                .map(|(scene, level, score)| format!("{} {level} {score}\n", title(*scene)))
                 .collect();
             if let Err(error) = fs::write(file, text) {
                 log::warn!("the record was not saved: {error}");

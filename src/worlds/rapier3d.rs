@@ -12,7 +12,7 @@ use super::{
 use crate::{
     scene::{
         Body, Joint, Layer, Rig, Shape, Sheet, Weld,
-        truck::{Shock, Truck},
+        truck::{RADIUS, Shock, Truck},
     },
     settings::Tweaks,
     sim::Ray,
@@ -159,6 +159,34 @@ impl Rapier {
                 InteractionGroups::none()
             });
         }
+        if truck.slim {
+            // A tire with square shoulders lets go sideways at speed, however much it grips. So
+            // a ball meets the ground in its place, and the tire meets only the other trucks.
+            const REST: Group = Group::GROUP_1;
+            for (_, other) in self.world.all_colliders_mut() {
+                if other.collision_groups() == InteractionGroups::all() {
+                    other.set_collision_groups(InteractionGroups::new(
+                        REST,
+                        Group::ALL,
+                        InteractionTestMode::And,
+                    ));
+                }
+            }
+            for k in truck.wheels {
+                let tire = self.body(k).colliders()[0];
+                let tire = &mut self.world.colliders[tire];
+                let test = InteractionTestMode::And;
+                tire.set_collision_groups(InteractionGroups::new(own, !own & !REST, test));
+                let &(_, grip, bounce) = &self.surfaces[k];
+                let ball = ColliderBuilder::ball(RADIUS)
+                    .density(0.0)
+                    .friction(self.tweaks.friction * grip)
+                    .restitution(bounce.unwrap_or(self.tweaks.bounce))
+                    .collision_groups(InteractionGroups::new(own, REST, test));
+                let ball = self.world.insert_collider(ball, Some(self.bodies[k]));
+                self.surfaces.push((ball, grip, bounce));
+            }
+        }
         for shock in truck.shocks {
             let a = self.bodies[truck.chassis];
             let b = self.bodies[shock.arm];
@@ -196,11 +224,7 @@ impl Rapier {
                     }
                     let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
                     let targets = car.targets(dt, speed);
-                    let torque = if targets.braking {
-                        46.0
-                    } else {
-                        32.0 + targets.extra_torque
-                    };
+                    let torque = if targets.braking { 46.0 } else { 32.0 } + targets.extra_torque;
                     for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                         if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
                             hinge

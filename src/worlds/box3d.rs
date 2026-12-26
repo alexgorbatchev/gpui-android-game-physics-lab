@@ -154,6 +154,36 @@ impl Box3d {
                     .expect(ALIVE);
             }
         }
+        if truck.slim {
+            // A tire with square shoulders lets go sideways at speed, however much it grips. So
+            // a ball meets the ground in its place, and the tire meets only the other trucks.
+            const REST: u64 = 1 | GROUND;
+            for k in truck.wheels {
+                let filter = |mask_bits| Filter {
+                    category_bits: own,
+                    mask_bits,
+                    ..Default::default()
+                };
+                self.world
+                    .set_shape_filter(self.shapes[k], filter(!own & !REST), true)
+                    .expect(ALIVE);
+                let (grip, bounce) = (bodies[k].grip, bodies[k].bounce);
+                let surface = self
+                    .foundation
+                    .shape_def_builder()
+                    .density(0.0)
+                    .friction(self.tweaks.friction * grip)
+                    .restitution(bounce.unwrap_or(self.tweaks.bounce))
+                    .filter(filter(REST))
+                    .build();
+                let ball = Sphere::new(boxddd::Vec3::new(0.0, 0.0, 0.0), RADIUS);
+                let shape = self
+                    .world
+                    .create_sphere_shape(self.bodies[k], &surface, &ball)
+                    .expect("the shape is valid");
+                self.surfaces.push((shape, grip, bounce));
+            }
+        }
         for &joint in &self.joints {
             self.world
                 .set_joint_constraint_tuning(joint, JointTuning::new(105.0, 1.2))
@@ -212,8 +242,8 @@ impl Box3d {
                     let torque = if targets.braking {
                         BRAKE
                     } else {
-                        TORQUE + targets.extra_torque + DRAG * speed.abs()
-                    };
+                        TORQUE + DRAG * speed.abs()
+                    } + targets.extra_torque;
                     for (k, rate) in car.spin.into_iter().zip(targets.rates) {
                         let wheel = self.joints[k];
                         self.world

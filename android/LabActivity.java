@@ -1,5 +1,6 @@
 package dev.gpui.mobile;
 
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Point;
@@ -9,6 +10,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.SystemClock;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
@@ -17,6 +19,7 @@ import android.os.Vibrator;
 import android.view.DisplayCutout;
 import android.view.Surface;
 import android.view.WindowManager.LayoutParams;
+import java.io.File;
 
 /** Draws behind the system bars, tells the app how much room they take, and feels for its toys. */
 public final class LabActivity extends GpuiInputActivity implements SensorEventListener {
@@ -33,6 +36,9 @@ public final class LabActivity extends GpuiInputActivity implements SensorEventL
     /** How long Android takes to settle after it changed screens, in milliseconds. */
     private static final long SETTLE = 600;
 
+    /** GPUI starts only once in a process. A second start would close as soon as it opened. */
+    private static boolean spent;
+
     private boolean listening;
     private boolean resumed;
     /** The shorter side of the screen in use, in pixels, which tells it from the other one. */
@@ -41,6 +47,12 @@ public final class LabActivity extends GpuiInputActivity implements SensorEventL
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (spent) {
+            // The app was opened again before its last process was gone.
+            startActivity(Intent.makeRestartActivityTask(getComponentName()));
+            Process.killProcess(Process.myPid());
+        }
+        spent = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             LayoutParams params = getWindow().getAttributes();
             params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -68,6 +80,14 @@ public final class LabActivity extends GpuiInputActivity implements SensorEventL
         super.onResume();
         resumed = true;
         attend();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        // It closed while it started, rather than crashed.
+        new File(getFilesDir(), "renderer-starting").delete();
+        // Android may keep the process for the next launch, which it is of no use to.
+        Process.killProcess(Process.myPid());
     }
 
     @Override protected void onPause() {

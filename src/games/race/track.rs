@@ -7,13 +7,13 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::scene::{Dice, land::Land};
 
 /// Half the width of the lane, in meters.
-pub const HALF: f32 = 4.4;
+pub const HALF: f32 = 7.5;
 /// About how far apart the stations along it are.
-const STEP: f32 = 0.5;
+const STEP: f32 = 0.75;
 /// How many strips the lane has from side to side.
-const STRIPS: usize = 12;
+const STRIPS: usize = 16;
 /// How far off the middle of the lane the middle of a truck may drive.
-pub const ROOM: f32 = HALF - 1.5;
+pub const ROOM: f32 = HALF - 1.7;
 /// How thick the pipe along both edges is, by its radius.
 const PIPE: f32 = 0.26;
 /// How far the yard lies below the lane.
@@ -22,11 +22,11 @@ const YARD: f32 = -0.05;
 const HEAP: f32 = 0.27;
 const SKIRT: f32 = 2.4;
 /// How far the fence is from the outermost lane.
-const MARGIN: f32 = 10.0;
+const MARGIN: f32 = 14.0;
 /// How hard a truck can turn and slow down on dirt, in m/s², and its top speed.
-const TURNING: f32 = 7.5;
-const SLOWING: f32 = 6.0;
-const TOP: f32 = 13.6;
+const TURNING: f32 = 9.0;
+const SLOWING: f32 = 8.5;
+const TOP: f32 = 23.0;
 
 /// What is on a straight. Each is laid along the way a truck comes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,11 +47,11 @@ impl Bump {
     fn length(self) -> f32 {
         match self {
             Self::None => 0.0,
-            Self::Roll => 9.0,
-            Self::Table => 16.5,
-            Self::Double => 17.5,
-            Self::Whoops => 18.4,
-            Self::Rhythm => 22.5,
+            Self::Roll => 18.0,
+            Self::Table => 34.0,
+            Self::Double => 36.0,
+            Self::Whoops => 32.0,
+            Self::Rhythm => 42.0,
         }
     }
 
@@ -69,19 +69,19 @@ impl Bump {
         let waves = |pitch: f32| 0.5 - 0.5 * (at / pitch * 2.0 * PI).cos();
         match self {
             Self::None => 0.0,
-            Self::Roll => 0.7 * waves(9.0),
-            Self::Table => 1.25 * lip(at / 5.0) * ease((16.5 - at) / 6.5),
+            Self::Roll => 1.1 * waves(18.0),
+            Self::Table => 1.6 * lip(at / 9.0) * ease((34.0 - at) / 14.0),
             Self::Double => {
-                let first = 1.15 * lip(at / 5.0) * (1.0 - 0.6 * ease((at - 5.0) / 3.4));
-                let second = 1.05 * ease((at - 8.2) / 3.4) * ease((17.5 - at) / 6.0);
-                if at < 5.0 {
+                let first = 1.5 * lip(at / 9.0) * (1.0 - 0.6 * ease((at - 9.0) / 6.0));
+                let second = 1.4 * ease((at - 15.0) / 6.0) * ease((36.0 - at) / 14.0);
+                if at < 9.0 {
                     first
                 } else {
-                    first.max(second) * ease((17.5 - at) / 6.0)
+                    first.max(second) * ease((36.0 - at) / 14.0)
                 }
             }
-            Self::Whoops => 0.4 * waves(4.6),
-            Self::Rhythm => 0.8 * waves(7.5),
+            Self::Whoops => 0.45 * waves(8.0),
+            Self::Rhythm => 0.95 * waves(14.0),
         }
     }
 }
@@ -103,65 +103,65 @@ pub const PLANS: [Plan; 4] = [
     Plan {
         name: "Club day",
         laps: 3,
-        pace: [0.54, 0.51, 0.48],
+        pace: [0.64, 0.6, 0.56],
         corners: &[
-            (-36.0, -15.0, 10.0, Bump::None, 0.0),
-            (36.0, -15.0, 14.0, Bump::None, 0.0),
-            (36.0, 15.0, 14.0, Bump::Table, 0.45),
-            (-36.0, 15.0, 10.0, Bump::None, 0.0),
+            (-72.0, -30.0, 20.0, Bump::None, 0.0),
+            (72.0, -30.0, 28.0, Bump::None, 0.0),
+            (72.0, 30.0, 28.0, Bump::Table, 0.45),
+            (-72.0, 30.0, 20.0, Bump::None, 0.0),
         ],
     },
     Plan {
         name: "Hairpins",
         laps: 3,
-        pace: [0.58, 0.55, 0.52],
+        pace: [0.69, 0.65, 0.61],
         corners: &[
-            (-34.0, -24.0, 10.0, Bump::None, 0.0),
-            (30.0, -24.0, 6.5, Bump::None, 0.0),
-            (30.0, -11.0, 6.5, Bump::Rhythm, 0.45),
-            (-16.0, -11.0, 6.5, Bump::None, 0.0),
-            (-16.0, 2.0, 6.5, Bump::Whoops, 0.45),
-            (36.0, 2.0, 6.5, Bump::None, 0.0),
-            (36.0, 15.0, 6.5, Bump::Table, 0.5),
-            (-34.0, 15.0, 10.0, Bump::None, 0.0),
+            (-68.0, -48.0, 20.0, Bump::None, 0.0),
+            (60.0, -48.0, 13.0, Bump::None, 0.0),
+            (60.0, -22.0, 13.0, Bump::Rhythm, 0.45),
+            (-32.0, -22.0, 13.0, Bump::None, 0.0),
+            (-32.0, 4.0, 13.0, Bump::Whoops, 0.45),
+            (72.0, 4.0, 13.0, Bump::None, 0.0),
+            (72.0, 30.0, 13.0, Bump::Table, 0.5),
+            (-68.0, 30.0, 20.0, Bump::None, 0.0),
         ],
     },
     Plan {
         name: "Doubles",
         laps: 3,
-        pace: [0.62, 0.59, 0.55],
+        pace: [0.74, 0.7, 0.65],
         corners: &[
-            (-40.0, -30.0, 10.0, Bump::None, 0.0),
-            (34.0, -30.0, 13.0, Bump::None, 0.0),
-            (34.0, -4.0, 11.0, Bump::Double, 0.42),
-            (-8.0, -4.0, 6.5, Bump::None, 0.0),
-            (-8.0, 9.0, 6.5, Bump::None, 0.0),
-            (14.0, 9.0, 9.0, Bump::None, 0.0),
-            (22.0, 22.0, 9.0, Bump::None, 0.0),
-            (46.0, 22.0, 6.5, Bump::None, 0.0),
-            (46.0, 35.0, 6.5, Bump::Rhythm, 0.45),
-            (-20.0, 35.0, 9.0, Bump::None, 0.0),
-            (-26.0, 16.0, 9.0, Bump::None, 0.0),
-            (-40.0, 10.0, 9.0, Bump::Whoops, 0.5),
+            (-80.0, -60.0, 20.0, Bump::None, 0.0),
+            (68.0, -60.0, 26.0, Bump::None, 0.0),
+            (68.0, -8.0, 22.0, Bump::Double, 0.42),
+            (-16.0, -8.0, 13.0, Bump::None, 0.0),
+            (-16.0, 18.0, 13.0, Bump::None, 0.0),
+            (28.0, 18.0, 18.0, Bump::None, 0.0),
+            (44.0, 44.0, 18.0, Bump::None, 0.0),
+            (92.0, 44.0, 13.0, Bump::None, 0.0),
+            (92.0, 70.0, 13.0, Bump::Rhythm, 0.45),
+            (-40.0, 70.0, 18.0, Bump::None, 0.0),
+            (-52.0, 32.0, 18.0, Bump::None, 0.0),
+            (-80.0, 20.0, 18.0, Bump::Whoops, 0.5),
         ],
     },
     Plan {
         name: "Grand final",
         laps: 3,
-        pace: [0.65, 0.62, 0.59],
+        pace: [0.79, 0.75, 0.7],
         corners: &[
-            (-44.0, -30.0, 9.0, Bump::None, 0.0),
-            (10.0, -30.0, 10.0, Bump::None, 0.0),
-            (20.0, -16.0, 10.0, Bump::None, 0.0),
-            (44.0, -16.0, 9.0, Bump::Whoops, 0.5),
-            (44.0, 30.0, 13.0, Bump::Double, 0.42),
-            (-10.0, 30.0, 6.5, Bump::None, 0.0),
-            (-10.0, 17.0, 6.5, Bump::Rhythm, 0.5),
-            (26.0, 17.0, 6.5, Bump::None, 0.0),
-            (26.0, 4.0, 6.5, Bump::Roll, 0.5),
-            (-18.0, 4.0, 9.0, Bump::None, 0.0),
-            (-28.0, 20.0, 8.0, Bump::None, 0.0),
-            (-44.0, 20.0, 8.0, Bump::Table, 0.5),
+            (-88.0, -60.0, 18.0, Bump::None, 0.0),
+            (20.0, -60.0, 20.0, Bump::None, 0.0),
+            (40.0, -32.0, 20.0, Bump::None, 0.0),
+            (88.0, -32.0, 18.0, Bump::Whoops, 0.5),
+            (88.0, 60.0, 26.0, Bump::Double, 0.42),
+            (-20.0, 60.0, 13.0, Bump::None, 0.0),
+            (-20.0, 34.0, 13.0, Bump::Rhythm, 0.5),
+            (52.0, 34.0, 13.0, Bump::None, 0.0),
+            (52.0, 8.0, 13.0, Bump::Roll, 0.5),
+            (-36.0, 8.0, 18.0, Bump::None, 0.0),
+            (-56.0, 40.0, 16.0, Bump::None, 0.0),
+            (-88.0, 40.0, 16.0, Bump::Table, 0.5),
         ],
     },
 ];
@@ -616,7 +616,7 @@ impl Track {
         }
         // A meadow all around.
         let (low, high) = (self.low, self.high);
-        let far = 70.0;
+        let far = 160.0;
         for (from, to) in [
             (low - far, Vec2::new(high.x + far, low.y)),
             (Vec2::new(low.x - far, high.y), high + far),

@@ -62,7 +62,7 @@ const ALARM: u32 = 0xff_5a_4a;
 
 /// What the last drawing for a level is kept under. It outlives the scene and the app.
 fn name(level: usize) -> String {
-    format!("bridge-{level}")
+    format!("wide-bridge-{level}")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -881,16 +881,23 @@ impl Game for Span {
     }
 
     fn view(&self) -> (Vec3, f32) {
+        // The wider the water, the further back.
         let wide = f32::from(self.level.span) * CELL;
-        let near = 0.62 + wide * 0.018;
+        let back = 0.25 + wide * 0.045;
+        // 1 on a phone held upright, 0 where the scene is as wide as it is high.
+        let slim = ((1.0 - self.area.x / self.area.y.max(1.0)) / 0.4).clamp(0.0, 1.0);
         match &self.run {
-            // Halfway between the truck and the middle of the bridge, but not down in the water
-            // with it, where the banks would hide what broke.
-            Some(run) => (
-                Vec3::new(run.at.x * 0.6, run.at.y.max(-2.0) * 0.5 - 1.2, 0.0),
-                near + 0.06,
-            ),
-            None => (Vec3::Y * -1.2, near + 0.2),
+            // Between the truck and the middle of the bridge, but not down in the water with it,
+            // where the banks would hide what broke.
+            Some(run) => {
+                let broke = run.broke.filter(|_| self.failure.is_some());
+                let (x, back) = match broke {
+                    Some((_, at)) => ((run.at.x + at.x) / 2.0, back * (0.8 + 0.3 * slim)),
+                    None => (run.at.x * (0.6 + 0.3 * slim), back * 0.8),
+                };
+                (Vec3::new(x, run.at.y.max(-2.0) * 0.5 - 1.2, 0.0), back)
+            }
+            None => (Vec3::Y * -1.2, back * (1.0 + 0.2 * slim)),
         }
     }
 
