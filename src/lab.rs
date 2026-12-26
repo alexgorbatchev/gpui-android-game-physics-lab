@@ -642,6 +642,9 @@ impl Lab {
                 let lean = ((at - from) / (STICK * 0.8)).clamp_length_max(1.0);
                 painter.stick(from, STICK, lean, window);
             }
+            if let Some(cab) = self.sim.game.as_ref().and_then(|game| game.cab()) {
+                painter.cab(&cab, window, cx);
+            }
         }
         costs.paint = milliseconds(start);
         if self

@@ -5,14 +5,14 @@ mod construction;
 pub mod dice;
 mod flight;
 mod fold;
-mod gadgets;
+pub mod gadgets;
 mod golf;
 mod hourglass;
 mod kit;
 mod labyrinth;
-mod parking;
+pub mod parking;
 mod pinball;
-mod race;
+pub mod race;
 mod siege;
 mod space;
 mod span;
@@ -25,7 +25,8 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::{Camera, Orbit},
     feel::Feel,
-    scene::{Body, Recipe, Scene, Trim},
+    form::Model,
+    scene::{Body, Recipe, Scene, Trim, semi},
     settings::Tweaks,
     sim::Ray,
     worlds::World,
@@ -228,6 +229,11 @@ pub trait Game {
     fn remake(&mut self) -> Option<Recipe> {
         None
     }
+    /// What the machine of the scene gets of the stick that the player pushes to `stick`, as
+    /// `World::steer` takes it.
+    fn drives(&mut self, stick: Vec3) -> Vec3 {
+        stick
+    }
     /// Which halves of the screen have a finger on them, left and right.
     fn thumbs(&mut self, _down: [bool; 2]) {}
     /// The system took it away, which plays nothing.
@@ -269,6 +275,10 @@ pub trait Game {
     fn trace(&self, _gravity: f32) -> Vec<Vec3> {
         Vec::new()
     }
+    /// Models of its own, for show.
+    fn models(&self) -> &[Model] {
+        &[]
+    }
     /// Cables, for show.
     fn ropes(&self) -> Vec<[Vec3; 2]> {
         Vec::new()
@@ -276,6 +286,18 @@ pub trait Game {
     /// What the button is called that starts the level over once it ended.
     fn again(&self) -> &'static str {
         "Play again"
+    }
+    /// The truck to draw, in the game that has one.
+    fn semi(&self) -> Option<semi::Look> {
+        None
+    }
+    /// The controls of a truck to lay over the scene.
+    fn cab(&self) -> Option<parking::Cab> {
+        None
+    }
+    /// A key of a keyboard went down or up. Says whether the game wants it.
+    fn typed(&mut self, _key: &str, _down: bool) -> bool {
+        false
     }
     fn hud(&self) -> Hud;
     fn verdict(&self) -> Option<&Verdict>;
@@ -311,7 +333,11 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
         Scene::Construction => &construction::NAMES,
+        Scene::Span => &span::NAMES,
+        Scene::Gadgets => &gadgets::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
+        Scene::Parking => &parking::NAMES,
+        Scene::Race => &race::NAMES,
         _ => &[],
     }
 }
@@ -321,6 +347,20 @@ pub fn unit(scene: Scene) -> &'static str {
     match scene {
         Scene::Golf => "Hole",
         _ => "Level",
+    }
+}
+
+/// How a record reads.
+pub fn figure(scene: Scene, score: u32) -> String {
+    match scene {
+        Scene::Span => format!("${score}"),
+        Scene::Race => race::clock(score as f32 / 100.0),
+        Scene::Parking => parking::clock(score),
+        Scene::Gadgets => match score {
+            1 => "1 part".into(),
+            _ => format!("{score} parts"),
+        },
+        _ => score.to_string(),
     }
 }
 

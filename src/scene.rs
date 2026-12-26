@@ -13,7 +13,9 @@ use crate::{
 };
 
 mod contraption;
+pub mod land;
 mod machine;
+pub mod semi;
 pub mod truck;
 
 /// Half the width of a flat arena, in meters. Its height follows the screen.
@@ -78,6 +80,8 @@ pub enum Shape {
     /// A slab with a round hole through it, by half its size and the hole's radius. It lies
     /// flat to z. 3D scenes only.
     Tile(Vec3, f32),
+    /// A box open at the top, by half its size and the thickness of its walls. 3D scenes only.
+    Bin(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
     /// Half a box, cut from its lower front edge to its upper back edge, by half the size of the
@@ -86,6 +90,10 @@ pub enum Shape {
     /// A wheel with its axle along z, by half its width and its radius. All engines have it as
     /// it looks. 3D scenes only.
     Drum(f32, f32),
+    /// A part of the yard that a semitrailer parks in. 3D scenes only.
+    Semi(semi::Part),
+    /// Triangles in colors of their own. 3D scenes only.
+    Land(&'static land::Land),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -192,6 +200,12 @@ impl Shape {
                 front: half,
             }];
         }
+        if let Self::Semi(part) = self {
+            return part.prisms();
+        }
+        if let Self::Bin(half, wall) = self {
+            return bin(half, wall);
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -251,7 +265,7 @@ impl Shape {
             | Self::Rock(_, r)
             | Self::Globe(_, r)
             | Self::Die(r) => Vec3::splat(r),
-            Self::Cuboid(half) | Self::Tile(half, _) => half,
+            Self::Cuboid(half) | Self::Tile(half, _) | Self::Bin(half, _) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
             Self::Wedge(half) => half,
@@ -262,6 +276,8 @@ impl Shape {
                 Vec3::new(r, r, 0.01)
             }
             Self::Cup(x, y) => Vec3::new(x, y, 0.1),
+            Self::Semi(part) => part.half_extents(),
+            Self::Land(land) => land.half_extents(),
         }
     }
 
@@ -301,6 +317,35 @@ fn tile(half: Vec3, hole: f32) -> Vec<Prism> {
         .collect()
 }
 
+/// A floor and four walls that stand on it.
+fn bin(half: Vec3, wall: f32) -> Vec<Prism> {
+    let block = |low: Vec3, high: Vec3| Prism {
+        corners: vec![
+            low.truncate(),
+            Vec2::new(high.x, low.y),
+            high.truncate(),
+            Vec2::new(low.x, high.y),
+        ],
+        back: low.z,
+        front: high.z,
+    };
+    let inner = half - Vec3::splat(wall);
+    let floor = wall - half.y;
+    vec![
+        block(-half, half.with_y(floor)),
+        block(-half.with_y(-floor), half.with_x(-inner.x)),
+        block(Vec3::new(inner.x, floor, -half.z), half),
+        block(
+            Vec3::new(-inner.x, floor, -half.z),
+            Vec3::new(inner.x, half.y, -inner.z),
+        ),
+        block(
+            Vec3::new(-inner.x, floor, inner.z),
+            Vec3::new(inner.x, half.y, half.z),
+        ),
+    ]
+}
+
 /// A core with a block on every side, each a little off the middle, so that no two kinds of
 /// rock look alike.
 fn clump(kind: u8, reach: f32) -> Vec<Prism> {
@@ -337,7 +382,8 @@ fn clump(kind: u8, reach: f32) -> Vec<Prism> {
     blocks
 }
 
-/// What a body in a flat scene collides with: only what is in the same layer.
+/// What a body collides with: only what is in the same layer. In a 3D scene, what is in the
+/// back layer meets the front, but not the rest of the back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
     Front,
@@ -371,7 +417,6 @@ pub struct Body {
     pub guided: bool,
     /// Turns about z only, if it floats.
     pub level: bool,
-    /// The rest are for flat scenes only.
     pub layer: Layer,
     /// How much it bounces, if not as the tweaks say.
     pub bounce: Option<f32>,
@@ -599,6 +644,8 @@ pub struct Recipe {
     pub sheets: Vec<Sheet>,
     pub trims: Vec<Trim>,
     pub rig: Option<Rig>,
+    /// Trucks that race the one the player drives.
+    pub rivals: Vec<truck::Truck>,
     pub works: Option<Works>,
 }
 
@@ -715,8 +762,9 @@ impl Scene {
             | Self::Gadgets
             | Self::Labyrinth
             | Self::Dice
-            | Self::Fold => &[Rapier3d, Box3d, Avian3d],
-            Self::Car | Self::Race | Self::Parking => &[Rapier3d, Box3d],
+            | Self::Fold
+            | Self::Parking => &[Rapier3d, Box3d, Avian3d],
+            Self::Car | Self::Race => &[Rapier3d, Box3d],
             Self::Arm | Self::Cloth => &[Rapier3d],
             Self::Pool | Self::Flags => &[Box3d],
             Self::Pulleys => &[Avian3d],

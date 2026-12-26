@@ -5,13 +5,13 @@ mod box2d;
 mod box3d;
 mod rapier2d;
 mod rapier3d;
-mod rig;
+pub(crate) mod rig;
 mod tape;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    scene::{Blob, Body, Joint, Rig, Sheet, Weld},
+    scene::{Blob, Body, Joint, Rig, Sheet, Weld, truck::Truck},
     settings::{Engine, Tweaks},
     sim::Ray,
 };
@@ -67,9 +67,15 @@ pub trait World {
     fn strain(&self, _joint: usize) -> (Vec3, Vec3) {
         (Vec3::ZERO, Vec3::ZERO)
     }
-    /// Sets the speed and the greatest torque of the motor on a hinge that has one, in radians a
-    /// second and newton meters.
-    fn whirl(&mut self, _joint: usize, _speed: f32, _torque: f32) {}
+    /// Runs a cable between the middles of two bodies, as long as they are apart now. It bears
+    /// a pull and no push, weighs nothing, and is numbered as a joint. For 3D scenes only.
+    fn tether(&mut self, _a: usize, _b: usize) {}
+    /// Sets how fast a motor turns a hinge that has some `hold`, in radians a second, and its
+    /// most torque. For 3D scenes only.
+    fn crank(&mut self, _joint: usize, _rate: f32, _torque: f32) {}
+    /// Solves each step this many times more, for a scene in which light things bear heavy
+    /// ones.
+    fn brace(&mut self, _passes: u32) {}
     /// Takes the limits off a hinge.
     fn free(&mut self, _joint: usize) {}
     /// Makes the surface of a body move at `speed` to the right on its top side, as a belt
@@ -92,6 +98,10 @@ pub trait World {
     /// fast as it is long, up to 1. A car takes `to` as its driver sees it: z is the throttle, or
     /// reverse below 0, and x turns the wheel to the left. An arm reaches for the point `to`.
     fn steer(&mut self, _to: Vec3) {}
+    /// Makes another truck to race the one of the rig, which must be there already.
+    fn rival(&mut self, _truck: &Truck, _bodies: &[Body]) {}
+    /// Does what `steer` does for the rival numbered `rival`, in the order they came.
+    fn urge(&mut self, _rival: usize, _to: Vec3) {}
     fn step(&mut self, dt: f32, tweaks: &Tweaks);
     fn pose(&self, body: usize) -> (Vec3, Quat);
     fn velocity(&self, body: usize) -> Vec3;
@@ -103,6 +113,10 @@ pub trait World {
     fn swing(&mut self, body: usize, at: Vec3, turn: Quat, dt: f32);
     /// Sets how fast it turns, in radians a second about each axis, and wakes it.
     fn spin(&mut self, _body: usize, _rate: Vec3) {}
+    /// Pushes a body at `at` with `impulse`, in newton seconds, in a 3D scene.
+    fn shove(&mut self, _body: usize, _impulse: Vec3, _at: Vec3) {}
+    /// How much bodies grip each other, as the tweaks say.
+    fn friction(&self) -> f32;
     /// Moves the body, which keeps its velocity and how it turns.
     fn shift(&mut self, _body: usize, _at: Vec3) {}
     /// Takes a body out of the scene for good. It keeps its number, and what it was last like is

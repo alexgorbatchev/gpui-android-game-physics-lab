@@ -2,6 +2,7 @@
 mod android;
 pub mod camera;
 pub mod feel;
+pub mod form;
 pub mod games;
 pub mod gpu;
 pub mod lab;

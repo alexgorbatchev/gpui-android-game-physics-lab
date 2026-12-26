@@ -4,12 +4,19 @@
 //! Every scene runs on GPUI's simulated clock, so the same frame comes out each time. Figures
 //! that depend on the machine are replaced with made-up ones.
 
-use std::{cell::Cell, time::Duration};
+mod parking;
+
+use std::{
+    cell::{Cell, RefCell},
+    time::Duration,
+};
 
 use bevy::math::{Quat, Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
+    camera::Camera,
     feel::{EARTH, Feel},
+    games::{gadgets, race},
     lab::{Lab, Reach, Tool},
     saves,
     scene::{Scene as Setup, Shape},
@@ -21,18 +28,23 @@ use gpui_android_game_physics_lab::{
 };
 use gpui_mobile_updater::{Notes, Reason, State, Update};
 use gpui_screenshots::{Driver, Runner, Scene};
+use parking::{Leg, Pilot};
 
 type Shot = Scene<(), Lab>;
 type Hand<'a, 'b> = &'a mut Driver<'b, Lab>;
 
 /// The size of a phone's screen in points, which the desktop window opens at as well.
 const PHONE: Vec2 = Vec2::new(412.0, 892.0);
+/// An unfolded phone.
+const OPEN: Vec2 = Vec2::new(850.0, 880.0);
 /// Low enough to show a whole flat scene in a landscape picture.
 const SHORT: Vec2 = Vec2::new(412.0, 560.0);
 /// Lower still, for scenes the camera fits to the window.
 const LOW: Vec2 = Vec2::new(412.0, 422.0);
 /// What the bars above and below the scene take from the window's height.
 const BARS: f32 = 174.0;
+/// What the bars above it take.
+const TOP: f32 = 98.0;
 /// One frame at 60 a second.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -48,8 +60,12 @@ fn main() -> anyhow::Result<()> {
         .scenes(updates())
         .scenes(toys())
         .scenes(builds())
+        .scenes(bridges())
+        .scenes(machines())
         .scenes(clips())
         .scenes(toy_clips())
+        .scenes(trucks())
+        .scenes(races())
         .exit_after_capture(true)
         .run()
 }
@@ -246,6 +262,229 @@ fn toy_clips() -> Vec<Shot> {
         shot("flipping", PHONE, Rapier2d, Setup::Pinball, |driver| {
             plain(0)(driver)?;
             film(driver, "flipping", 16.0, flip)
+        }),
+    ]
+}
+
+/// The phone unfolded.
+const WIDE: Vec2 = Vec2::new(850.0, 880.0);
+
+/// Drives the truck of a level for `seconds`, or until only `left` of its legs are left.
+fn drive(
+    driver: Hand,
+    window: Vec2,
+    level: isize,
+    pilot: &mut Pilot,
+    (seconds, left): (f32, usize),
+) -> anyhow::Result<()> {
+    let area = window - Vec2::Y * BARS;
+    with(driver, |lab| {
+        lab.show_stats = false;
+        lab.turn_to(level);
+        for _ in 0..(seconds * 60.0) as u32 {
+            if pilot.left() <= left {
+                break;
+            }
+            let fingers = pilot.fingers(&lab.sim, area, 1.0 / 60.0);
+            if let Some(game) = &mut lab.sim.game {
+                game.fingers(&fingers, area);
+            }
+            lab.sim.step(1.0 / 60.0, &lab.tweaks);
+            // Where they stay for the picture.
+            let down = fingers.into_iter().map(|at| at + Vec2::Y * TOP);
+            lab.sim.feel.fingers = Some(down.collect());
+        }
+        lab.sim.bangs.clear();
+    })?;
+    play(driver, 3)?;
+    whole(driver)
+}
+
+/// Truck parking, driven by script.
+fn trucks() -> Vec<Shot> {
+    let still = |name: &str, size, level, legs: fn() -> Vec<Leg>, until| {
+        shot(
+            name,
+            size,
+            Engine::Rapier3d,
+            Setup::Parking,
+            move |driver| drive(driver, size, level, &mut Pilot::new(legs()), until),
+        )
+    };
+    let view = |name: &str, times: usize| {
+        shot(
+            name,
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Parking,
+            move |driver| {
+                let mut pilot = Pilot::new(parking::docking());
+                drive(driver, PHONE, 4, &mut pilot, (28.0, 0))?;
+                for _ in 0..times {
+                    with(driver, |lab| {
+                        let spot = lab.sim.game.as_ref().and_then(|game| game.cab());
+                        if let Some(cab) = spot {
+                            lab.press(cab.places.view.middle());
+                            lab.release();
+                        }
+                    })?;
+                    play(driver, 2)?;
+                }
+                whole(driver)
+            },
+        )
+    };
+    vec![
+        still("parking", PHONE, 0, parking::docking, (0.0, 0)),
+        still("parking-dock", PHONE, 4, parking::docking, (28.0, 0)),
+        still("parking-won", PHONE, 4, parking::docking, (90.0, 0)),
+        still("parking-far", PHONE, 8, parking::docking, (0.0, 0)),
+        still("parking-lost", PHONE, 0, parking::crash, (60.0, 0)),
+        still("parking-wide", WIDE, 4, parking::docking, (28.0, 0)),
+        still("parking-night", PHONE, 7, parking::resting, (34.0, 0)),
+        still("parking-curb", WIDE, 6, parking::curb, (26.0, 0)),
+        view("parking-above", 1),
+        view("parking-tail", 2),
+        view("parking-side", 3),
+        shot(
+            "docking",
+            PHONE,
+            Engine::Rapier3d,
+            Setup::Parking,
+            |driver| {
+                let pilot = RefCell::new(Pilot::new(parking::docking()));
+                // From where the trailer comes round.
+                drive(driver, PHONE, 4, &mut pilot.borrow_mut(), (24.0, 0))?;
+                let last = Cell::new(0.0);
+                film(driver, "docking", 24.0, move |lab, t| {
+                    let area = PHONE - Vec2::Y * BARS;
+                    let fingers = pilot
+                        .borrow_mut()
+                        .fingers(&lab.sim, area, t - last.replace(t));
+                    let fingers = fingers.into_iter().map(|at| at + Vec2::Y * TOP).collect();
+                    lab.sim.feel.fingers = Some(fingers);
+                })
+            },
+        ),
+    ]
+}
+
+/// Where a place in a game with an eye of its own is on the screen.
+fn pin(lab: &Lab, at: Vec3) -> Vec2 {
+    let tall = Vec2::new(PHONE.x, PHONE.y - BARS);
+    let sight = lab.sim.game.as_ref().and_then(|game| game.sight());
+    let camera = Camera::free(tall, sight.expect("it has one"), 1.0);
+    camera.project(at).expect("it is in sight")
+}
+
+/// Drags the part in place `slot` of `count` on a machine's shelf to a hole of the board, whose
+/// depth is in `to` as well. A part hangs a little above the finger.
+fn carry(lab: &mut Lab, slot: usize, count: usize, to: Vec3, share: f32) {
+    let wide = (8.7 / count as f32).min(2.2);
+    let x = (slot as f32 - (count - 1) as f32 / 2.0) * wide;
+    let from = pin(lab, Vec3::new(x, -1.35, 0.0));
+    let to = pin(lab, to) + Vec2::new(0.0, 58.0);
+    // Away from the shelf first, so that the part is up already.
+    hold(lab, from, from - Vec2::Y * 60.0 * share.min(0.5) * 2.0);
+    lab.drag(from.lerp(to, share));
+}
+
+/// The machine game: level `level` with `parts` of its answer in place.
+fn machine(driver: Hand, level: usize, parts: usize) -> anyhow::Result<()> {
+    gadgets::plan(level, &gadgets::answer(level)[..parts]);
+    with(driver, |lab| lab.turn_to(level as isize))?;
+    plain(0)(driver)
+}
+
+/// Taps "Run" and lets the machine go for `seconds`.
+fn started(driver: Hand, seconds: f32) -> anyhow::Result<()> {
+    with(driver, |lab| lab.sim.strike(0))?;
+    play(driver, 1)?;
+    plain((seconds * 60.0) as u32)(driver)?;
+    with(driver, |lab| lab.sim.bangs.clear())
+}
+
+/// The machines of "Chain reaction".
+fn machines() -> Vec<Shot> {
+    let machine_shot = |name: &str, step: fn(Hand) -> anyhow::Result<()>| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Gadgets, step)
+    };
+    vec![
+        machine_shot("chain", |driver| machine(driver, 17, 0)),
+        machine_shot("chain-first", |driver| machine(driver, 0, 0)),
+        machine_shot("chain-part", |driver| {
+            machine(driver, 13, 1)?;
+            with(driver, |lab| {
+                carry(lab, 1, 4, Vec3::new(1.0, 4.2, 0.0), 1.0);
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-chosen", |driver| {
+            machine(driver, 15, 3)?;
+            with(driver, |lab| {
+                lab.press(pin(lab, Vec3::new(1.0, 1.9, 1.6)));
+                lab.release();
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-running", |driver| {
+            machine(driver, 16, 4)?;
+            started(driver, 5.3)
+        }),
+        machine_shot("chain-stuck", |driver| {
+            machine(driver, 11, 1)?;
+            started(driver, 8.0)
+        }),
+        machine_shot("chain-hint", |driver| {
+            machine(driver, 11, 1)?;
+            for _ in 0..2 {
+                started(driver, 1.0)?;
+                with(driver, |lab| lab.sim.strike(0))?;
+                play(driver, 1)?;
+            }
+            with(driver, |lab| lab.sim.strike(3))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-won", |driver| {
+            machine(driver, 13, 2)?;
+            with(driver, |lab| {
+                carry(lab, 2, 4, Vec3::new(1.5, 0.3, 0.0), 1.0);
+                lab.release();
+            })?;
+            started(driver, 5.5)
+        }),
+        shot(
+            "chain-unfolded",
+            Vec2::new(850.0, 880.0),
+            Engine::Rapier3d,
+            Setup::Gadgets,
+            |driver| machine(driver, 17, 3),
+        ),
+        machine_shot("reaction", |driver| {
+            machine(driver, 17, 4)?;
+            let taps = Cell::new(0);
+            film(driver, "reaction", 11.0, |lab, t| match t {
+                t if t < 0.6 => {}
+                t if t < 1.9 => {
+                    let share = ((t - 0.6) / 0.9).min(1.0);
+                    let share = share * share * (3.0 - 2.0 * share);
+                    carry(lab, 4, 7, Vec3::new(2.5, 1.0, 0.0), share);
+                }
+                t if t < 2.6 => lab.release(),
+                // The belt has to run the other way, towards the basket.
+                _ if taps.get() == 0 => {
+                    taps.set(1);
+                    lab.sim.strike(4);
+                }
+                t if t > 3.4 && taps.get() == 1 => {
+                    taps.set(2);
+                    lab.sim.strike(0);
+                }
+                _ => {}
+            })
         }),
     ]
 }
@@ -718,9 +957,6 @@ Wall Wood 1 0 -4 8 0
 Wall Wood 1 0 -4 9 0
 ";
 
-/// The size of an unfolded phone's screen.
-const WIDE: Vec2 = Vec2::new(850.0, 880.0);
-
 /// Taps a button of a game, if it is there and of any use.
 fn strike(lab: &mut Lab, label: &str) {
     let keys = lab.sim.game.as_ref().map(|game| game.keys());
@@ -769,7 +1005,7 @@ fn tested(level: isize, plan: &'static str, frames: u32) -> impl Fn(Hand) -> any
 
 /// Moves the chosen part to where its middle is at `to`, with the finger a little below it, as a
 /// player does. Leaves the finger down.
-fn carry(driver: Hand, part: usize, to: Vec3) -> anyhow::Result<()> {
+fn haul(driver: Hand, part: usize, to: Vec3) -> anyhow::Result<()> {
     let [from, to] = driver.read_view(|lab, _| {
         let body = lab.sim.bodies.len() - part;
         [lab.sim.pose(body).0, to].map(|at| lab.shown(at).unwrap_or_default())
@@ -812,7 +1048,7 @@ fn builds() -> Vec<Shot> {
                 play(driver, 20)?;
                 with(driver, |lab| strike(lab, "Tip"))?;
                 play(driver, 30)?;
-                carry(driver, 1, Vec3::new(0.0, 2.1, 0.0))
+                haul(driver, 1, Vec3::new(0.0, 2.1, 0.0))
             }),
         ),
         shot("build-load", PHONE, Box::new(tested(1, TABLE, 200))),
@@ -1061,6 +1297,204 @@ fn updates() -> Vec<Shot> {
     ]
 }
 
+/// A bridge that holds for each level of Bridge builder, with how many cells the level is wide.
+/// A stroke is the first letter of a material and the two joints it runs between.
+const BRIDGES: [(i8, &str); 9] = [
+    (3, "R0,0 3,0; W0,-1 1,0; W3,-1 2,0"),
+    (5, "R0,0 5,0; W0,-1 1,0; W0,-1 2,0; W5,-1 4,0; W5,-1 3,0"),
+    (
+        5,
+        "R0,0 5,0; S0,0 1,1; S1,1 2,1; S2,1 3,1; S3,1 4,1; S5,0 4,1; W1,0 1,1; W2,0 2,1; \
+         W3,0 3,1; W4,0 4,1; W1,1 2,0; W2,1 3,0; W4,1 3,0",
+    ),
+    (
+        8,
+        "R0,0 8,0; W0,-1 1,0; W0,-1 2,0; W4,-1 3,0; W4,-1 2,0; W4,-1 4,0; W4,-1 5,0; \
+         W4,-1 6,0; W8,-1 7,0; W8,-1 6,0",
+    ),
+    (
+        7,
+        "R0,0 7,0; W0,-1 1,0; S0,-1 2,0; W7,-1 6,0; S7,-1 5,0; W2,0 3,1; W3,1 4,1; \
+         W5,0 4,1; W3,0 3,1; W4,0 4,1; W3,1 4,0",
+    ),
+    (
+        8,
+        "R0,0 2,0; R2,0 4,1; R4,1 8,1; W0,-1 1,0; W0,-1 2,0; S4,-2 2,0; S4,-2 4,1; \
+         S4,-2 5,1; W8,0 6,1; W8,0 7,1",
+    ),
+    (
+        8,
+        "R0,0 8,0; C0,3 1,0; C0,3 2,0; C0,3 3,0; C0,3 4,0; C8,3 5,0; C8,3 6,0; C8,3 7,0",
+    ),
+    (
+        6,
+        "R0,0 6,0; S0,-1 1,0; S0,-2 2,0; S6,-1 5,0; S6,-2 4,0; S0,-1 3,0; S6,-1 3,0",
+    ),
+    (
+        10,
+        "R0,0 10,0; S0,-1 1,0; S10,-1 9,0; C0,3 2,0; C0,3 3,0; C0,3 4,0; C0,3 5,0; \
+         C10,3 5,0; C10,3 6,0; C10,3 7,0; C10,3 8,0",
+    ),
+];
+/// It stands by itself, and a truck is too much for it.
+const FLIMSY: &str = "R0,0 7,0; W0,-1 1,0; W0,-1 2,0; W7,-1 6,0; W7,-1 5,0";
+
+/// A stroke across a bridge: the button of its material, and where it begins and ends.
+fn strokes(plan: &str) -> Vec<(usize, [Vec2; 2])> {
+    let spot = |text: &str| {
+        let (x, y) = text.split_once(',').expect("a joint has two numbers");
+        Vec2::new(x.parse().expect("a number"), y.parse().expect("a number"))
+    };
+    let stroke = |text: &str| {
+        let kind = "RWSC".find(&text[..1]).expect("a known material");
+        let (from, to) = text[1..].split_once(' ').expect("two joints");
+        (kind, [from, to].map(spot))
+    };
+    plan.split("; ").map(stroke).collect()
+}
+
+/// Where a joint of the grid is on the screen, in a window of this size.
+fn joint(lab: &Lab, window: Vec2, wide: i8, at: Vec2) -> Vec2 {
+    let area = window - Vec2::Y * BARS;
+    let sight = lab.sim.game.as_ref().and_then(|game| game.sight());
+    let camera = Camera::free(area, sight.expect("seen from the side"), 1.0);
+    let at = (at - Vec2::X * f32::from(wide) / 2.0) * 2.0;
+    camera.project(at.extend(1.75)).unwrap_or_default()
+}
+
+/// Draws a plan with a finger, `share` of the way.
+fn draw(lab: &mut Lab, window: Vec2, wide: i8, plan: &str, share: f32) {
+    let all = strokes(plan);
+    let done = all.len() as f32 * share;
+    for (k, (kind, ends)) in all.into_iter().enumerate() {
+        let far = (done - k as f32).clamp(0.0, 1.0);
+        if far == 0.0 {
+            break;
+        }
+        lab.sim.strike(kind);
+        let [from, to] = ends.map(|at| joint(lab, window, wide, at));
+        lab.press(from);
+        for k in 1..=30 {
+            lab.drag(from.lerp(to, far * k as f32 / 30.0));
+        }
+        if far == 1.0 {
+            lab.release();
+        }
+    }
+}
+
+/// Opens a level of Bridge builder with an empty plan.
+fn canyon(driver: Hand, level: usize) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        lab.show_stats = false;
+        lab.turn_to(level as isize);
+        lab.sim.strike(6);
+    })?;
+    // The buttons say how much of the scene is left.
+    play(driver, 3)
+}
+
+/// Draws a plan, lets the truck go and stops `seconds` later.
+fn cross(driver: Hand, window: Vec2, wide: i8, plan: &str, seconds: f32) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        draw(lab, window, wide, plan, 1.0);
+        lab.sim.strike(8);
+    })?;
+    play(driver, 1)?;
+    with(driver, |lab| {
+        for _ in 0..(seconds * 60.0) as u32 {
+            lab.sim.step(1.0 / 60.0, &lab.tweaks);
+        }
+        // No time passed for them to fade.
+        lab.sim.bangs.clear();
+    })?;
+    play(driver, 2)?;
+    whole(driver)
+}
+
+/// Bridge builder: drawing, watching, winning and losing.
+fn bridges() -> Vec<Shot> {
+    let crossed = |name: &str, level: usize, size: Vec2, seconds: f32| {
+        shot(name, size, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, level)?;
+            let (wide, plan) = BRIDGES[level];
+            cross(driver, size, wide, plan, seconds)
+        })
+    };
+    let drawn = |name: &str, level: usize, share: f32, look: bool| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, level)?;
+            let (wide, plan) = BRIDGES[level];
+            with(driver, |lab| {
+                draw(lab, PHONE, wide, plan, share);
+                if look {
+                    lab.sim.strike(7);
+                }
+            })?;
+            play(driver, 3)?;
+            whole(driver)
+        })
+    };
+    let failed = |name: &str, edit: bool| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, 4)?;
+            cross(driver, PHONE, BRIDGES[4].0, FLIMSY, 5.6)?;
+            if edit {
+                with(driver, |lab| lab.sim.strike(9))?;
+                play(driver, 3)?;
+            }
+            whole(driver)
+        })
+    };
+    vec![
+        drawn("span", 0, 0.0, false),
+        drawn("span-props", 0, 0.9, false),
+        drawn("span-plan", 4, 0.72, false),
+        drawn("span-wide", 8, 0.6, false),
+        drawn("span-look", 4, 1.0, true),
+        crossed("span-test", 4, PHONE, 3.6),
+        crossed("span-won", 4, PHONE, 9.0),
+        failed("span-lost", false),
+        failed("span-edit", true),
+        crossed("span-unfolded", 8, OPEN, 5.0),
+    ]
+}
+
+/// Draws the last strokes of a bridge and sends the truck over it.
+fn built(driver: Hand) -> anyhow::Result<()> {
+    const EACH: f32 = 0.8;
+    let (wide, plan) = BRIDGES[4];
+    canyon(driver, 4)?;
+    let mut all = strokes(plan);
+    let last = all.split_off(all.len() - 6);
+    let first = plan.split("; ").count() - last.len();
+    let first = plan.split("; ").take(first).collect::<Vec<_>>().join("; ");
+    with(driver, |lab| draw(lab, PHONE, wide, &first, 1.0))?;
+    play(driver, 2)?;
+    whole(driver)?;
+    let end = 0.6 + EACH * last.len() as f32;
+    let (begun, tested) = (Cell::new(usize::MAX), Cell::new(false));
+    film(driver, "crossing", 15.0, move |lab, t| {
+        if t > end + 0.5 {
+            if !tested.replace(true) {
+                lab.sim.strike(8);
+            }
+            return;
+        }
+        let along = ((t - 0.6) / EACH).max(0.0);
+        let next = along as usize;
+        let Some((kind, ends)) = last.get(next).filter(|_| t > 0.6) else {
+            return lab.release();
+        };
+        if begun.replace(next) != next {
+            lab.release();
+            lab.sim.strike(*kind);
+        }
+        let [from, to] = ends.map(|at| joint(lab, PHONE, wide, at));
+        hold(lab, from, from.lerp(to, (along.fract() / 0.75).min(1.0)));
+    })
+}
+
 /// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
 /// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
 fn clips() -> Vec<Shot> {
@@ -1186,6 +1620,7 @@ fn clips() -> Vec<Shot> {
                 _ => lab.release(),
             })
         }),
+        shot("crossing", PHONE, Engine::Rapier3d, Setup::Span, built),
         shot("voyage", PHONE, Engine::Rapier3d, Setup::Space, |driver| {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
@@ -1343,4 +1778,72 @@ fn film(driver: Hand, name: &str, seconds: f32, act: impl Fn(&mut Lab, f32)) -> 
         picture.save(directory.join(format!("{frame:04}.png")))?;
     }
     Ok(())
+}
+
+/// Holds the stick the way a good driver does, at `pace` as a share of the best.
+fn race_on(lab: &mut Lab, window: Vec2, pace: f32) {
+    let stick = Vec2::new(window.x, window.y - BARS) - Vec2::splat(82.0);
+    let lean = race::lean(&lab.sim, pace);
+    hold(lab, stick, stick + lean * 46.0);
+}
+
+/// Races on a track until `seconds` after the lamps begin, or until just after the finish.
+/// Only the end of it is drawn.
+fn raced(driver: Hand, window: Vec2, level: isize, pace: f32, seconds: f32) -> anyhow::Result<()> {
+    const DRAWN: u32 = 90;
+    with(driver, |lab| {
+        lab.turn_to(level);
+        lab.show_stats = false;
+    })?;
+    play(driver, 3)?;
+    with(driver, |lab| {
+        let dt = 1.0 / lab.tweaks.hertz as f32;
+        for _ in 0..(seconds / dt) as u32 - DRAWN {
+            if lab
+                .sim
+                .game
+                .as_ref()
+                .is_some_and(|game| game.verdict().is_some())
+            {
+                break;
+            }
+            let lean = race::lean(&lab.sim, pace);
+            lab.sim.lean(lean, 0.0);
+            lab.sim.step(dt, &lab.tweaks);
+        }
+        lab.sim.bangs.clear();
+    })?;
+    for _ in 0..DRAWN {
+        with(driver, |lab| race_on(lab, window, pace))?;
+        play(driver, 1)?;
+    }
+    whole(driver)
+}
+
+/// The RC race: its states, and a clip.
+fn races() -> Vec<Shot> {
+    use Engine::{Box3d, Rapier3d};
+    const OPEN: Vec2 = Vec2::new(850.0, 880.0);
+    vec![
+        shot("race-grid", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 0.9, 2.4)
+        }),
+        shot("race", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 2, 0.95, 14.0)
+        }),
+        shot("race-won", PHONE, Box3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 1.0, 200.0)
+        }),
+        shot("race-lost", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 0.5, 200.0)
+        }),
+        shot("race-open", OPEN, Rapier3d, Setup::Race, |driver| {
+            raced(driver, OPEN, 3, 0.95, 20.0)
+        }),
+        shot("racing", PHONE, Rapier3d, Setup::Race, |driver| {
+            plain(0)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "racing", 24.0, |lab, _| race_on(lab, PHONE, 1.0))
+        }),
+    ]
 }

@@ -8,12 +8,25 @@
 
 ![Siege with powder kegs going off, the ninth golf hole and a tower losing a block on an Android emulator](docs/games.png)
 
+![Bridge builder, with a bridge being drawn, a truck on it, another that fell, and a lorry on a cable-stayed bridge](docs/bridges.png)
+
+![RC race with four trucks and a win, a machine of Chain reaction being built and running, and an 18-wheeler backing into a dock and a bay at night](docs/races.png)
+
 ![Rolling a ball through the labyrinth, dice after a roll, marbles tossed in Fold, sand in the hourglass and the pinball table on an Android emulator](docs/toys.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Five 3D games**, each on Rapier, Box3D or Avian. In Siege, knock pawns off eight castles with a cannon. Golf has nine holes with ramps, water, sand and gates. In Tower, stack swinging blocks as high as you can. In Space, fly a ship built of bricks past two planets, shoot rocks to pieces and deliver the gold inside. Flight is the same with depth: the camera follows the ship, which flies any way it likes.
+- **Nine 3D games**, each on Rapier, Box3D or Avian, except RC race, which needs Rapier or Box3D:
+  - **Siege**: knock pawns off eight castles with a cannon.
+  - **Golf**: nine holes with ramps, water, sand and gates.
+  - **Tower**: stack swinging blocks as high as you can.
+  - **Space**: fly a ship built of bricks past two planets, shoot rocks to pieces and deliver the gold inside.
+  - **Flight**: the same with depth. The camera follows the ship, which flies any way it likes.
+  - **RC race**: three laps in a trophy truck against three others, on four dirt tracks with jumps and hairpins.
+  - **Bridge builder**: cross nine rivers with road, wood, steel and cables, each on a budget. A truck finds out whether the bridge holds.
+  - **Chain reaction**: finish eighteen half-built machines with the parts on a shelf, then run them.
+  - **Truck parking**: stand an 18-wheeler with a 53-foot trailer in ten bays, from a pull-through slot to a loading dock and a truck stop at night.
 - **Five toys for what a phone can feel**. Tilt it to roll a ball through six mazes. Shake it to throw five realistic dice. Fold a foldable a little, fast, to toss marbles at a star. Turn it over to run an hourglass again. Play pinball with both thumbs, and shove the phone to nudge the table. All of them tick in the hand when things knock together. The first three run on Rapier, Box3D and Avian, the others on Rapier and Box2D.
 - **Twenty-one scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, another machine, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
 - **Runs contraptions by themselves**: a hammer starts dominoes, and one thing leads to another through slides, gears, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on. There is one machine in 2D, for Rapier and Box2D, which takes over half a minute, and one in 3D, for Rapier, Box3D and Avian, which takes under 20 seconds.
@@ -28,7 +41,7 @@
 # How It Works
 
 - Pick 2D, 3D, Games or Toys, an engine and a scene, game or toy from the top of the screen.
-- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. The arrows at the bottom left change the level, and all of them are open from the start.
+- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. In RC race, push the stick up to drive and sideways to steer; a button puts the truck back on the track. In Bridge builder, drag from joint to joint to draw, tap a part to take it out, and press Test to send the truck across. In Chain reaction, drag parts onto the pegboard, tap one to turn it or put it away, then tap Run to start the machine and Stop to change it. In Truck parking, steer with the left thumb, push GO or BRAKE with the right, choose R, N, D or P, and change the view with VIEW; on a computer the mouse or the arrow keys drive. The arrows at the bottom left change the level, and all of them are open from the start.
 - In the Labyrinth, the way you hold the phone at first is level; Reset learns it again. In Dice, a tap rolls too. In Fold, a tap lifts the leaves on a phone that does not fold. In Pinball, tap to launch the ball. Where there is no motion sensor, as on a computer, drag to tilt the labyrinth and tap to turn the hourglass over.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
@@ -68,6 +81,10 @@
 - The games leave all motion to the engines. The app fires the ball, slows it on grass and sand, throws what is near a bursting keg, turns the gates around and takes the shot or the score. So a shot does not end quite the same in each engine, and a result counts for all three.
 - In Space, too, the engines carry out every move and collision. They have no planets that pull or ships that steer, so the app changes the speed of what flies: it adds the pull of both planets, the thrust of the ships and the magnet for gold, and keeps rocks from settling at a planet. It also decides what a shot breaks, and brings back on the other side what leaves the screen. A ship breaks when a knock changes its speed by more than 6.5 meters a second. Ships move on a flat plane, and only the picture rolls them into their turns.
 - In Flight, bodies are free in all three directions. The app tells the engine how fast each ship should turn and move, and the engine does it, so a bump throws the ship off for a moment. It also steers ships clear of planets, turns them back 46 meters from the middle, and lets one break at 7.5 meters a second. A ship climbs or dives up to 69 degrees and cannot loop, so the horizon stays put.
+- In Bridge builder, every part and every joint of a bridge is a body of its own on hinges. The engine reports the force in each joint, and the app removes the ones that bear too much for longer than a jolt. The engines do not agree to the percent, so a bridge that barely holds in one may fall in another.
+- In RC race, the engine simulates all four trucks down to their suspension, and the rivals only hold a stick like yours. The app steps in only to put a stranded truck back on the lane.
+- In Chain reaction, the parts are only pictures while you plan. Run hands them to the engine, which moves the balls, dominoes and seesaws, while the app drives belts, fans, magnets and buckets.
+- In Truck parking, the engine moves the tractor and the trailer as two bodies on one joint and handles every collision. The app works out the grip of 18 tires, the air brakes, the motor and the fifth wheel, and applies them as pushes.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.
 - No artwork ships with the dice. When they are first shown, the app computes their mesh with its round edges and drilled pips, the felt, the wood, and the room with a window that they reflect. To the engines they are plain cubes.
 - The truck has a three-meter wheelbase. Each front wheel steers on a knuckle between two wishbones. Two lower trailing arms and two upper links locate the solid rear axle. The upper links angle inward to keep the axle centered as it tilts. The springs and dampers act on the lower arms. Both engines solve the joints between 18 moving bodies, with extra solver passes at low step rates. The bodywork and spare ride on the chassis and add no mass.

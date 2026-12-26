@@ -320,12 +320,12 @@ impl Workshop {
             let pace = (drive - right * turn * VEER).clamp(-1.0, 1.0);
             let sense = pivot.axis.cross(Vec3::Y).dot(way).signum();
             let torque = if pace == 0.0 { GRUNT * 0.4 } else { GRUNT };
-            field.world.whirl(pivot.joint, pace * sense * ROLL, torque);
+            field.world.crank(pivot.joint, pace * sense * ROLL, torque);
         }
         for pivot in &self.laid.pivots {
             if kind(pivot.part) == Kind::Motor {
                 let speed = if motor { SPIN } else { 0.0 };
-                field.world.whirl(pivot.joint, speed, TWIST);
+                field.world.crank(pivot.joint, speed, TWIST);
             }
         }
     }

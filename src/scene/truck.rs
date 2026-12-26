@@ -25,9 +25,18 @@ pub struct Truck {
     pub wheels: [usize; 4],
     pub spin: [usize; 4],
     pub shocks: [Shock; 4],
+    /// Which of the trucks in a race it is, from 0. Its parts touch those of the others alone.
+    pub order: usize,
+    /// Only the frame and the tires touch anything, which is cheaper with several trucks.
+    pub slim: bool,
 }
 
 impl Truck {
+    /// Whether a part of it touches anything.
+    pub fn feels(&self, body: usize) -> bool {
+        !self.slim || body == self.chassis || self.wheels.contains(&body)
+    }
+
     /// The truck goes into the recipe in one piece, chassis first and wheels last.
     pub fn bodies(&self) -> RangeInclusive<usize> {
         self.chassis..=self.wheels[3]
@@ -183,6 +192,30 @@ impl Frame<'_> {
 }
 
 pub(super) fn build(recipe: &mut Recipe, start: Vec3) {
+    let truck = assemble(recipe, start);
+    recipe.rig = Some(Rig::Car(Box::new(truck)));
+}
+
+/// Adds one truck for a race, which stands on `start` and faces along `turn`.
+pub fn enter(recipe: &mut Recipe, start: Vec3, turn: Quat, order: usize) -> Truck {
+    let joints = recipe.joints.len();
+    let truck = assemble(recipe, Vec3::ZERO);
+    for body in &mut recipe.bodies[truck.bodies()] {
+        body.at = start + turn * body.at;
+        body.turn = turn * body.turn;
+    }
+    for joint in &mut recipe.joints[joints..] {
+        joint.anchor = start + turn * joint.anchor;
+        joint.axis = joint.axis.map(|axis| turn * axis);
+    }
+    Truck {
+        order,
+        slim: true,
+        ..truck
+    }
+}
+
+fn assemble(recipe: &mut Recipe, start: Vec3) -> Truck {
     let chassis = recipe.bodies.len();
     let origin = start + Vec3::Y * (RADIUS - HUB_Y);
     let hull = Shape::Cuboid(vec3(0.75, 0.3, HALF_BASE + 0.55));
@@ -212,7 +245,7 @@ pub(super) fn build(recipe: &mut Recipe, start: Vec3) {
     let spin = std::array::from_fn(|k| frame.joint(carriers[k], wheels[k], seat(k), Some(Vec3::X)));
     let lower = [front[0].arms[0], front[1].arms[0], rear[0][0], rear[1][0]];
     let shocks = std::array::from_fn(|k| frame.shock(k, lower[k]));
-    recipe.rig = Some(Rig::Car(Box::new(Truck {
+    Truck {
         chassis,
         axle,
         front,
@@ -220,5 +253,7 @@ pub(super) fn build(recipe: &mut Recipe, start: Vec3) {
         wheels,
         spin,
         shocks,
-    })));
+        order: 0,
+        slim: false,
+    }
 }

@@ -2,7 +2,7 @@
 //! follow the body the engine simulates, even when the scene is playing a recording.
 
 mod body;
-mod mesh;
+pub(super) mod mesh;
 mod suspension;
 mod wheel;
 
@@ -69,6 +69,15 @@ struct Corner {
     shade: Entity,
 }
 
+/// What moves on one truck without being a body.
+struct Ride {
+    drive: Entity,
+    corners: [Corner; 4],
+}
+
+/// The colors of the rivals in a race.
+const COATS: [u32; 3] = [0x1f6bff, 0x2fbf4a, 0xb040f0];
+
 #[derive(Clone, Copy)]
 pub(super) enum Mount {
     Chassis,
@@ -81,11 +90,13 @@ pub(super) enum Mount {
 }
 
 impl Mount {
-    pub fn for_body(sim: &Sim, body: usize) -> Option<Self> {
-        let car = sim.car()?;
-        if !car.bodies().contains(&body) {
-            return None;
-        }
+    /// Which truck a body is a part of, and which part.
+    pub fn for_body(sim: &Sim, body: usize) -> Option<(usize, Self)> {
+        let car = sim.cars().find(|car| car.bodies().contains(&body))?;
+        Some((car.order, Self::of(car, body)?))
+    }
+
+    fn of(car: &rig::Truck, body: usize) -> Option<Self> {
         if body == car.chassis {
             return Some(Self::Chassis);
         }
@@ -115,6 +126,10 @@ impl Mount {
 pub(super) struct Truck {
     pub sky: EnvironmentMapLight,
     paint: Part,
+    /// The paint of each rival.
+    coats: [Handle<StandardMaterial>; 3],
+    /// The start number of each truck.
+    digits: [Part; 4],
     trim: Part,
     glass: Part,
     lamps: Part,
@@ -126,10 +141,10 @@ pub(super) struct Truck {
     front: [Part; 2],
     rear: [Part; 2],
     shaft: Part,
-    drive: Option<Entity>,
     shock: Part,
     shade: Part,
-    corners: Vec<Corner>,
+    /// In the order of the trucks.
+    rides: Vec<Ride>,
 }
 
 impl Truck {
@@ -144,6 +159,7 @@ impl Truck {
             })
         };
         let enamel = finish(ORANGE, 0.27, 0.10);
+        let coats = COATS.map(|color| finish(color, 0.27, 0.10));
         let metal = finish(WHITE, 0.43, 0.30);
         let rubber = finish(0x303035, 0.78, 0.0);
         let window = paints.add(StandardMaterial {
@@ -162,7 +178,7 @@ impl Truck {
             unlit: true,
             ..Default::default()
         });
-        let body = body::body();
+        let body = body::body(0);
         let (tire, rim) = wheel::wheel();
         let mut images = world.resource_mut::<Assets<Image>>();
         let [diffuse_map, specular_map] = maps(daylight, reflection).map(|image| images.add(image));
@@ -174,6 +190,9 @@ impl Truck {
                 ..Default::default()
             },
             paint: Part::new(world, body.paint, enamel),
+            coats,
+            digits: [0, 1, 2, 3]
+                .map(|order| Part::new(world, body::body(order).digits, metal.clone())),
             trim: Part::new(world, body.trim, metal.clone()),
             glass: Part::new(world, body.glass, window),
             lamps: Part::new(world, body.lamps, lit),
@@ -185,23 +204,25 @@ impl Truck {
             front: [0, 1].map(|level| Part::new(world, suspension::wishbone(level), metal.clone())),
             rear: [0, 1].map(|level| Part::new(world, suspension::rear_link(level), metal.clone())),
             shaft: Part::new(world, suspension::shaft(), metal.clone()),
-            drive: None,
             shock: Part::new(world, suspension::coilover(), metal),
             shade: Part::new(world, Skin::shade(), shade),
-            corners: Vec::new(),
+            rides: Vec::new(),
         }
     }
 
     /// Only the primary finish changes for speed and sleep colors.
-    pub fn finish(&self, mount: Mount) -> Handle<StandardMaterial> {
+    pub fn finish(&self, order: usize, mount: Mount) -> Handle<StandardMaterial> {
         match mount {
-            Mount::Chassis => self.paint.finish.clone(),
+            Mount::Chassis => match self.coats.get(order.wrapping_sub(1)) {
+                Some(coat) => coat.clone(),
+                None => self.paint.finish.clone(),
+            },
             Mount::Wheel => self.tire.finish.clone(),
             _ => self.trim.finish.clone(),
         }
     }
 
-    pub fn spawn(&mut self, world: &mut World, mount: Mount) -> Entity {
+    pub fn spawn(&mut self, world: &mut World, order: usize, mount: Mount) -> Entity {
         let part = match mount {
             Mount::Chassis => &self.paint,
             Mount::Wheel => &self.tire,
@@ -212,6 +233,9 @@ impl Truck {
             Mount::RearLink(level) => &self.rear[level],
         };
         let frame = part.spawn(world, Transform::IDENTITY);
+        world
+            .entity_mut(frame)
+            .insert(MeshMaterial3d(self.finish(order, mount)));
         if let Mount::Wheel = mount {
             self.rim.attach(world, frame, Transform::IDENTITY);
         }
@@ -220,25 +244,29 @@ impl Truck {
         }
         let glass = self.glass.attach(world, frame, Transform::IDENTITY);
         world.entity_mut(glass).insert(NotShadowCaster);
-        for part in [&self.trim, &self.lamps] {
+        for part in [&self.trim, &self.lamps, &self.digits[order]] {
             part.attach(world, frame, Transform::IDENTITY);
         }
         for part in [&self.tire, &self.rim] {
             part.attach(world, frame, spare());
         }
         // Bevy removes these children with the chassis on a reset.
-        self.drive = Some(self.shaft.attach(world, frame, Transform::IDENTITY));
-        self.corners.clear();
-        for _ in 0..4 {
+        let drive = self.shaft.attach(world, frame, Transform::IDENTITY);
+        let corners = [0; 4].map(|_| {
             let shock = self.shock.attach(world, frame, Transform::IDENTITY);
             let shade = self.shade.attach(world, frame, Transform::IDENTITY);
             world.entity_mut(shade).insert(NotShadowCaster);
-            self.corners.push(Corner { shock, shade });
-        }
+            Corner { shock, shade }
+        });
+        self.rides.truncate(order);
+        self.rides.push(Ride { drive, corners });
         frame
     }
 
     pub fn suspend(&self, world: &mut World, sim: &Sim, car: &rig::Truck, shadows: bool) {
+        let Some(ride) = self.rides.get(car.order) else {
+            return;
+        };
         let (at, turn) = sim.shown(car.chassis);
         let inverse = turn.inverse();
         let span = |a: Vec3, b: Vec3| {
@@ -251,11 +279,9 @@ impl Truck {
             let (center, rotation) = sim.shown(body);
             inverse * (center - at + rotation * pin)
         };
-        if let Some(drive) = self.drive {
-            let input = local(car.axle, Vec3::Z * 0.195);
-            place(world, drive, span(vec3(0.0, -0.18, 0.27), input));
-        }
-        for (k, corner) in self.corners.iter().enumerate() {
+        let input = local(car.axle, Vec3::Z * 0.195);
+        place(world, ride.drive, span(vec3(0.0, -0.18, 0.27), input));
+        for (k, corner) in ride.corners.iter().enumerate() {
             let shock = car.shocks[k];
             place(
                 world,
