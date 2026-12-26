@@ -54,7 +54,7 @@ pub fn hull(skin: &mut Skin, profile: &[(f32, f32)], half: f32, bevel: f32, colo
 }
 
 /// Turns an outline around an axis. Each station is how far along it, the radius there, and
-/// the color up to the next one.
+/// the color up to the next one. An outline that comes back is seen from inside, like a bowl.
 pub fn turned(skin: &mut Skin, at: Vec3, axis: Vec3, sides: usize, outline: &[(f32, f32, u32)]) {
     let (u, v) = axis.any_orthonormal_pair();
     let spoke = |k: usize| {
@@ -66,8 +66,7 @@ pub fn turned(skin: &mut Skin, at: Vec3, axis: Vec3, sides: usize, outline: &[(f
         for pair in outline.windows(2) {
             let ((x, r, color), (y, s, _)) = (pair[0], pair[1]);
             let lean = |out: Vec3| (out * (y - x) - axis * (s - r)).normalize_or(axis);
-            let flip = if y < x { -1.0 } else { 1.0 };
-            let (a, b) = (lean(p) * flip, lean(q) * flip);
+            let (a, b) = (lean(p), lean(q));
             let ring = |way: Vec3, along: f32, far: f32| at + axis * along + way * far;
             skin.patch(
                 [ring(p, x, r), ring(q, x, r), ring(q, y, s), ring(p, y, s)],

@@ -381,7 +381,8 @@ impl Race {
                 _ => format!("{text} Win for three stars."),
             },
             stars: Some(3 - rank as u8),
-            score: Some((time * 100.0).round() as u32),
+            // The last one's time is no record.
+            score: (rank < 3).then_some((time * 100.0).round() as u32),
         });
     }
 
@@ -518,7 +519,7 @@ impl Game for Race {
             return Vec::new();
         }
         let own = &self.racers[0];
-        let mut key = Key::new(RETURN, "Back on track");
+        let mut key = Key::new(RETURN, "Put back on track");
         key.main = own.off > 0.5 || own.rolled > 0.2 || self.stuck > 0.8;
         vec![vec![key]]
     }

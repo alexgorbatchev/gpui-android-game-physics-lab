@@ -16,7 +16,7 @@ const FIELD: f32 = 0.6;
 /// How far it stands above the ground at first, in radians.
 const PITCH: f32 = 1.02;
 /// The least and greatest distance it chooses by itself, in meters.
-const RANGE: (f32, f32) = (34.0, 105.0);
+const RANGE: (f32, f32) = (34.0, 130.0);
 /// How fast it catches up, a second.
 const CHASE: f32 = 1.7;
 
@@ -113,6 +113,10 @@ impl Eye {
             let at = Vec2::new(at.dot(right), at.dot(up));
             low = low.min(at);
             high = high.max(at);
+        }
+        if self.view == View::Above {
+            // Straight below the eye, the tall cab reaches further down the screen.
+            low.y -= 4.0;
         }
         let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0 + 1.6);
         // The part of the screen that nothing covers.

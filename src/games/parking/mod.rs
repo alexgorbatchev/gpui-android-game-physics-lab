@@ -113,7 +113,12 @@ struct Parking {
 
 use cab::Hands;
 
-/// Marks the bay on the ground: two sides, the line for the back, and an arrow for the way in.
+/// How a time reads.
+pub fn clock(seconds: u32) -> String {
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// Marks the bay on the ground: two sides, the line at its end, and an arrow for the way in.
 fn mark(recipe: &mut Recipe, bay: Bay) {
     let turn = Quat::from_rotation_y(bay.heading);
     let mut strip = |x: f32, z: f32, half: Vec2, slant: f32| {
@@ -130,10 +135,12 @@ fn mark(recipe: &mut Recipe, bay: Bay) {
     for side in [-1.0, 1.0] {
         strip(side * bay.half, long, Vec2::new(0.11, long), 0.0);
     }
-    strip(0.0, -0.25, Vec2::new(bay.half + 0.11, 0.16), 0.0);
+    let end = if bay.through { 2.0 * long } else { 0.0 };
+    let way = if bay.through { -1.0 } else { 1.0 };
+    strip(0.0, end - way * 0.25, Vec2::new(bay.half + 0.11, 0.16), 0.0);
     for z in [4.0, 7.0, 10.0] {
         for side in [-1.0, 1.0] {
-            strip(side * 0.55, z, Vec2::new(0.12, 0.85), side * 0.75);
+            strip(side * 0.55, z, Vec2::new(0.12, 0.85), way * side * 0.75);
         }
     }
 }
@@ -362,7 +369,7 @@ impl Parking {
             lost.push("a little crooked".into());
         }
         if !quick {
-            lost.push(format!("over {} s", PARS[self.level]));
+            lost.push(format!("over {}", clock(PARS[self.level] as u32)));
         }
         let stars = match (self.points, neat, quick) {
             (0, true, true) => 3,
@@ -371,7 +378,7 @@ impl Parking {
         };
         let seconds = self.clock.ceil() as u32;
         let how = if lost.is_empty() {
-            "No points, dead straight and in good time.".to_string()
+            "No penalty, straight and in good time.".to_string()
         } else {
             format!("It cost you: {}.", lost.join(", "))
         };
@@ -382,7 +389,8 @@ impl Parking {
                 _ => "Parked, somehow".into(),
             },
             text: format!(
-                "{seconds} s, {:.0} cm off and {:.1}° turned. {how}",
+                "{}, {:.0} cm off and {:.1}° turned. {how}",
+                clock(seconds),
                 self.fit.aside.abs() * 100.0,
                 self.fit.turned.abs().to_degrees(),
             ),
@@ -496,7 +504,7 @@ impl Game for Parking {
         self.pace = swing.max(self.drive.state.speed.abs());
         if self.verdict.is_none() && self.points > MOST {
             self.fail(
-                "Out of points",
+                "Too many points",
                 format!("More than {MOST} points fail the test. Slow down and look twice."),
             );
         }
@@ -607,8 +615,8 @@ impl Game for Parking {
         let seconds = self.clock.ceil() as u32;
         Hud {
             facts: vec![
-                ("Points", self.points.to_string()),
-                ("Time", format!("{}:{:02}", seconds / 60, seconds % 60)),
+                ("Penalty", self.points.to_string()),
+                ("Time", clock(seconds)),
             ],
             hint: self.hint(),
         }

@@ -44,7 +44,10 @@ impl Painter<'_> {
         self.label("VIEW", 9.0, middle - Vec2::Y * 10.0, faint, window, cx);
         let white = rgb(0xff_ff_ff);
         self.label(cab.view, 13.0, middle + Vec2::Y * 6.0, white, window, cx);
-        self.plate(places.speed, 9.0, rgba(DARK), window);
+        // Without an edge, for it is no button.
+        let speed = places.speed;
+        let spot = Bounds::new(self.on(speed.at), size(px(speed.size.x), px(speed.size.y)));
+        window.paint_quad(fill(spot, rgba(DARK)).corner_radii(px(9.0)));
         let middle = places.speed.middle();
         let text = format!("{:.1}", cab.speed.abs());
         self.label("KM/H", 9.0, middle + Vec2::Y * 11.0, faint, window, cx);
@@ -139,7 +142,7 @@ impl Painter<'_> {
             ));
         };
         self.dot(self.on(hub), RIM - THICK, rgba(0x0b_10_18_60), window);
-        ring(RIM, THICK, 0x14_18_1f_e8, window);
+        ring(RIM, THICK, 0x2e_36_42_f0, window);
         ring(RIM, 1.5, 0xff_ff_ff_80, window);
         ring(RIM - THICK + 1.5, 1.5, 0xff_ff_ff_50, window);
         let turned = -cab.turned;
@@ -151,7 +154,7 @@ impl Painter<'_> {
                 wide,
             );
         }
-        spokes.paint(rgba(0x14_18_1f_e8), window);
+        spokes.paint(rgba(0x2e_36_42_f0), window);
         self.dot(self.on(hub), HUB + 3.0, rgb(0x23_29_33), window);
         self.dot(self.on(hub), HUB - 3.0, rgb(0x39_42_4f), window);
         // A mark on the rim shows how it is turned, a bow on it how the front wheels are.

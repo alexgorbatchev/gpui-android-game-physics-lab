@@ -151,6 +151,7 @@ impl Painter<'_> {
                 | Shape::Rock(_, r)
                 | Shape::Globe(_, r)
                 | Shape::Tile(_, r)
+                | Shape::Bin(_, r)
                 | Shape::Die(r) => {
                     let center = self.flat(at.truncate());
                     if self.sim.works.is_some() {

@@ -5,7 +5,7 @@ mod construction;
 pub mod dice;
 mod flight;
 mod fold;
-mod gadgets;
+pub mod gadgets;
 mod golf;
 mod hourglass;
 mod labyrinth;
@@ -24,6 +24,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::Orbit,
     feel::Feel,
+    form::Model,
     scene::{Body, Recipe, Scene, Trim, semi},
     settings::Tweaks,
     sim::Ray,
@@ -269,6 +270,10 @@ pub trait Game {
     fn trace(&self, _gravity: f32) -> Vec<Vec3> {
         Vec::new()
     }
+    /// Models of its own, for show.
+    fn models(&self) -> &[Model] {
+        &[]
+    }
     /// Cables, for show.
     fn ropes(&self) -> Vec<[Vec3; 2]> {
         Vec::new()
@@ -319,6 +324,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
         Scene::Span => &span::NAMES,
+        Scene::Gadgets => &gadgets::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
         Scene::Parking => &parking::NAMES,
         Scene::Race => &race::NAMES,
@@ -339,7 +345,11 @@ pub fn figure(scene: Scene, score: u32) -> String {
     match scene {
         Scene::Span => format!("${score}"),
         Scene::Race => race::clock(score as f32 / 100.0),
-        Scene::Parking => format!("{}:{:02}", score / 60, score % 60),
+        Scene::Parking => parking::clock(score),
+        Scene::Gadgets => match score {
+            1 => "1 part".into(),
+            _ => format!("{score} parts"),
+        },
         _ => score.to_string(),
     }
 }

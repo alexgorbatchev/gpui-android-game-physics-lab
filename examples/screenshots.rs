@@ -16,7 +16,7 @@ use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
     camera::Camera,
     feel::{EARTH, Feel},
-    games::race,
+    games::{gadgets, race},
     lab::{Lab, Reach, Tool},
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
@@ -59,6 +59,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(updates())
         .scenes(toys())
         .scenes(bridges())
+        .scenes(machines())
         .scenes(clips())
         .scenes(toy_clips())
         .scenes(trucks())
@@ -363,6 +364,126 @@ fn trucks() -> Vec<Shot> {
                 })
             },
         ),
+    ]
+}
+
+/// Where a place in a game with an eye of its own is on the screen.
+fn pin(lab: &Lab, at: Vec3) -> Vec2 {
+    let tall = Vec2::new(PHONE.x, PHONE.y - BARS);
+    let sight = lab.sim.game.as_ref().and_then(|game| game.sight());
+    let camera = Camera::free(tall, sight.expect("it has one"), 1.0);
+    camera.project(at).expect("it is in sight")
+}
+
+/// Drags the part in place `slot` of `count` on a machine's shelf to a hole of the board, whose
+/// depth is in `to` as well. A part hangs a little above the finger.
+fn carry(lab: &mut Lab, slot: usize, count: usize, to: Vec3, share: f32) {
+    let wide = (8.7 / count as f32).min(2.2);
+    let x = (slot as f32 - (count - 1) as f32 / 2.0) * wide;
+    let from = pin(lab, Vec3::new(x, -1.35, 0.0));
+    let to = pin(lab, to) + Vec2::new(0.0, 58.0);
+    // Away from the shelf first, so that the part is up already.
+    hold(lab, from, from - Vec2::Y * 60.0 * share.min(0.5) * 2.0);
+    lab.drag(from.lerp(to, share));
+}
+
+/// The machine game: level `level` with `parts` of its answer in place.
+fn machine(driver: Hand, level: usize, parts: usize) -> anyhow::Result<()> {
+    gadgets::plan(level, &gadgets::answer(level)[..parts]);
+    with(driver, |lab| lab.turn_to(level as isize))?;
+    plain(0)(driver)
+}
+
+/// Taps "Run" and lets the machine go for `seconds`.
+fn started(driver: Hand, seconds: f32) -> anyhow::Result<()> {
+    with(driver, |lab| lab.sim.strike(0))?;
+    play(driver, 1)?;
+    plain((seconds * 60.0) as u32)(driver)?;
+    with(driver, |lab| lab.sim.bangs.clear())
+}
+
+/// The machines of "Chain reaction".
+fn machines() -> Vec<Shot> {
+    let machine_shot = |name: &str, step: fn(Hand) -> anyhow::Result<()>| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Gadgets, step)
+    };
+    vec![
+        machine_shot("chain", |driver| machine(driver, 17, 0)),
+        machine_shot("chain-first", |driver| machine(driver, 0, 0)),
+        machine_shot("chain-part", |driver| {
+            machine(driver, 13, 1)?;
+            with(driver, |lab| {
+                carry(lab, 1, 4, Vec3::new(1.0, 4.2, 0.0), 1.0);
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-chosen", |driver| {
+            machine(driver, 15, 3)?;
+            with(driver, |lab| {
+                lab.press(pin(lab, Vec3::new(1.0, 1.9, 1.6)));
+                lab.release();
+            })?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-running", |driver| {
+            machine(driver, 16, 4)?;
+            started(driver, 5.3)
+        }),
+        machine_shot("chain-stuck", |driver| {
+            machine(driver, 11, 1)?;
+            started(driver, 8.0)
+        }),
+        machine_shot("chain-hint", |driver| {
+            machine(driver, 11, 1)?;
+            for _ in 0..2 {
+                started(driver, 1.0)?;
+                with(driver, |lab| lab.sim.strike(0))?;
+                play(driver, 1)?;
+            }
+            with(driver, |lab| lab.sim.strike(3))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        machine_shot("chain-won", |driver| {
+            machine(driver, 13, 2)?;
+            with(driver, |lab| {
+                carry(lab, 2, 4, Vec3::new(1.5, 0.3, 0.0), 1.0);
+                lab.release();
+            })?;
+            started(driver, 5.5)
+        }),
+        shot(
+            "chain-unfolded",
+            Vec2::new(850.0, 880.0),
+            Engine::Rapier3d,
+            Setup::Gadgets,
+            |driver| machine(driver, 17, 3),
+        ),
+        machine_shot("reaction", |driver| {
+            machine(driver, 17, 4)?;
+            let taps = Cell::new(0);
+            film(driver, "reaction", 11.0, |lab, t| match t {
+                t if t < 0.6 => {}
+                t if t < 1.9 => {
+                    let share = ((t - 0.6) / 0.9).min(1.0);
+                    let share = share * share * (3.0 - 2.0 * share);
+                    carry(lab, 4, 7, Vec3::new(2.5, 1.0, 0.0), share);
+                }
+                t if t < 2.6 => lab.release(),
+                // The belt has to run the other way, towards the basket.
+                _ if taps.get() == 0 => {
+                    taps.set(1);
+                    lab.sim.strike(4);
+                }
+                t if t > 3.4 && taps.get() == 1 => {
+                    taps.set(2);
+                    lab.sim.strike(0);
+                }
+                _ => {}
+            })
+        }),
     ]
 }
 

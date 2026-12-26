@@ -179,6 +179,8 @@ pub struct Bay {
     pub half: f32,
     /// At a dock the back must be right against it.
     pub dock: bool,
+    /// The truck drives in forward, over where the back will be.
+    pub through: bool,
 }
 
 /// A stripe on the ground.

@@ -2,6 +2,7 @@
 
 mod die;
 mod light;
+mod models;
 mod semi;
 mod sky;
 mod truck;
@@ -137,6 +138,8 @@ pub struct Stage {
     planets: Handle<StandardMaterial>,
     stars: Handle<StandardMaterial>,
     lights: Handle<StandardMaterial>,
+    /// What a game made in code.
+    models: models::Models,
 }
 
 struct Heavens {
@@ -328,6 +331,7 @@ impl Stage {
             planets,
             stars,
             lights,
+            models: models::Models::default(),
         }
     }
 
@@ -547,6 +551,7 @@ impl Stage {
         let front = (Vec3::ZERO, Quat::IDENTITY, FIELD_OF_VIEW);
         let (eye, turn, field) = camera.eye().unwrap_or(front);
         self.light_up(sim, eye, turn);
+        self.models.show(self.app.world_mut(), sim);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
         if let Some(truck) = &self.truck {
@@ -769,6 +774,7 @@ impl Stage {
             shape @ (Shape::Gear(..)
             | Shape::Rock(..)
             | Shape::Tile(..)
+            | Shape::Bin(..)
             | Shape::Semi(_)
             | Shape::Land(_)) => (self.clump(shape), Vec3::ONE),
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),

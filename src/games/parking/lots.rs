@@ -194,12 +194,14 @@ pub fn lot(level: usize) -> Lot {
         heading: 0.0,
         half: HALF_BAY,
         dock: true,
+        through: false,
     };
     let open = |x: f32, z: f32, heading: f32| Bay {
         at: vec3(x, 0.0, z),
         heading,
         half: HALF_BAY,
         dock: false,
+        through: level == 0,
     };
     // Each level's start, bay, and the corners of its paved ground.
     let (start, bay, low, high): (Start, Bay, (f32, f32), (f32, f32)) = match level {

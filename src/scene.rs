@@ -80,6 +80,8 @@ pub enum Shape {
     /// A slab with a round hole through it, by half its size and the hole's radius. It lies
     /// flat to z. 3D scenes only.
     Tile(Vec3, f32),
+    /// A box open at the top, by half its size and the thickness of its walls. 3D scenes only.
+    Bin(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
     /// A part of the yard that a semitrailer parks in. 3D scenes only.
@@ -186,6 +188,9 @@ impl Shape {
         if let Self::Semi(part) = self {
             return part.prisms();
         }
+        if let Self::Bin(half, wall) = self {
+            return bin(half, wall);
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -226,7 +231,7 @@ impl Shape {
             | Self::Rock(_, r)
             | Self::Globe(_, r)
             | Self::Die(r) => Vec3::splat(r),
-            Self::Cuboid(half) | Self::Tile(half, _) => half,
+            Self::Cuboid(half) | Self::Tile(half, _) | Self::Bin(half, _) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
             // Thin, so that a finger finds what is in front of a gear first.
@@ -274,6 +279,35 @@ fn tile(half: Vec3, hole: f32) -> Vec<Prism> {
             }
         })
         .collect()
+}
+
+/// A floor and four walls that stand on it.
+fn bin(half: Vec3, wall: f32) -> Vec<Prism> {
+    let block = |low: Vec3, high: Vec3| Prism {
+        corners: vec![
+            low.truncate(),
+            Vec2::new(high.x, low.y),
+            high.truncate(),
+            Vec2::new(low.x, high.y),
+        ],
+        back: low.z,
+        front: high.z,
+    };
+    let inner = half - Vec3::splat(wall);
+    let floor = wall - half.y;
+    vec![
+        block(-half, half.with_y(floor)),
+        block(-half.with_y(-floor), half.with_x(-inner.x)),
+        block(Vec3::new(inner.x, floor, -half.z), half),
+        block(
+            Vec3::new(-inner.x, floor, -half.z),
+            Vec3::new(inner.x, half.y, -inner.z),
+        ),
+        block(
+            Vec3::new(-inner.x, floor, inner.z),
+            Vec3::new(inner.x, half.y, half.z),
+        ),
+    ]
 }
 
 /// A core with a block on every side, each a little off the middle, so that no two kinds of
@@ -609,7 +643,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -638,6 +672,7 @@ impl Scene {
         Self::Flight,
         Self::Race,
         Self::Span,
+        Self::Gadgets,
         Self::Parking,
         Self::Labyrinth,
         Self::Dice,
