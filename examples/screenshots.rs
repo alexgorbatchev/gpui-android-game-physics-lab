@@ -10,7 +10,9 @@ use bevy::math::{Quat, Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
     feel::{EARTH, Feel},
+    games::elevators::{self, View},
     lab::{Lab, Reach, Tool},
+    panel,
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
     sim::Sim,
@@ -26,6 +28,8 @@ type Hand<'a, 'b> = &'a mut Driver<'b, Lab>;
 
 /// The size of a phone's screen in points, which the desktop window opens at as well.
 const PHONE: Vec2 = Vec2::new(412.0, 892.0);
+/// A phone that is folded open.
+const OPEN: Vec2 = Vec2::new(850.0, 880.0);
 /// Low enough to show a whole flat scene in a landscape picture.
 const SHORT: Vec2 = Vec2::new(412.0, 560.0);
 /// Lower still, for scenes the camera fits to the window.
@@ -46,6 +50,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(marks())
         .scenes(updates())
         .scenes(toys())
+        .scenes(lifts())
         .scenes(clips())
         .scenes(toy_clips())
         .exit_after_capture(true)
@@ -204,6 +209,157 @@ fn flip(lab: &mut Lab, t: f32) {
     };
 }
 
+/// Lets the building of Elevators go on for `seconds` of the screen, `pace` steps up from real
+/// time, and then shows it at twice that.
+fn pass(lab: &mut Lab, pace: f32, seconds: f32) {
+    lab.sim.turn(elevators::PACE, pace);
+    for _ in 0..(seconds * lab.tweaks.hertz as f32) as u32 {
+        lab.sim.step(1.0 / lab.tweaks.hertz as f32, &lab.tweaks);
+    }
+    lab.sim.turn(elevators::PACE, 1.0);
+    lab.sim.bangs.clear();
+}
+
+/// The building at some hour, looked at in some way.
+fn building(hour: f32, view: View) -> impl Fn(Hand) -> anyhow::Result<()> {
+    move |driver| {
+        play(driver, 2)?;
+        with(driver, |lab| {
+            lab.show_stats = false;
+            lab.sim.turn(elevators::CLOCK, hour);
+        })?;
+        play(driver, 2)?;
+        with(driver, |lab| {
+            pass(lab, 4.0, 2.0);
+            lab.sim.turn(elevators::VIEW, view as usize as f32);
+        })?;
+        play(driver, 90)?;
+        whole(driver)
+    }
+}
+
+/// A shift of Elevators after `minutes`, with these settings.
+fn shift(level: isize, set: &[(usize, f32)], minutes: f32) -> impl Fn(Hand) -> anyhow::Result<()> {
+    move |driver| {
+        with(driver, |lab| {
+            lab.show_stats = false;
+            lab.turn_to(level);
+        })?;
+        play(driver, 2)?;
+        with(driver, |lab| {
+            for &(dial, value) in set {
+                lab.sim.turn(dial, value);
+            }
+        })?;
+        play(driver, 2)?;
+        with(driver, |lab| {
+            lab.sim.strike(elevators::SHIFT);
+            pass(lab, 4.0, minutes);
+        })?;
+        play(driver, 40)
+    }
+}
+
+/// Settings that win the office morning.
+const BETTER: [(usize, f32); 5] = [
+    (elevators::RULE, 4.0),
+    (elevators::PARKING, 1.0),
+    (elevators::DWELL, 1.0),
+    (elevators::JERK, 1.2),
+    (elevators::PLACES, 18.0),
+];
+
+/// Elevators, by the time of day, the view and how a shift goes.
+fn lifts() -> Vec<Shot> {
+    use Engine::Rapier3d;
+    let lift = |name: &str, size: Vec2, step: fn(Hand) -> anyhow::Result<()>| {
+        shot(name, size, Rapier3d, Setup::Elevators, step)
+    };
+    vec![
+        lift("lifts-noon", PHONE, |driver| {
+            building(12.25, View::Building)(driver)
+        }),
+        lift("lifts-dusk", PHONE, |driver| {
+            building(18.75, View::Building)(driver)
+        }),
+        lift("lifts-night", PHONE, |driver| {
+            building(21.5, View::Building)(driver)
+        }),
+        lift("lifts-machine", PHONE, |driver| {
+            building(9.0, View::Machine)(driver)
+        }),
+        lift("lifts-brief", PHONE, |driver| {
+            with(driver, |lab| lab.turn_to(2))?;
+            plain(0)(driver)
+        }),
+        lift("lifts-rush", PHONE, |driver| {
+            shift(2, &[], 22.0)(driver)?;
+            with(driver, |lab| {
+                lab.sim.turn(elevators::VIEW, View::Lobby as usize as f32);
+            })?;
+            play(driver, 90)?;
+            whole(driver)
+        }),
+        lift("lifts-inside", PHONE, |driver| {
+            shift(2, &[], 18.0)(driver)?;
+            // Until a full car is on its way.
+            for _ in 0..60 * 60 {
+                play(driver, 1)?;
+                let full = driver.read_view(|lab, _| {
+                    let tower = lab.sim.game.as_ref().and_then(|game| game.tower())?;
+                    tower
+                        .house
+                        .lifts
+                        .iter()
+                        .position(|car| car.riders.len() > 5 && car.motion.speed > 1.0)
+                })?;
+                if let Some(car) = full {
+                    with(driver, |lab| {
+                        lab.sim.turn(elevators::CAR, car as f32);
+                        lab.sim.turn(elevators::VIEW, View::Inside as usize as f32);
+                    })?;
+                    break;
+                }
+            }
+            play(driver, 20)?;
+            whole(driver)
+        }),
+        lift("lifts-panel", PHONE, |driver| {
+            building(9.0, View::Building)(driver)?;
+            with(driver, |lab| lab.sim.strike(elevators::OPEN))?;
+            play(driver, 60)?;
+            whole(driver)
+        }),
+        lift("lifts-report", OPEN, |driver| {
+            building(5.0, View::Building)(driver)?;
+            with(driver, |lab| {
+                pass(lab, 5.0, 170.0);
+                lab.sim.strike(elevators::OPEN);
+                lab.sim.turn(panel::TAB, 6.0);
+            })?;
+            play(driver, 60)?;
+            whole(driver)
+        }),
+        lift("lifts-open", OPEN, |driver| {
+            building(13.0, View::Building)(driver)?;
+            with(driver, |lab| {
+                lab.sim.turn(elevators::CAR, 0.0);
+                lab.sim.strike(elevators::OPEN);
+            })?;
+            play(driver, 60)?;
+            whole(driver)
+        }),
+        lift("lifts-won", PHONE, |driver| {
+            shift(2, &BETTER, 46.0)(driver)?;
+            whole(driver)
+        }),
+        lift("lifts-lost", PHONE, |driver| {
+            shift(2, &[], 46.0)(driver)?;
+            whole(driver)
+        }),
+    ]
+}
+
 /// Clips of the toys.
 fn toy_clips() -> Vec<Shot> {
     use Engine::{Rapier2d, Rapier3d};
@@ -244,6 +400,29 @@ fn toy_clips() -> Vec<Shot> {
         shot("flipping", PHONE, Rapier2d, Setup::Pinball, |driver| {
             plain(0)(driver)?;
             film(driver, "flipping", 16.0, flip)
+        }),
+        shot("lifting", PHONE, Rapier3d, Setup::Elevators, |driver| {
+            building(18.25, View::Building)(driver)?;
+            let step = Cell::new(0);
+            film(driver, "lifting", 20.0, |lab, t| {
+                // The sun sets, and then the clip follows a car and rides in it.
+                let turn = |lab: &mut Lab, at: u32, dial: usize, value: f32| {
+                    if step.get() == at {
+                        step.set(at + 1);
+                        lab.sim.turn(dial, value);
+                    }
+                };
+                if t >= 9.8 && step.get() == 3 {
+                    lab.sim.strike(elevators::SEND + 9);
+                }
+                match t {
+                    t if t < 9.0 => turn(lab, 0, elevators::PACE, 5.0),
+                    t if t < 9.4 => turn(lab, 1, elevators::PACE, 1.0),
+                    t if t < 9.8 => turn(lab, 2, elevators::CAR, 0.0),
+                    t if t < 13.5 => turn(lab, 3, elevators::VIEW, View::Car as usize as f32),
+                    _ => turn(lab, 4, elevators::VIEW, View::Inside as usize as f32),
+                }
+            })
         }),
     ]
 }

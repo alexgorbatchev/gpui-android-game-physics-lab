@@ -104,7 +104,8 @@ impl World for Box2d {
             | Shape::Rock(_, r)
             | Shape::Globe(_, r)
             | Shape::Tile(_, r)
-            | Shape::Die(r) => {
+            | Shape::Die(r)
+            | Shape::Cab(Vec3 { x: r, .. }) => {
                 let ball = Circle::new(Vec2::ZERO, r);
                 vec![self.world.create_circle_shape(id, own, ball)]
             }

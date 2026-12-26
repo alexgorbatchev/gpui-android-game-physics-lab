@@ -205,6 +205,13 @@ export default {
     S32: { source: ["src/games/fold.rs"], scene: scene("folding"), ...phone, seconds: 10, poster: 0.25 },
     S33: { source: ["src/games/hourglass.rs"], scene: scene("sand"), ...phone, seconds: 16, poster: 0.4 },
     S34: { source: ["src/games/pinball.rs"], scene: scene("flipping"), ...phone, seconds: 16, poster: 0.4 },
+    S41: {
+      source: ["src/games/elevators/mod.rs", "src/games/elevators/desk.rs", "src/panel.rs", "src/stage/highrise/mod.rs"],
+      scene: scene("lifting"),
+      ...phone,
+      seconds: 20,
+      poster: 0.3,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

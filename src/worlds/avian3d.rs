@@ -223,7 +223,7 @@ impl World for Avian {
             | Shape::Wheel(_, r)
             | Shape::Cup(r, _)
             | Shape::Globe(_, r) => Collider::sphere(r),
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Cab(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = Collider::convex_hull(&points).expect("a prism has volume");
@@ -362,6 +362,8 @@ impl World for Avian {
         if let Some(mut slide) = world.get_mut::<PrismaticJoint>(self.joints[joint]) {
             slide.motor.target_velocity = speed;
             slide.motor.max_force = push;
+            // It takes no force at all for no limit.
+            slide.motor.enabled = push > 0.0;
             let ends = [slide.body1, slide.body2];
             for body in ends {
                 wake(world, body);

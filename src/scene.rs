@@ -80,6 +80,9 @@ pub enum Shape {
     Tile(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
+    /// A closed box that bodies ride in, by half its size inside. Its middle is in the middle of
+    /// its floor. 3D scenes only.
+    Cab(Vec3),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -120,6 +123,33 @@ fn slab(low: Vec2, high: Vec2) -> Piece {
         high,
         Vec2::new(low.x, high.y),
     ])
+}
+
+/// How thick the walls of a cab are.
+pub const SHELL: f32 = 0.12;
+
+/// The floor, the roof and the four walls of a cab.
+fn cab(half: Vec3) -> Vec<Prism> {
+    let high = half.y * 2.0;
+    let slab = |x: [f32; 2], y: [f32; 2], z: [f32; 2]| Prism {
+        corners: vec![
+            Vec2::new(x[0], y[0]),
+            Vec2::new(x[1], y[0]),
+            Vec2::new(x[1], y[1]),
+            Vec2::new(x[0], y[1]),
+        ],
+        back: z[0],
+        front: z[1],
+    };
+    let (wide, deep) = ([-half.x, half.x], [-half.z, half.z]);
+    vec![
+        slab(wide, [-SHELL, 0.0], deep),
+        slab(wide, [high, high + SHELL], deep),
+        slab([-half.x - SHELL, -half.x], [0.0, high], deep),
+        slab([half.x, half.x + SHELL], [0.0, high], deep),
+        slab(wide, [0.0, high], [-half.z - SHELL, -half.z]),
+        slab(wide, [0.0, high], [half.z, half.z + SHELL]),
+    ]
 }
 
 impl Shape {
@@ -177,6 +207,9 @@ impl Shape {
         if let Self::Tile(half, hole) = self {
             return tile(half, hole);
         }
+        if let Self::Cab(half) = self {
+            return cab(half);
+        }
         // A wheel full of bars has a plate behind them, which keeps what falls on the bars out
         // of the teeth.
         let plate = match self {
@@ -217,7 +250,7 @@ impl Shape {
             | Self::Rock(_, r)
             | Self::Globe(_, r)
             | Self::Die(r) => Vec3::splat(r),
-            Self::Cuboid(half) | Self::Tile(half, _) => half,
+            Self::Cuboid(half) | Self::Tile(half, _) | Self::Cab(half) => half,
             Self::Capsule(half, r) => Vec3::new(r, half + r, r),
             Self::Wheel(half, r) => Vec3::new(half, r, r),
             // Thin, so that a finger finds what is in front of a gear first.
@@ -588,6 +621,7 @@ pub enum Scene {
     Workshop,
     Gadgets,
     Parking,
+    Elevators,
     Labyrinth,
     Dice,
     Fold,
@@ -596,7 +630,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -629,6 +663,7 @@ impl Scene {
         Self::Workshop,
         Self::Gadgets,
         Self::Parking,
+        Self::Elevators,
         Self::Labyrinth,
         Self::Dice,
         Self::Fold,
@@ -665,6 +700,7 @@ impl Scene {
             | Self::Construction
             | Self::Workshop
             | Self::Gadgets
+            | Self::Elevators
             | Self::Labyrinth
             | Self::Dice
             | Self::Fold => &[Rapier3d, Box3d, Avian3d],
@@ -709,6 +745,7 @@ impl Scene {
             Self::Workshop => "Free build",
             Self::Gadgets => "Chain reaction",
             Self::Parking => "Truck parking",
+            Self::Elevators => "Elevators",
             Self::Labyrinth => "Labyrinth",
             Self::Dice => "Dice",
             Self::Fold => "Fold",
@@ -732,6 +769,7 @@ impl Scene {
                 | Self::Workshop
                 | Self::Gadgets
                 | Self::Parking
+                | Self::Elevators
         ) || self.toy()
     }
 
@@ -756,7 +794,7 @@ impl Scene {
     pub fn pace(self) -> f32 {
         match self {
             Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
-            Self::Race | Self::Span | Self::Parking => 1.0,
+            Self::Race | Self::Span | Self::Parking | Self::Elevators => 1.0,
             // They say themselves how fast things fall.
             _ if self.toy() => 1.0,
             _ if self.space() == Space::Solid => 2.0,

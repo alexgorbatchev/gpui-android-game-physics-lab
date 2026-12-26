@@ -955,7 +955,7 @@ fn slider_row(
 }
 
 /// A slider that a finger can drag as well.
-fn slider(
+pub fn slider(
     id: &'static str,
     label: &'static str,
     value: f64,

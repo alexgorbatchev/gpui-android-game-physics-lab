@@ -150,7 +150,8 @@ impl Painter<'_> {
                 | Shape::Rock(_, r)
                 | Shape::Globe(_, r)
                 | Shape::Tile(_, r)
-                | Shape::Die(r) => {
+                | Shape::Die(r)
+                | Shape::Cab(Vec3 { x: r, .. }) => {
                     let center = self.flat(at.truncate());
                     if self.sim.works.is_some() {
                         // Dots between shapes would cost the GPU another pass over the screen.

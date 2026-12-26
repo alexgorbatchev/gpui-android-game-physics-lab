@@ -1,6 +1,7 @@
 //! Bevy as a renderer without a window: it draws a scene into a texture on demand.
 
 mod die;
+mod highrise;
 mod light;
 mod sky;
 mod truck;
@@ -30,7 +31,7 @@ use bevy::{
     material::AlphaMode,
     math::{Quat, UVec2, Vec2, Vec3},
     mesh::{Indices, Mesh, Mesh3d, Meshable, PrimitiveTopology},
-    pbr::{MeshMaterial3d, StandardMaterial},
+    pbr::{DistanceFog, MeshMaterial3d, StandardMaterial},
     prelude::{Camera, Transform},
     prelude::{Capsule3d, Cuboid, Cylinder, MeshBuilder, Sphere, Visibility},
     render::{
@@ -116,6 +117,8 @@ pub struct Stage {
     /// These models and their lighting are made on first use.
     dice: Option<die::Dice>,
     truck: Option<truck::Truck>,
+    /// Up only while its game is on.
+    highrise: Option<highrise::Highrise>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -314,6 +317,7 @@ impl Stage {
             clumps: Vec::new(),
             dice: None,
             truck: None,
+            highrise: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -576,6 +580,7 @@ impl Stage {
                 world.entity_mut(*prop).insert(MeshMaterial3d(paint));
             }
         }
+        let air = self.raise(sim, eye);
         let environment = self.settle(sim);
         let world = self.app.world_mut();
         // An eye that goes around a planet would see its night side black.
@@ -622,12 +627,15 @@ impl Stage {
             }
         }
         // Shadows are the sharper the less they have to cover, and a tray is all in one place.
-        let reach = if sim.scene == Scene::Dice {
+        let reach = if let Some(air) = &air {
+            air.reach
+        } else if sim.scene == Scene::Dice {
             [(eye.z - 7.0).max(0.1), eye.z + 3.0]
         } else {
             [0.1, 60.0]
         };
         let bright = match sim.scene {
+            _ if let Some(air) = &air => air.lux,
             Scene::Dice => ROOMLIGHT,
             Scene::Car => 4_500.0,
             _ => FULL_LIGHT,
@@ -644,12 +652,17 @@ impl Stage {
             if sun.illuminance != bright {
                 sun.illuminance = bright;
             }
+            let color = air.as_ref().map_or(Color::WHITE, |air| air.color);
+            if sun.color != color {
+                sun.color = color;
+            }
             // In space, rocks would cast theirs on planets far behind them.
             let shadows = tweaks.shadows && !space;
             if sun.shadow_maps_enabled != shadows {
                 sun.shadow_maps_enabled = shadows;
             }
             let sun = sim.game.as_ref().and_then(|game| game.sun());
+            let sun = air.as_ref().map(|air| air.sun).or(sun);
             let from = sun.unwrap_or(if space { SUNLIGHT } else { DAYLIGHT });
             let from = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
             if *place != from {
@@ -732,7 +745,7 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..)) => {
+            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Cab(..)) => {
                 (self.clump(shape), Vec3::ONE)
             }
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
@@ -793,17 +806,37 @@ impl Stage {
         self.dice.get_or_insert_with(|| die::Dice::new(world))
     }
 
+    /// Shows the building of a game that has one, or takes it down.
+    fn raise(&mut self, sim: &Sim, eye: Vec3) -> Option<highrise::Air> {
+        let world = self.app.world_mut();
+        let mut eyes = world.query_filtered::<Entity, With<Eye>>();
+        let eyes = eyes.single(world).expect("there is one eye");
+        let Some(tower) = sim.game.as_ref().and_then(|game| game.tower()) else {
+            if let Some(mut old) = self.highrise.take() {
+                old.clear(world);
+                world.entity_mut(eyes).remove::<DistanceFog>();
+            }
+            return None;
+        };
+        let highrise = self
+            .highrise
+            .get_or_insert_with(|| highrise::Highrise::new(world));
+        Some(highrise.show(world, tower, eye, eyes))
+    }
+
     /// Switch reflections with the scene. Returns whether the environment supplies light.
     fn settle(&mut self, sim: &Sim) -> bool {
         let world = self.app.world_mut();
         let light = match sim.scene {
             Scene::Dice => self.dice.as_ref().map(|dice| &dice.room),
             Scene::Car => self.truck.as_ref().map(|truck| &truck.sky),
+            Scene::Elevators => self.highrise.as_ref().map(|house| &house.sky),
             _ => None,
         };
         let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();
         let (eye, current) = eyes.single(world).expect("there is one eye");
-        if current.map(|map| &map.specular_map) != light.map(|map| &map.specular_map) {
+        let looks = |map: &EnvironmentMapLight| (map.specular_map.clone(), map.intensity);
+        if current.map(looks) != light.map(looks) {
             if let Some(light) = light {
                 world.entity_mut(eye).insert(light.clone());
             } else {

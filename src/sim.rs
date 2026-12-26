@@ -241,6 +241,11 @@ impl Sim {
         self.game(|game, field| game.strike(key, field));
     }
 
+    /// Tells the game that a control of its panel is at `value`.
+    pub fn turn(&mut self, dial: usize, value: f32) {
+        self.game(|game, field| game.turn(dial, value, field));
+    }
+
     /// Seconds of the scene since it began.
     pub fn clock(&self) -> f32 {
         self.clock
@@ -269,7 +274,8 @@ impl Sim {
             };
         }
         let dt = 1.0 / tweaks.hertz as f32;
-        let pace = self.scene.pace();
+        let haste = self.game.as_ref().map_or(1, |game| game.haste());
+        let pace = self.scene.pace() * haste as f32;
         self.owed += elapsed * tweaks.speed * pace;
         let due = (self.owed / dt) as u32;
         self.owed -= due as f32 * dt;

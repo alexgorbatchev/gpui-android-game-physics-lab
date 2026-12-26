@@ -439,6 +439,11 @@ impl Lab {
         }
     }
 
+    /// How large the scene is, in points.
+    pub fn area(&self) -> Vec2 {
+        self.camera.size
+    }
+
     /// The middle of the stick, in the bottom right corner.
     fn stick(&self) -> Vec2 {
         self.camera.size - STICK_INSET
@@ -616,6 +621,9 @@ impl Lab {
                     _ => Vec2::ZERO,
                 };
                 painter.stick(self.stick(), STICK, lean, window);
+            }
+            if let Some((at, lean)) = self.sim.game.as_ref().and_then(|game| game.knob()) {
+                painter.stick(at, STICK, lean, window);
             }
             if let Hold::Play(from, at) = self.hold
                 && self.sim.game.as_ref().is_some_and(|game| game.steers())

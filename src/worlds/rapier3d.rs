@@ -243,7 +243,7 @@ impl World for Rapier {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) | Shape::Globe(_, r) => {
                 ColliderBuilder::ball(r)
             }
-            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) => {
+            Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Cab(..) => {
                 let pieces = body.shape.prisms().into_iter().map(|prism| {
                     let points: Vec<Vec3> = prism.points().collect();
                     let hull = SharedShape::convex_hull(&points).expect("a prism has volume");

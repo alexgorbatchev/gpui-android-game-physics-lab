@@ -560,6 +560,20 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S41",
+    name: "Elevators",
+    description:
+      "A high-rise, cut open at the front, with its lifts and everybody who lives and works there. A tap picks a car, a floor or a person, and a tap on a floor calls a car or sends the chosen one. The button Controls opens a panel with seven tabs: the car, the lifts, the building, the day, events, views and a report. It lies over the lower part of the scene, and beside it on a wide screen. The first level is open, and the other seven are shifts with stars for short waits.",
+    adjustments: [
+      ["Time", "Up to 300 times as fast as real; above 2 times, the physics engine rests."],
+      ["Stars", "For the average wait, waits over a minute and people who gave up."],
+      ["Budget", "Better machines cost points in a shift; settings of the control are free."],
+      ["Panel", "Covers 47% of the scene at most, and 392 points at the side."],
+    ],
+    keywords: "game lift simulator building crowd people dispatcher shaft counterweight day night rush panel controls sliders tabs 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

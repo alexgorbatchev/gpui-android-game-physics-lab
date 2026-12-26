@@ -12,6 +12,7 @@ use gpui::{
 use crate::{
     games::{self, Key, Verdict},
     lab::Lab,
+    panel,
     ui::{self, Look, update},
 };
 
@@ -41,6 +42,12 @@ impl Lab {
             facts.push(("Best", best.to_string()));
         }
         let names = games::levels(self.sim.scene);
+        let panel = game.panel().filter(|_| verdict.is_none());
+        // What an open panel takes on the right.
+        let beside = match panel {
+            Some(_) => panel::cover(self.area()).x,
+            None => 0.0,
+        };
         let mut all = Vec::new();
         // The stats take the same place.
         if !self.show_stats {
@@ -48,7 +55,7 @@ impl Lab {
                 .absolute()
                 .top_0()
                 .left_0()
-                .right_0()
+                .right(px(beside))
                 .pt(px(10.0))
                 .pb(px(22.0))
                 .px(px(12.0))
@@ -99,11 +106,12 @@ impl Lab {
                     }
                 })
                 .left(px(12.0))
-                .right(px(12.0))
+                .right(px(12.0 + beside))
                 .flex()
                 .justify_center()
                 .child(
                     div()
+                        .min_w_0()
                         .px(px(14.0))
                         .py(px(8.0))
                         .rounded(theme.radius(Radius::Lg))
@@ -112,8 +120,16 @@ impl Lab {
                 );
             all.push(hint.into_any_element());
         }
-        if verdict.is_none() && !keys.is_empty() {
-            all.push(self.deck(keys, cx).into_any_element());
+        if verdict.is_none() && !keys.is_empty() && (panel.is_none() || beside > 0.0) {
+            let deck = div()
+                .absolute()
+                .inset_0()
+                .right(px(beside))
+                .child(self.deck(keys, cx));
+            all.push(deck.into_any_element());
+        }
+        if let Some(panel) = panel {
+            all.push(self.panel(panel, cx).into_any_element());
         }
         all
     }

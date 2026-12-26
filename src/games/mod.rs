@@ -3,6 +3,7 @@
 
 mod construction;
 pub mod dice;
+pub mod elevators;
 mod flight;
 mod fold;
 mod gadgets;
@@ -24,6 +25,7 @@ use bevy::math::{Quat, Vec2, Vec3};
 use crate::{
     camera::Orbit,
     feel::Feel,
+    panel::Panel,
     scene::{Body, Recipe, Scene, Trim},
     settings::Tweaks,
     sim::Ray,
@@ -216,6 +218,26 @@ pub trait Game {
     }
     /// The button with this id was tapped.
     fn strike(&mut self, _key: usize, _field: &mut Field) {}
+    /// Controls to lay over part of the scene, while the player has them open. The buttons make
+    /// way for them on a narrow screen.
+    fn panel(&self) -> Option<Panel> {
+        None
+    }
+    /// A control of the panel is at `value` now, or the player opened another tab or closed it.
+    fn turn(&mut self, _dial: usize, _value: f32, _field: &mut Field) {}
+    /// How many times faster than usual the game wants to go. Each step is as long as ever.
+    fn haste(&self) -> u32 {
+        1
+    }
+    /// A stick to draw on the scene: where its middle is, and how far it is pushed, up to 1.
+    /// The game claims the finger on it itself.
+    fn knob(&self) -> Option<(Vec2, Vec2)> {
+        None
+    }
+    /// The building to show, in a game that is about one.
+    fn tower(&self) -> Option<&elevators::Elevators> {
+        None
+    }
     /// A scene to lay out afresh, which takes the place of all bodies, joints and trims, while
     /// the game goes on. Asked before every frame. A game in which the player builds gives one
     /// whenever the plan changes, with everything fixed, and one with everything loose to try
@@ -287,6 +309,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Workshop => Some(workshop::build()),
         Scene::Gadgets => Some(gadgets::build(level)),
         Scene::Parking => Some(parking::build(level)),
+        Scene::Elevators => Some(elevators::build(level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
         Scene::Fold => Some(fold::build()),
@@ -302,6 +325,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
+        Scene::Elevators => &elevators::NAMES,
         _ => &[],
     }
 }
@@ -318,6 +342,7 @@ pub fn unit(scene: Scene) -> &'static str {
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
         Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
+        Scene::Elevators => new > old,
         _ => new < old,
     }
 }
