@@ -130,14 +130,16 @@ impl Lab {
         let lab = cx.entity();
         let radius = cx.theme().radius(Radius::Lg);
         let edge = cx.theme().colors.border.opacity(0.6);
+        let chosen = cx.theme().colors.fg.opacity(0.8);
         let rows = rows.into_iter().map(|row| {
             let keys = row.into_iter().map(|key| {
                 div()
+                    .when(key.apart, |key| key.ml(px(10.0)))
                     .rounded(radius)
                     .bg(dark())
                     // The scene may be as dark.
                     .border_1()
-                    .border_color(edge)
+                    .border_color(if key.on { chosen } else { edge })
                     .child(ui::key(&lab, key, cx))
             });
             div()

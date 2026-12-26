@@ -158,6 +158,8 @@ pub struct Key {
     pub live: bool,
     /// What the player will most likely want next.
     pub main: bool,
+    /// The first of another kind than those before it in its row.
+    pub apart: bool,
 }
 
 impl Key {
@@ -168,6 +170,7 @@ impl Key {
             on: false,
             live: true,
             main: false,
+            apart: false,
         }
     }
 }

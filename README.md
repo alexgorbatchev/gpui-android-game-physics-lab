@@ -10,6 +10,8 @@
 
 ![Bridge builder, with a bridge being drawn, a truck on it, another that fell, and a lorry on a cable-stayed bridge](docs/bridges.png)
 
+![A table under a crane's load in Construction, a wall under cannon fire, and a car and a catapult in Free build](docs/building.png)
+
 ![RC race with four trucks and a win, a machine of Chain reaction being built and running, and an 18-wheeler backing into a dock and a bay at night](docs/races.png)
 
 ![Rolling a ball through the labyrinth, dice after a roll, marbles tossed in Fold, sand in the hourglass and the pinball table on an Android emulator](docs/toys.png)
@@ -17,7 +19,7 @@
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Nine 3D games**, each on Rapier, Box3D or Avian, except RC race, which needs Rapier or Box3D:
+- **Eleven 3D games**, each on Rapier, Box3D or Avian, except RC race, which needs Rapier or Box3D:
   - **Siege**: knock pawns off eight castles with a cannon.
   - **Golf**: nine holes with ramps, water, sand and gates.
   - **Tower**: stack swinging blocks as high as you can.
@@ -25,6 +27,8 @@
   - **Flight**: the same with depth. The camera follows the ship, which flies any way it likes.
   - **RC race**: three laps in a trophy truck against three others, on four dirt tracks with jumps and hairpins.
   - **Bridge builder**: cross nine rivers with road, wood, steel and cables, each on a budget. A truck finds out whether the bridge holds.
+  - **Construction**: build a tower, a shelter or a bunker from wood, stone and steel within a budget, on ten levels. Then see whether it survives hail, a storm, cannon fire, a rockslide, a wrecking ball or an earthquake.
+  - **Free build**: build cars, catapults, windmills or whatever else comes to mind from plain and moving parts, and let them loose.
   - **Chain reaction**: finish eighteen half-built machines with the parts on a shelf, then run them.
   - **Truck parking**: stand an 18-wheeler with a 53-foot trailer in ten bays, from a pull-through slot to a loading dock and a truck stop at night.
 - **Five toys for what a phone can feel**. Tilt it to roll a ball through six mazes. Shake it to throw five realistic dice. Fold a foldable a little, fast, to toss marbles at a star. Turn it over to run an hourglass again. Play pinball with both thumbs, and shove the phone to nudge the table. All of them tick in the hand when things knock together. The first three run on Rapier, Box3D and Avian, the others on Rapier and Box2D.
@@ -41,7 +45,7 @@
 # How It Works
 
 - Pick 2D, 3D, Games or Toys, an engine and a scene, game or toy from the top of the screen.
-- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. In RC race, push the stick up to drive and sideways to steer; a button puts the truck back on the track. In Bridge builder, drag from joint to joint to draw, tap a part to take it out, and press Test to send the truck across. In Chain reaction, drag parts onto the pegboard, tap one to turn it or put it away, then tap Run to start the machine and Stop to change it. In Truck parking, steer with the left thumb, push GO or BRAKE with the right, choose R, N, D or P, and change the view with VIEW; on a computer the mouse or the arrow keys drive. The arrows at the bottom left change the level, and all of them are open from the start.
+- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. In RC race, push the stick up to drive and sideways to steer; a button puts the truck back on the track. In Bridge builder, drag from joint to joint to draw, tap a part to take it out, and press Test to send the truck across. In Construction and Free build, tap a part's button to add it, drag it into place and tap it to pick it up again; Test or Run lets go of everything, and Edit or Stop brings the build back. In Chain reaction, drag parts onto the pegboard, tap one to turn it or put it away, then tap Run to start the machine and Stop to change it. In Truck parking, steer with the left thumb, push GO or BRAKE with the right, choose R, N, D or P, and change the view with VIEW; on a computer the mouse or the arrow keys drive. The arrows at the bottom left change the level, and all of them are open from the start.
 - In the Labyrinth, the way you hold the phone at first is level; Reset learns it again. In Dice, a tap rolls too. In Fold, a tap lifts the leaves on a phone that does not fold. In Pinball, tap to launch the ball. Where there is no motion sensor, as on a computer, drag to tilt the labyrinth and tap to turn the hourglass over.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
@@ -83,6 +87,7 @@
 - In Flight, bodies are free in all three directions. The app tells the engine how fast each ship should turn and move, and the engine does it, so a bump throws the ship off for a moment. It also steers ships clear of planets, turns them back 46 meters from the middle, and lets one break at 7.5 meters a second. A ship climbs or dives up to 69 degrees and cannot loop, so the horizon stays put.
 - In Bridge builder, every part and every joint of a bridge is a body of its own on hinges. The engine reports the force in each joint, and the app removes the ones that bear too much for longer than a jolt. The engines do not agree to the percent, so a bridge that barely holds in one may fall in another.
 - In RC race, the engine simulates all four trucks down to their suspension, and the rivals only hold a stick like yours. The app steps in only to put a stranded truck back on the lane.
+- In Construction, the engine moves every part and reports the load on every joint. The app snaps parts to a grid and cuts a joint that bears more than its material can. Free build does the same with joints twice as strong, and the app adds the push of jets, balloons and blasts. Builds stay on the phone between launches.
 - In Chain reaction, the parts are only pictures while you plan. Run hands them to the engine, which moves the balls, dominoes and seesaws, while the app drives belts, fans, magnets and buckets.
 - In Truck parking, the engine moves the tractor and the trailer as two bodies on one joint and handles every collision. The app works out the grip of 18 tires, the air brakes, the motor and the fifth wheel, and applies them as pushes.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.

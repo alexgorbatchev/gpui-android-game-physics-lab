@@ -989,6 +989,8 @@ impl Game for Construction {
         let shapes = Kind::SHAPES.map(|kind| self.bench.adds(kind));
         let test = Key {
             main: !self.bench.bare() && self.reaches(),
+            live: !self.bench.bare(),
+            apart: true,
             ..Key::new(OWN + TEST, "Test")
         };
         let ends = self.bench.stuffs().into_iter().chain([test]);
@@ -1020,7 +1022,17 @@ impl Game for Construction {
     }
 
     fn view(&self) -> (Vec3, f32) {
-        (Vec3::Y * self.bench.look(), 0.64 * self.bench.near)
+        // A load that hangs from the crane has to be in sight as well.
+        let load = matches!(self.rules().trials.first(), Some(Trial::Load(_)));
+        let (up, back) = match (load, self.wide) {
+            (false, _) => (0.0, 1.0),
+            (true, false) => (0.7, 1.12),
+            (true, true) => (1.2, 1.35),
+        };
+        (
+            Vec3::Y * (self.bench.look() + up),
+            0.64 * back * self.bench.near,
+        )
     }
 
     fn orbit(&self) -> Orbit {

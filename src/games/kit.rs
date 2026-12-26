@@ -1386,13 +1386,15 @@ impl Bench {
         let undo = live(UNDO, "Undo", !self.past.is_empty());
         let Some(part) = self.chosen.map(|k| self.parts[k]) else {
             return vec![
-                live(DELETE, "Clear", !self.bare()),
                 undo,
                 live(REDO, "Redo", !self.ahead.is_empty()),
+                live(DELETE, "Clear", !self.bare()),
             ];
         };
         let ward = part.kind.ward();
+        // "Undo" stays where it is, and what is lost by mistake is last.
         let mut keys = vec![
+            undo,
             live(TURN, "Turn", !ward),
             live(TIP, "Tip", part.kind.stances().len() > 1),
         ];
@@ -1401,7 +1403,6 @@ impl Bench {
             keys.push(live(DOWN, "Down", part.low.y > 0));
         }
         keys.push(live(DELETE, "Delete", !ward));
-        keys.push(undo);
         keys
     }
 
@@ -1420,6 +1421,7 @@ impl Bench {
         let all = Stuff::ALL.into_iter().enumerate();
         all.map(|(k, stuff)| Key {
             on: stuff == self.stuff,
+            apart: k == 0,
             ..Key::new(STUFFS + k, stuff.name())
         })
         .collect()

@@ -44,13 +44,13 @@
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
-    "src/lab.rs#pub fn press(": "814218699ca1",
+    "src/lab.rs#pub fn press(": "487dab3df7ab",
     "src/sim.rs#pub fn grab(": "48f94a590256",
     "src/sim.rs#fn tug(": "67de238f7bce"
   },
   "G02": {
-    "src/lab.rs#pub fn press(": "814218699ca1",
-    "src/lab.rs#pub fn drag(": "bdc9f5a04449",
+    "src/lab.rs#pub fn press(": "487dab3df7ab",
+    "src/lab.rs#pub fn drag(": "6e9cb1b3950d",
     "src/sim.rs#pub fn spawn(": "ba945a7a4f22"
   },
   "G03": {
@@ -61,7 +61,7 @@
   },
   "G04": {
     "src/camera.rs#pub fn turn(": "5d0ecb2e171c",
-    "src/lab.rs#pub fn drag(": "bdc9f5a04449"
+    "src/lab.rs#pub fn drag(": "6e9cb1b3950d"
   },
   "G05": {
     "src/worlds/rapier3d.rs#const TEAR": "1968bef830ce",
@@ -140,7 +140,7 @@
     "src/score.rs#if let Some(hint) = hud.hint": "35928a2d01c9"
   },
   "P03": {
-    "src/score.rs#fn card(": "907063379b7a",
+    "src/score.rs#fn card(": "5e273e5e2651",
     "src/records.rs#pub fn enter(": "9dc7f8e68e6c"
   },
   "P04": {
@@ -153,7 +153,7 @@
     "src/games/flight.rs#fn trace(": "fbe912fed695"
   },
   "P06": {
-    "src/score.rs#fn deck(": "bfec31892df3"
+    "src/score.rs#fn deck(": "9a0f2bb10a99"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -172,7 +172,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "07c928e5f9e6",
+    "src/stage.rs#pub fn new(gpu": "76b05fa231ac",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "9aee2f6a27c5",
@@ -257,7 +257,7 @@
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "2ad09722add3",
+    "src/stage.rs#fn furnish(": "460c28ca47e6",
     "src/worlds/box3d.rs#fn work(": "ea6d830435b6"
   },
   "S21": {
@@ -278,7 +278,7 @@
   "S24": {
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
-    "src/stage.rs#fn furnish(": "2ad09722add3",
+    "src/stage.rs#fn furnish(": "460c28ca47e6",
     "src/stage.rs#fn clump(": "81d593788e59",
     "src/lab.rs#fn stow(": "9e81f9709213"
   },
@@ -327,6 +327,16 @@
     "src/games/span.rs": "ee9128965916",
     "src/games/span/plan.rs": "c6727912786a",
     "src/games/span/model.rs": "49dff54fd66f"
+  },
+  "S37": {
+    "src/games/construction.rs": "0ad95bf973ec",
+    "src/games/kit.rs": "8ddac5b4980e",
+    "src/stage/kit.rs": "25f0db8aa272"
+  },
+  "S38": {
+    "src/games/workshop.rs": "c8bf056d0224",
+    "src/games/kit.rs": "8ddac5b4980e",
+    "src/stage/kit.rs": "25f0db8aa272"
   },
   "S39": {
     "src/games/gadgets/mod.rs": "958c3c9c641d",

@@ -655,6 +655,7 @@ impl Game for Workshop {
         });
         let run = Key {
             main: true,
+            apart: true,
             live: !self.bench.bare(),
             ..Key::new(RUN, "Run")
         };
