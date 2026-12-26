@@ -383,13 +383,13 @@
     "src/stage/highrise/mod.rs": "4affa2e5acbf"
   },
   "S42": {
-    "src/games/crash/mod.rs": "81c54ce6d923",
+    "src/games/crash/mod.rs": "7942d950f912",
     "src/games/crash/plan.rs": "2728995401a8",
     "src/crumple/car.rs": "55d39551be32",
     "src/crumple/drive.rs": "d479af3270bc",
     "src/crumple/health.rs": "f0026ff715c6",
     "src/crumple/lattice.rs": "0b7223ea61cf",
-    "src/stage/wreck/mod.rs": "97f5773d5837",
+    "src/stage/wreck/mod.rs": "cbacfe24ba8d",
     "src/stage/wreck/skin.rs": "32b87970a30c",
     "src/stage/wreck/glass.rs": "332133b760cf",
     "src/stage/wreck/props.rs": "65dfd2331ed9"

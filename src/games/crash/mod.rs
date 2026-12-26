@@ -616,10 +616,19 @@ impl Crash {
             .expect("it has a moment from the start")
     }
 
-    /// The car that the eye is close to, and the spot on it.
-    pub fn near(&self, view: &View) -> Option<(usize, Vec3)> {
-        let (which, node) = self.closeup?;
-        Some((which, view.to.cars[which].moment.node(node)))
+    /// What nothing should hide from the eye: which car, the spot on it, and how far from the
+    /// line of sight things must stay. Below zero, they may reach that far across it.
+    pub fn near(&self, view: &View) -> Option<(usize, Vec3, f32)> {
+        if let Some((which, node)) = self.closeup {
+            return Some((which, view.to.cars[which].moment.node(node), 0.3));
+        }
+        // Around a car that was driven somewhere, once the player looks at it from other sides.
+        let stands = self.turned && self.cars[0].velocity.length() < 1.0;
+        if !self.stand.drives() || !stands && self.tape.past.is_none() {
+            return None;
+        }
+        let (at, turn) = view.to.cars[0].moment.stood();
+        Some((0, at + turn * Vec3::Y * 0.9, -0.25))
     }
 
     /// What of the picture joins two bodies: from where to where, how thick, and of what.

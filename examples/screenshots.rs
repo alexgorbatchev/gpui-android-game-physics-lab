@@ -2461,6 +2461,19 @@ fn crashes() -> Vec<Shot> {
         shot("crash-nose-head", PHONE, Rapier3d, Setup::Crash, |driver| {
             nose(driver, 2)
         }),
+        // From behind the wall.
+        shot("crash-front", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wrecked(driver, 0, &[], true, 8.0)?;
+            with(driver, |lab| {
+                lab.press(Vec2::new(380.0, 300.0));
+                for k in 0..20 {
+                    lab.drag(Vec2::new(380.0 - k as f32 * 9.0, 300.0));
+                }
+                lab.release();
+            })?;
+            play(driver, 60)?;
+            whole(driver)
+        }),
         clip("punching", Setup::Punch, 0, &[POWER + 2]),
         clip("swinging", Setup::Swing, 0, &[POWER + 2]),
         clip("hammering", Setup::Hammer, 0, &[POWER + 2]),

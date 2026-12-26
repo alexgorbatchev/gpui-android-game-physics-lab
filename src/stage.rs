@@ -607,7 +607,9 @@ impl Stage {
                 && crash.props[body] != crate::games::crash::Prop::Ground
             {
                 let half = sim.bodies[body].shape.half_extents();
-                let hides = near.is_some_and(|(_, spot)| wreck::between(eye, spot, at, turn, half));
+                let hides = near.is_some_and(|(_, spot, aside)| {
+                    wreck::between(eye, spot, aside, at, turn, half)
+                });
                 wreck::show(world, *prop, !hides);
             }
             let slot = palette::slot(sim, body, tweaks);

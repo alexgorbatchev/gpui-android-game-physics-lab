@@ -511,11 +511,11 @@ impl Wreck {
         for (k, shown) in self.cars.iter_mut().enumerate() {
             let paint = linear(PAINTS[k % PAINTS.len()]);
             let shots = [&view.from.cars[k], &view.to.cars[k]];
-            let hides = near.is_some_and(|(which, spot)| {
+            let hides = near.is_some_and(|(which, spot, aside)| {
                 let half = vec3(SIZE.x, SIZE.y / 2.0, SIZE.z);
                 let (at, turn) = view.to.cars[k].moment.stood();
                 let middle = at + turn * Vec3::Y * half.y;
-                which != k && between(eye.0, spot, middle, turn, half)
+                which != k && between(eye.0, spot, aside, middle, turn, half)
             });
             shown.follow(
                 world,
@@ -736,18 +736,18 @@ fn sag(at: Vec3) -> Vec3 {
     vec3(at.x + at.x.signum() * bulge, at.y.max(-FLAT), at.z)
 }
 
-/// Whether a box is in the way of an eye that looks at a spot.
-pub fn between(eye: Vec3, spot: Vec3, at: Vec3, turn: Quat, half: Vec3) -> bool {
-    /// How close to the line of sight is too close, in meters.
-    const ASIDE: f32 = 0.3;
+/// Whether a box is in the way of an eye that looks at a spot, or closer than `aside` to that line.
+pub fn between(eye: Vec3, spot: Vec3, aside: f32, at: Vec3, turn: Quat, half: Vec3) -> bool {
+    /// What is this close to the spot, in meters, is part of the picture.
+    const CLOSE: f32 = 0.6;
     let back = turn.inverse();
     let from = back * (eye - at);
     let way = back * (spot - eye);
-    let half = half + ASIDE;
+    let half = (half + aside).max(Vec3::ZERO);
     let sides = [(-half - from) / way, (half - from) / way];
     let enters = sides[0].min(sides[1]).max_element();
     let leaves = sides[0].max(sides[1]).min_element();
-    enters.max(0.0) < leaves.min(1.0) && way.length() * enters.max(0.0) < way.length() - ASIDE * 2.0
+    enters.max(0.0) < leaves.min(1.0) && way.length() * enters.max(0.0) < way.length() - CLOSE
 }
 
 pub fn show(world: &mut World, entity: Entity, seen: bool) {
