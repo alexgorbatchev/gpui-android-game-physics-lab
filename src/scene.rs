@@ -13,6 +13,7 @@ use crate::{
 };
 
 mod contraption;
+pub mod land;
 mod machine;
 pub mod semi;
 pub mod truck;
@@ -83,6 +84,8 @@ pub enum Shape {
     Die(f32),
     /// A part of the yard that a semitrailer parks in. 3D scenes only.
     Semi(semi::Part),
+    /// Triangles in colors of their own. 3D scenes only.
+    Land(&'static land::Land),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -233,6 +236,7 @@ impl Shape {
             }
             Self::Cup(x, y) => Vec3::new(x, y, 0.1),
             Self::Semi(part) => part.half_extents(),
+            Self::Land(land) => land.half_extents(),
         }
     }
 
@@ -558,6 +562,8 @@ pub struct Recipe {
     pub sheets: Vec<Sheet>,
     pub trims: Vec<Trim>,
     pub rig: Option<Rig>,
+    /// Trucks that race the one the player drives.
+    pub rivals: Vec<truck::Truck>,
     pub works: Option<Works>,
 }
 
@@ -603,7 +609,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -630,7 +636,9 @@ impl Scene {
         Self::Tower,
         Self::Space,
         Self::Flight,
+        Self::Race,
         Self::Span,
+        Self::Parking,
         Self::Labyrinth,
         Self::Dice,
         Self::Fold,

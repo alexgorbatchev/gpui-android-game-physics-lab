@@ -94,6 +94,7 @@ impl World for Rapier {
             | Shape::Die(r) => {
                 vec![(ColliderBuilder::ball(r), body.layer)]
             }
+            Shape::Land(_) => Vec::new(),
             Shape::Cuboid(half) => vec![(ColliderBuilder::cuboid(half.x, half.y), body.layer)],
             Shape::Capsule(half, r) => vec![(ColliderBuilder::capsule_y(half, r), body.layer)],
             Shape::Polygon(sides, r) => vec![(hull(&Shape::corners(sides, r)), body.layer)],

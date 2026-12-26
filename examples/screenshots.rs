@@ -16,6 +16,7 @@ use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
     camera::Camera,
     feel::{EARTH, Feel},
+    games::race,
     lab::{Lab, Reach, Tool},
     scene::{Scene as Setup, Shape},
     settings::{Engine, Paint, Tweaks},
@@ -61,6 +62,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(clips())
         .scenes(toy_clips())
         .scenes(trucks())
+        .scenes(races())
         .exit_after_capture(true)
         .run()
 }
@@ -1325,4 +1327,72 @@ fn film(driver: Hand, name: &str, seconds: f32, act: impl Fn(&mut Lab, f32)) -> 
         picture.save(directory.join(format!("{frame:04}.png")))?;
     }
     Ok(())
+}
+
+/// Holds the stick the way a good driver does, at `pace` as a share of the best.
+fn race_on(lab: &mut Lab, window: Vec2, pace: f32) {
+    let stick = Vec2::new(window.x, window.y - BARS) - Vec2::splat(82.0);
+    let lean = race::lean(&lab.sim, pace);
+    hold(lab, stick, stick + lean * 46.0);
+}
+
+/// Races on a track until `seconds` after the lamps begin, or until just after the finish.
+/// Only the end of it is drawn.
+fn raced(driver: Hand, window: Vec2, level: isize, pace: f32, seconds: f32) -> anyhow::Result<()> {
+    const DRAWN: u32 = 90;
+    with(driver, |lab| {
+        lab.turn_to(level);
+        lab.show_stats = false;
+    })?;
+    play(driver, 3)?;
+    with(driver, |lab| {
+        let dt = 1.0 / lab.tweaks.hertz as f32;
+        for _ in 0..(seconds / dt) as u32 - DRAWN {
+            if lab
+                .sim
+                .game
+                .as_ref()
+                .is_some_and(|game| game.verdict().is_some())
+            {
+                break;
+            }
+            let lean = race::lean(&lab.sim, pace);
+            lab.sim.lean(lean, 0.0);
+            lab.sim.step(dt, &lab.tweaks);
+        }
+        lab.sim.bangs.clear();
+    })?;
+    for _ in 0..DRAWN {
+        with(driver, |lab| race_on(lab, window, pace))?;
+        play(driver, 1)?;
+    }
+    whole(driver)
+}
+
+/// The RC race: its states, and a clip.
+fn races() -> Vec<Shot> {
+    use Engine::{Box3d, Rapier3d};
+    const OPEN: Vec2 = Vec2::new(850.0, 880.0);
+    vec![
+        shot("race-grid", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 0.9, 2.4)
+        }),
+        shot("race", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 2, 0.95, 14.0)
+        }),
+        shot("race-won", PHONE, Box3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 1.0, 200.0)
+        }),
+        shot("race-lost", PHONE, Rapier3d, Setup::Race, |driver| {
+            raced(driver, PHONE, 0, 0.5, 200.0)
+        }),
+        shot("race-open", OPEN, Rapier3d, Setup::Race, |driver| {
+            raced(driver, OPEN, 3, 0.95, 20.0)
+        }),
+        shot("racing", PHONE, Rapier3d, Setup::Race, |driver| {
+            plain(0)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "racing", 24.0, |lab, _| race_on(lab, PHONE, 1.0))
+        }),
+    ]
 }
