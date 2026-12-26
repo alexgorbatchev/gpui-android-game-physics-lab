@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     scene::{
-        Body, Joint, Rig, Shape, Water,
+        Body, Joint, Layer, Rig, Shape, Water,
         truck::{RADIUS, Shock},
     },
     settings::Tweaks,
@@ -23,6 +23,8 @@ const ALIVE: &str = "Box3D owns the body";
 
 /// Marks the shapes that stand still, which are all a walker minds.
 const GROUND: u64 = 2;
+/// Marks the shapes in the back layer.
+const BACK: u64 = 8;
 /// A wheel's base drive torque and brake torque, in newton meters.
 const TORQUE: f32 = 26.0;
 const BRAKE: f32 = 42.0;
@@ -50,6 +52,8 @@ pub struct Box3d {
     surfaces: Vec<(ShapeId, f32, Option<f32>)>,
     joints: Vec<JointId>,
     machine: Option<Machine>,
+    /// Substeps beyond what the tweaks say.
+    passes: i32,
     /// Seconds since the scene began.
     time: f32,
     recording: Option<Recording>,
@@ -85,6 +89,7 @@ impl Box3d {
             surfaces: Vec::new(),
             joints: Vec::new(),
             machine: None,
+            passes: 0,
             time: 0.0,
             recording: None,
             player: None,
@@ -232,6 +237,12 @@ impl World for Box3d {
                     .build(),
             )
             .expect("the body is valid");
+        let (own, others) = match body.layer {
+            Layer::Front if body.fixed => (1 | GROUND, u64::MAX),
+            Layer::Front => (1, u64::MAX),
+            Layer::Back => (BACK, !BACK),
+            Layer::Ghost => (0, 0),
+        };
         let surface = self
             .foundation
             .shape_def_builder()
@@ -239,7 +250,8 @@ impl World for Box3d {
             .friction(self.tweaks.friction * body.grip)
             .restitution(body.bounce.unwrap_or(self.tweaks.bounce))
             .filter(Filter {
-                category_bits: if body.fixed { 1 | GROUND } else { 1 },
+                category_bits: own,
+                mask_bits: others,
                 ..Default::default()
             })
             .build();
@@ -363,6 +375,33 @@ impl World for Box3d {
         if let Err(error) = self.world.destroy_joint(self.joints[joint], true) {
             log::error!("Box3D kept a joint: {error}");
         }
+    }
+
+    fn tether(&mut self, a: usize, b: usize) {
+        let length = self.pose(a).0.distance(self.pose(b).0);
+        // Only a spring may have limits, so it is one without any strength.
+        let cable = DistanceJointDef::new(self.bodies[a], self.bodies[b])
+            .length(length)
+            .spring(true, 0.0, 0.0)
+            .limit(true, 0.05, length);
+        let cable = self.world.create_joint(cable).expect("the cable fits");
+        self.joints.push(cable);
+    }
+
+    fn crank(&mut self, joint: usize, rate: f32, torque: f32) {
+        let joint = self.joints[joint];
+        self.world
+            .set_revolute_joint_motor_speed(joint, rate)
+            .and_then(|()| {
+                self.world
+                    .set_revolute_joint_max_motor_torque(joint, torque)
+            })
+            .and_then(|()| self.world.wake_joint_bodies(joint))
+            .expect("Box3D owns the hinge");
+    }
+
+    fn brace(&mut self, passes: u32) {
+        self.passes = passes as i32;
     }
 
     fn free(&mut self, joint: usize) {
@@ -530,7 +569,7 @@ impl World for Box3d {
         let extra = if matches!(self.machine, Some(Machine::Car(_))) {
             (dt * 240.0).round() as i32
         } else {
-            0
+            self.passes
         };
         if let Err(error) = self
             .world

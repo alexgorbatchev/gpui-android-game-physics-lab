@@ -301,7 +301,8 @@ fn clump(kind: u8, reach: f32) -> Vec<Prism> {
     blocks
 }
 
-/// What a body in a flat scene collides with: only what is in the same layer.
+/// What a body collides with: only what is in the same layer. In a 3D scene, what is in the
+/// back layer meets the front, but not the rest of the back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
     Front,
@@ -335,7 +336,6 @@ pub struct Body {
     pub guided: bool,
     /// Turns about z only, if it floats.
     pub level: bool,
-    /// The rest are for flat scenes only.
     pub layer: Layer,
     /// How much it bounces, if not as the tweaks say.
     pub bounce: Option<f32>,

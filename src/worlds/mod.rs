@@ -60,6 +60,15 @@ pub trait World {
     fn pull(&self, joint: usize) -> f32;
     /// Removes a joint. Once only.
     fn cut(&mut self, joint: usize);
+    /// Runs a cable between the middles of two bodies, as long as they are apart now. It bears
+    /// a pull and no push, weighs nothing, and is numbered as a joint. For 3D scenes only.
+    fn tether(&mut self, _a: usize, _b: usize) {}
+    /// Sets how fast a motor turns a hinge that has some `hold`, in radians a second, and its
+    /// most torque. For 3D scenes only.
+    fn crank(&mut self, _joint: usize, _rate: f32, _torque: f32) {}
+    /// Solves each step this many times more, for a scene in which light things bear heavy
+    /// ones.
+    fn brace(&mut self, _passes: u32) {}
     /// Takes the limits off a hinge.
     fn free(&mut self, _joint: usize) {}
     /// Makes the surface of a body move at `speed` to the right on its top side, as a belt

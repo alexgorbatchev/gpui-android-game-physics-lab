@@ -30,7 +30,7 @@ use bevy::{
 
 use super::{AWAY, Counts, World, rig::Gait};
 use crate::{
-    scene::{Body, Joint, Pulley, Rig, Shape},
+    scene::{Body, Joint, Layer, Pulley, Rig, Shape},
     settings::Tweaks,
 };
 
@@ -40,6 +40,8 @@ const LIMITS: (MaxLinearSpeed, MaxAngularSpeed) = (MaxLinearSpeed(40.0), MaxAngu
 
 /// Marks the colliders that stand still, which are all a walker minds.
 const GROUND: u32 = 2;
+/// Marks the colliders in the back layer.
+const BACK: u32 = 4;
 
 /// A rope over a beam: a constraint of our own, as Avian has none like it. What hangs down on
 /// both sides never adds up to more than its length.
@@ -139,6 +141,8 @@ pub struct Avian {
     grips: Vec<f32>,
     gait: Option<Gait>,
     ropes: usize,
+    /// Substeps beyond what the tweaks say.
+    passes: u32,
     tweaks: Tweaks,
 }
 
@@ -164,6 +168,7 @@ impl Avian {
             grips: Vec::new(),
             gait: None,
             ropes: 0,
+            passes: 0,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -235,11 +240,17 @@ impl World for Avian {
             Shape::Die(half) => Collider::cuboid(half * 2.0, half * 2.0, half * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
         };
+        let layers = match body.layer {
+            Layer::Front if body.fixed => CollisionLayers::new(1 | GROUND, LayerMask::ALL),
+            Layer::Front => CollisionLayers::new(1, LayerMask::ALL),
+            Layer::Back => CollisionLayers::new(BACK, !BACK),
+            Layer::Ghost => CollisionLayers::NONE,
+        };
         let mut entity = self.app.world_mut().spawn((
             kind,
             collider,
             ColliderDensity(body.density),
-            CollisionLayers::new(if body.fixed { 1 | GROUND } else { 1 }, LayerMask::ALL),
+            layers,
             Transform::from_translation(body.at).with_rotation(body.turn),
             Position(body.at),
             Rotation(body.turn),
@@ -337,13 +348,43 @@ impl World for Avian {
 
     fn cut(&mut self, joint: usize) {
         let world = self.app.world_mut();
-        let ends = world
-            .get::<SphericalJoint>(self.joints[joint])
-            .map(|socket| [socket.body1, socket.body2]);
-        world.despawn(self.joints[joint]);
+        let id = self.joints[joint];
+        let socket = world.get::<SphericalJoint>(id);
+        let hinge = world.get::<RevoluteJoint>(id);
+        let cable = world.get::<DistanceJoint>(id);
+        let ends = (socket.map(EntityConstraint::entities))
+            .or_else(|| hinge.map(EntityConstraint::entities))
+            .or_else(|| cable.map(EntityConstraint::entities));
+        world.despawn(id);
         for body in ends.into_iter().flatten() {
             wake(world, body);
         }
+    }
+
+    fn tether(&mut self, a: usize, b: usize) {
+        let length = self.pose(a).0.distance(self.pose(b).0);
+        let cable = DistanceJoint::new(self.bodies[a], self.bodies[b])
+            .with_local_anchor1(Vec3::ZERO)
+            .with_local_anchor2(Vec3::ZERO)
+            .with_limits(0.0, length);
+        let cable = (cable, JointCollisionDisabled, JointForces::new());
+        self.joints.push(self.app.world_mut().spawn(cable).id());
+    }
+
+    fn crank(&mut self, joint: usize, rate: f32, torque: f32) {
+        let world = self.app.world_mut();
+        if let Some(mut hinge) = world.get_mut::<RevoluteJoint>(self.joints[joint]) {
+            hinge.motor.target_velocity = rate;
+            hinge.motor.max_torque = torque;
+            let ends = [hinge.body1, hinge.body2];
+            for body in ends {
+                wake(world, body);
+            }
+        }
+    }
+
+    fn brace(&mut self, passes: u32) {
+        self.passes = passes;
     }
 
     fn free(&mut self, joint: usize) {
@@ -428,7 +469,7 @@ impl World for Avian {
         world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             dt,
         )));
-        world.insert_resource(SubstepCount(tweaks.substeps));
+        world.insert_resource(SubstepCount(tweaks.substeps + self.passes));
         self.app.update();
     }
 

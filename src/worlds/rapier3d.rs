@@ -10,7 +10,7 @@ use super::{
     rig::{self, Gait},
 };
 use crate::{
-    scene::{Body, Joint, Rig, Shape, Sheet, truck::Shock},
+    scene::{Body, Joint, Layer, Rig, Shape, Sheet, truck::Shock},
     settings::Tweaks,
     sim::Ray,
 };
@@ -54,6 +54,8 @@ pub struct Rapier {
     /// The impulse each joint met at the start of the last step.
     jerks: Vec<f32>,
     machine: Option<Machine>,
+    /// Solver iterations beyond what the tweaks say.
+    passes: usize,
     tweaks: Tweaks,
 }
 
@@ -66,6 +68,7 @@ impl Rapier {
             surfaces: Vec::new(),
             jerks: Vec::new(),
             machine: None,
+            passes: 0,
             tweaks: tweaks.clone(),
         };
         this.retune(tweaks);
@@ -283,6 +286,15 @@ impl World for Rapier {
         } else {
             kind
         };
+        let collider = match body.layer {
+            Layer::Front => collider,
+            Layer::Back => collider.collision_groups(InteractionGroups::new(
+                Group::GROUP_32,
+                !Group::GROUP_32,
+                InteractionTestMode::And,
+            )),
+            Layer::Ghost => collider.collision_groups(InteractionGroups::none()),
+        };
         let (handle, collider) = self.world.insert(
             kind.pose(Pose::from_parts(body.at, body.turn))
                 .linvel(body.velocity)
@@ -332,6 +344,28 @@ impl World for Rapier {
         ));
     }
 
+    fn tether(&mut self, a: usize, b: usize) {
+        let length = self.pose(a).0.distance(self.pose(b).0);
+        let cable = RopeJointBuilder::new(length).contacts_enabled(false);
+        self.joints.push(
+            self.world
+                .insert_impulse_joint(self.bodies[a], self.bodies[b], cable),
+        );
+    }
+
+    fn crank(&mut self, joint: usize, rate: f32, torque: f32) {
+        if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
+            joint
+                .data
+                .set_motor_velocity(JointAxis::AngX, rate, 1e3)
+                .set_motor_max_force(JointAxis::AngX, torque);
+        }
+    }
+
+    fn brace(&mut self, passes: u32) {
+        self.passes = passes as usize;
+    }
+
     fn free(&mut self, joint: usize) {
         if let Some(joint) = self.world.impulse_joints.get_mut(self.joints[joint], true) {
             joint.data.limit_axes.remove(JointAxesMask::ANG_X);
@@ -372,6 +406,9 @@ impl World for Rapier {
             .get(self.joints[joint])
             .map_or(0.0, |found| {
                 // These are the last substep's alone, and the first already absorbed any jerk.
+                if !found.data.coupled_axes.is_empty() {
+                    return found.data.limits[0].impulse.abs() / substep;
+                }
                 let [x, y, z] = [0, 1, 2].map(|axis| found.impulses[axis]);
                 Vec3::new(x, y, z).length() / substep + self.jerks[joint] / GIVE
             })
@@ -506,7 +543,7 @@ impl World for Rapier {
     fn step(&mut self, dt: f32, tweaks: &Tweaks) {
         self.work(dt);
         self.world.integration_parameters.dt = dt;
-        let mut passes = tweaks.substeps as usize;
+        let mut passes = tweaks.substeps as usize + self.passes;
         if let Some(Machine::Car(car)) = &self.machine {
             // The small crates need enough passes to support a stack at low step
             // rates. The closed suspension loops need more still.
@@ -514,6 +551,9 @@ impl World for Rapier {
             passes = passes.max((dt * 180.0).round() as usize);
             self.world.bodies[self.bodies[car.chassis]]
                 .set_additional_solver_iterations(truck - passes);
+        } else if self.passes > 0 {
+            // Many joints that hold the same thing would each count what jerks at all of them.
+            self.jerks = vec![0.0; self.joints.len()];
         } else {
             self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
         }
