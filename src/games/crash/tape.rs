@@ -17,6 +17,8 @@ pub struct Moment {
     pub cars: Vec<Shot>,
     /// Where every body was.
     pub bodies: Vec<(Vec3, Quat)>,
+    /// Where the hook of a winch was.
+    pub hook: Vec3,
     /// How many tire marks there were.
     pub laid: usize,
     /// How fast the player's car went, in m/s, and what its gauges showed.
@@ -55,6 +57,10 @@ pub struct View<'a> {
 impl View<'_> {
     pub fn clock(&self) -> f32 {
         self.from.clock + (self.to.clock - self.from.clock) * self.part
+    }
+
+    pub fn hook(&self) -> Vec3 {
+        self.from.hook.lerp(self.to.hook, self.part)
     }
 
     /// Where a body was, or far below if it was not there yet.

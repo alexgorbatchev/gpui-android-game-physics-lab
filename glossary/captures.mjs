@@ -58,7 +58,7 @@ export default {
       parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) },
     },
     "Flying with depth": { scene: scene("flight"), parts: { P01: box(6, 119, 400, 28), G07: box(8, 650, 173, 173) } },
-    "Punching a car": { scene: scene("punch-hit"), parts: { P06: box(12, 676, 336, 88), R04: box(12, 781, 388, 40) } },
+    "Punching a car": { scene: scene("punch-hit"), parts: { P06: box(12, 676, 366, 88), R04: box(12, 781, 388, 40) } },
     "Driving along a road": { scene: scene("road-far"), parts: { P01: box(6, 119, 400, 28), G07: box(12, 600, 164, 164) } },
     "A level won": { scene: scene("won") },
     "Tilting a maze": { scene: scene("labyrinth"), parts: { P01: box(6, 119, 400, 28) } },
@@ -226,6 +226,7 @@ export default {
         "src/games/crash/plan.rs",
         "src/crumple/car.rs",
         "src/crumple/drive.rs",
+        "src/crumple/health.rs",
         "src/crumple/lattice.rs",
         "src/stage/wreck/mod.rs",
         "src/stage/wreck/skin.rs",
@@ -245,6 +246,9 @@ export default {
     S48: { source: [...code("games/crash/toys", "impl Press {"), ...code("stage/wreck/machine", "pub fn part(")], scene: scene("crushing"), ...phone, seconds: 9, poster: 0.55 },
     S49: { source: ["src/games/crash/road.rs", "src/stage/wreck/street.rs"], scene: scene("strolling"), ...phone, seconds: 13, poster: 0.6 },
     S50: { source: ["src/games/crash/plan.rs", "src/stage/wreck/props.rs"], scene: scene("leaping"), ...phone, seconds: 11, poster: 0.55 },
+    S51: { source: [...code("games/crash/toys", "impl Winch {", "pub const TONNES: "), ...code("stage/wreck/machine", "fn winch(", "fn clamp(")], scene: scene("winching"), ...phone, seconds: 13, poster: 0.35 },
+    S52: { source: [...code("games/crash/toys", "impl Stack {"), ...code("stage/wreck/machine", "fn weight("), "src/crumple/light.rs"], scene: scene("crushing-stack"), ...phone, seconds: 17, poster: 0.9 },
+    S53: { source: [...code("games/crash/toys", "impl Rush {", "pub const SPEEDS: "), "src/crumple/light.rs"], scene: scene("piling"), ...phone, seconds: 9, poster: 0.7 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
@@ -335,10 +339,12 @@ export default {
 
     M10: { source: code("stage/wreck/skin", "if frame.strain {"), scene: scene("crash-strain"), ...phone },
     M11: { source: code("stage/wreck/mod", "fn bone("), scene: scene("crash-xray"), ...phone },
+    M12: { source: code("crumple/lattice", "fn hinge("), scene: scene("punch-after"), ...phone },
     P01: { source: score("pub fn score("), scene: scene("won"), target: box(6, 119, 400, 28), spotlight: true },
     P02: { source: score("if let Some(hint) = hud.hint"), scene: scene("siege"), target: box(24, 778, 364, 37), spotlight: true },
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
     P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
+    P07: { source: [...code("games/crash/mod", "fn panel("), "src/crumple/health.rs"], scene: scene("crash-report"), target: box(0, 440, 412, 390), spotlight: true },
     P06: { source: score("fn deck("), scene: scene("span-plan"), target: box(10, 732, 270, 90), spotlight: true },
     P05: {
       source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace("), ...code("games/flight", "fn trace(")],

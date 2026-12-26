@@ -4,9 +4,12 @@ use std::f32::consts::TAU;
 
 use bevy::math::{Vec2, Vec3, vec3};
 
-use super::super::{
-    semi::shape::{hull, shade, turned},
-    truck::mesh::Skin,
+use super::{
+    super::{
+        semi::shape::{hull, shade, turned},
+        truck::mesh::Skin,
+    },
+    street,
 };
 use crate::{games::crash::Prop, scene::Shape};
 
@@ -36,6 +39,9 @@ pub fn part(skin: &mut Skin, prop: Prop, shape: Shape) {
         (Prop::Cannon, _) => cannon(skin),
         (Prop::Magnet, Shape::Wheel(half, r)) => magnet(skin, half, r),
         (Prop::Bollard, Shape::Wheel(half, r)) => bollard(skin, half, r),
+        (Prop::Winch, Shape::Cuboid(half)) => winch(skin, half),
+        (Prop::Clamp, Shape::Cuboid(half)) => clamp(skin, half),
+        (Prop::Weight, Shape::Cuboid(half)) => weight(skin, half),
         _ => {}
     }
 }
@@ -126,6 +132,136 @@ fn stand(skin: &mut Skin) {
         0.022,
         BLACK,
     );
+}
+
+/// A steel frame with a drum of cable, which leaves it along z at its middle.
+fn winch(skin: &mut Skin, half: Vec3) {
+    let low = -0.95 + 0.09;
+    skin.block(
+        vec3(0.0, low + 0.09, -0.1),
+        vec3(half.x + 0.12, 0.09, 0.78),
+        DARK,
+    );
+    // Spikes that dig into the ground in front, for it pulls itself that way.
+    for x in [-1.0, 1.0] {
+        let foot = vec3(x * 0.45, low - 0.06, 0.82);
+        skin.rod(vec3(x * 0.45, -0.1, 0.1), foot, 0.05, YELLOW);
+        skin.block(foot, vec3(0.13, 0.035, 0.12), BLACK);
+        let side = [
+            (-0.62, low + 0.1),
+            (0.42, low + 0.1),
+            (0.42, 0.05),
+            (0.2, 0.36),
+            (-0.3, 0.36),
+            (-0.62, 0.0),
+        ];
+        let mut plate = Skin::default();
+        hull(&mut plate, &side, 0.035, 0.008, YELLOW);
+        skin.append(plate, |at| at + Vec3::X * (x * half.x));
+        for z in [-0.62, 0.5] {
+            let outline = [
+                (0.0, 0.0, STEEL),
+                (0.0, 0.08, BLACK),
+                (0.0, 0.16, BLACK),
+                (0.09, 0.16, BLACK),
+                (0.09, 0.08, STEEL),
+                (0.09, 0.0, STEEL),
+            ];
+            let at = vec3(x * (half.x + 0.17) - 0.045, low + 0.03, z);
+            turned(skin, at, Vec3::X, 14, &outline);
+        }
+    }
+    // The drum, wound with cable.
+    let long = half.x - 0.05;
+    let mut drum = vec![
+        (-long, 0.0, DARK),
+        (-long, 0.3, DARK),
+        (-long + 0.03, 0.3, DARK),
+    ];
+    const TURNS: usize = 18;
+    for k in 0..TURNS {
+        let x = -long + 0.03 + (long * 2.0 - 0.06) * k as f32 / TURNS as f32;
+        let wide = (long * 2.0 - 0.06) / TURNS as f32;
+        drum.push((x, 0.19, shade(STEEL, 0.45)));
+        drum.push((x + wide * 0.5, 0.205, shade(STEEL, 0.9)));
+    }
+    drum.extend([
+        (long - 0.03, 0.3, DARK),
+        (long, 0.3, DARK),
+        (long, 0.0, DARK),
+    ]);
+    turned(skin, Vec3::ZERO, Vec3::X, 24, &drum);
+    // The motor, and the rollers that the cable runs through.
+    turned(
+        skin,
+        vec3(half.x + 0.03, 0.0, 0.0),
+        Vec3::X,
+        18,
+        &[
+            (0.0, 0.15, STEEL),
+            (0.05, 0.15, STEEL),
+            (0.05, 0.12, RED),
+            (0.3, 0.12, RED),
+            (0.33, 0.09, BLACK),
+            (0.33, 0.0, BLACK),
+        ],
+    );
+    for y in [-0.05, 0.05] {
+        skin.rod(vec3(-half.x, y, 0.42), vec3(half.x, y, 0.42), 0.026, STEEL);
+    }
+    skin.block(
+        vec3(0.0, low + 0.36, -0.4),
+        vec3(half.x - 0.06, 0.2, 0.17),
+        0x2a_2d_31,
+    );
+}
+
+/// A jaw on a foot, bolted to the ground. The car is along z.
+fn clamp(skin: &mut Skin, half: Vec3) {
+    skin.block(
+        Vec3::Y * (0.02 - half.y),
+        vec3(half.x * 1.1, 0.02, half.z * 1.1),
+        DARK,
+    );
+    for z in [-1.0, 1.0] {
+        let foot = vec3(0.0, 0.03 - half.y, z * half.z * 0.8);
+        skin.rod(foot, vec3(0.0, half.y * 0.6, z * 0.04), 0.03, YELLOW);
+        for x in [-1.0, 1.0] {
+            let bolt = vec3(x * half.x * 0.7, 0.05 - half.y, z * half.z * 0.85);
+            skin.block(bolt, vec3(0.018, 0.018, 0.018), STEEL);
+        }
+    }
+    skin.block(Vec3::Y * half.y * 0.72, vec3(0.06, 0.075, 0.1), YELLOW);
+}
+
+/// A block of cast iron with its mass on it.
+fn weight(skin: &mut Skin, half: Vec3) {
+    let iron = 0x7d_82_88;
+    let edge = 0.06;
+    let profile = [
+        (-half.z + edge, -half.y),
+        (half.z - edge, -half.y),
+        (half.z, -half.y + edge),
+        (half.z, half.y - edge),
+        (half.z - edge, half.y),
+        (-half.z + edge, half.y),
+        (-half.z, half.y - edge),
+        (-half.z, -half.y + edge),
+    ];
+    hull(skin, &profile, half.x, 0.04, iron);
+    for x in [-0.6, 0.6] {
+        for z in [-1.4, 1.4] {
+            let at = vec3(x, half.y, z);
+            skin.block(at, vec3(0.07, 0.05, 0.12), YELLOW);
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let at = Vec3::X * (side * (half.x + 0.004));
+        let right = Vec3::Z * -side;
+        street::write(skin, "20 t", at, right, 0.46, 0xe8_e4_da);
+        let at = Vec3::Z * (side * (half.z + 0.004));
+        street::write(skin, "20 t", at, Vec3::X * side, 0.46, 0xe8_e4_da);
+    }
 }
 
 /// A boxing glove that points along z.

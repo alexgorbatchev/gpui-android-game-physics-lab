@@ -6,7 +6,7 @@ use ely_core::{
 };
 use gpui::{
     ClickEvent, Context, FontWeight, IntoElement, MouseButton, div, linear_color_stop,
-    linear_gradient, prelude::*, px, rgb, svg,
+    linear_gradient, prelude::*, px, relative, rgb, svg,
 };
 
 use crate::{
@@ -151,10 +151,15 @@ impl Lab {
             middle.x + radius + 12.0
         });
         let rows = rows.into_iter().map(|row| {
+            let many = row.len() > 3;
             let keys = row.into_iter().map(|key| {
                 div()
                     // Beside the stick there are a few rows, whose ends line up.
                     .when(beside.is_some(), |key| key.flex_grow_1())
+                    // Two to a row, as wide as each other.
+                    .when(beside.is_some() && many, |key| {
+                        key.flex_basis(relative(0.4))
+                    })
                     .when(key.apart, |key| key.ml(px(10.0)))
                     .rounded(radius)
                     .bg(dark())

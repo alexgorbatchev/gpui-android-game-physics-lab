@@ -95,7 +95,8 @@ pub fn prop(prop: Prop, shape: Shape, at: Vec3, seed: usize) -> Skin {
         (Prop::Crate, _) => crate_(&mut skin, half),
         (Prop::Plate, _) => plate(&mut skin, half),
         (Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet, _)
-        | (Prop::Glove | Prop::Mallet | Prop::Ball | Prop::Shot | Prop::Bollard, _) => {
+        | (Prop::Glove | Prop::Mallet | Prop::Ball | Prop::Shot | Prop::Bollard, _)
+        | (Prop::Winch | Prop::Clamp | Prop::Weight, _) => {
             machine::part(&mut skin, prop, shape);
         }
         (Prop::Street(thing), _) => street::thing(&mut skin, thing, shape, at, seed),
@@ -105,7 +106,7 @@ pub fn prop(prop: Prop, shape: Shape, at: Vec3, seed: usize) -> Skin {
         }
         (Prop::Post, _) => {
             skin.block(Vec3::ZERO, half, shade(YELLOW, 0.92));
-            for k in 0..7 {
+            for k in 0..((half.y * 2.0 - 0.3) / 0.7) as usize {
                 let y = -half.y + 0.4 + k as f32 * 0.7;
                 skin.block(
                     Vec3::Y * y,
@@ -296,6 +297,9 @@ fn container(skin: &mut Skin, half: Vec3, seed: usize) {
             );
         }
     };
+    // What shows between the ribs, which lie at two depths.
+    let inside = half - vec3(0.04, 0.035, 0.04);
+    skin.block(Vec3::ZERO, inside, shade(color, 0.62));
     let up = Vec3::Y * (half.y - 0.12);
     for side in [-1.0, 1.0] {
         let out = Vec3::X * side;

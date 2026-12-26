@@ -663,7 +663,7 @@ export const entries = [
     code: "S42",
     name: "Crash test",
     description:
-      "A family SUV and four things to drive it into: a wall, a pole, an oncoming car and a parked one. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, windows fall to crumbs, wheels bend and break away, the engine steams. Repair starts over. Rapier, Box3D and Avian have it.",
+      "A family SUV and four things to drive it into: a wall, a pole, an oncoming car and a parked one. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, doors fly open, windows fall to crumbs, wheels bend and break away. A radiator that leaks lets the engine overheat, a bent wheel pulls to its side, and torn metal cuts tires. Repair starts over. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Strength", "Folds half a meter at 56 km/h into a wall, about as cars do in crash tests; weaker would look more dramatic."],
       ["Slow motion", "A tenth of real speed, until a sixth of a second after the last hard knock."],
@@ -767,6 +767,42 @@ export const entries = [
       ["Yard", "No goal; it could count what broke."],
     ],
     keywords: "crash car jump ramp deck fall yard junkyard barrels crates tires 3d",
+    clip: true,
+  },
+  {
+    code: "S51",
+    name: "Winch",
+    description:
+      "The car is clamped to the ground, and a winch on wheels hooks on to the spot tapped on it and pulls. 1 t, 5 t and 30 t are the strengths. Doors swing open and tear off their hinges, and the strongest pull takes the roof along. The line at the top shows how hard it pulls. Let go drops the cable.",
+    adjustments: [
+      ["Strengths", "A door withstands 1 tonne and not 5, and 30 pull the car apart; a slider could set any."],
+      ["Cable", "Reels in at 0.9 meters a second; slower would show more."],
+    ],
+    keywords: "crash car cable rope hook tow pull tear apart door roof hinge clamp tonnes 3d",
+    clip: true,
+  },
+  {
+    code: "S52",
+    name: "Stack",
+    description:
+      "A crane with a magnet puts up to five cars on top of each other between guide rails. Drop 20 t lowers a weight on them, and Lift 20 t takes it up again. The line at the top shows how much room is left in the lowest car.",
+    adjustments: [
+      ["Cars", "Five, all on the light damage model; more would need higher rails."],
+      ["Weight", "Comes down at 11 km/h at most; falling freely, it would hit like a bomb."],
+    ],
+    keywords: "crash cars pile crane magnet weight flatten roof crush junkyard tower 3d",
+    clip: true,
+  },
+  {
+    code: "S53",
+    name: "Pile-up",
+    description:
+      "A road with a container across it, two cars that came to a halt, and eight drivers who follow too closely. Go sends them off at 50, 80 or 120 km/h, and each one brakes a little too late. The line at the top counts the wrecks.",
+    adjustments: [
+      ["Cars", "Ten, all on the light damage model; it has room for twelve."],
+      ["Drivers", "React after half a second to more than one; faster ones would stop in time."],
+    ],
+    keywords: "crash cars highway motorway chain collision traffic brake container barriers 3d",
     clip: true,
   },
   {
@@ -974,6 +1010,17 @@ export const entries = [
     keywords: "structure frame beams see through wireframe damage",
   },
   {
+    code: "M12",
+    name: "Open panels",
+    description:
+      "In Crash, doors, the hood and the hatch come off their latches when they are hit or pulled hard enough. They swing on their hinges as the car moves, up to a strap, and tear off if that is not the end of it. Wind lifts an open hood.",
+    adjustments: [
+      ["Latch", "Holds about as much as standards ask of a real one; a weaker one would open doors in every bump."],
+      ["Strap", "Lets a door open by 65 to 75 degrees."],
+    ],
+    keywords: "door hood bonnet hatch trunk swing flap hinge latch loose hang tear off",
+  },
+  {
     code: "P01",
     name: "Game figures",
     description:
@@ -1031,6 +1078,17 @@ export const entries = [
       ["Labels", "Words; icons would take less room and need learning."],
     ],
     keywords: "game controls keys tools materials undo clear test edit run palette tray deck",
+  },
+  {
+    code: "P07",
+    name: "Damage report",
+    description:
+      "The panel behind the button Report in Crash. Mechanics lists the engine, its temperature, the radiator, the steering and the wheels. Body lists the bumpers, doors, hood, hatch, roof and cabin. The worse a part is, the redder its state. Going back in time shows the car as it was then. Model chooses between the full car and the light one, which only dents.",
+    adjustments: [
+      ["Height", "About half of the scene, with the car above it; on a wide screen it is beside the car."],
+      ["Order", "Always the same; the worst parts could come first."],
+    ],
+    keywords: "status list engine coolant radiator leak temperature steering flat tire doors light full model panel tabs",
   },
   {
     code: "R01",

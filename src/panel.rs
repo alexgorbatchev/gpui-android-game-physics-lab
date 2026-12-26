@@ -12,7 +12,12 @@ use gpui::{
     relative,
 };
 
-use crate::{games::Key, lab::Lab, ui};
+use crate::{
+    crumple::health::{Grade, Line},
+    games::Key,
+    lab::Lab,
+    ui,
+};
 
 /// What `Game::turn` is told when the player opens another tab, or closes the panel.
 pub const TAB: usize = usize::MAX;
@@ -58,6 +63,8 @@ pub enum Row {
     /// These go to `Game::strike`.
     Keys(Vec<Key>),
     Facts(Vec<(&'static str, String)>),
+    /// Parts of a car, with what is wrong with them.
+    List(Vec<Line>),
     /// Bars, each up to 1, a line across each at a second height, and what stands below at even
     /// distances.
     Chart {
@@ -149,11 +156,13 @@ impl Lab {
                 if cover.x > 0.0 {
                     sheet.top_0().w(px(cover.x)).border_l_1()
                 } else {
-                    sheet.left_0().h(px(cover.y)).border_t_1()
+                    sheet.left_0().h(px(cover.y + self.reel())).border_t_1()
                 }
             })
             .border_color(colors.border.opacity(0.6))
             .bg(colors.surface)
+            // The bar that goes back in time stays in reach.
+            .pb(px(self.reel()))
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -314,6 +323,34 @@ fn draw(lab: &Entity<Lab>, k: usize, row: Row, cx: &App) -> AnyElement {
                     .gap(px(6.0))
                     .child(div().text_color(colors.fg_muted).child(name))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+            }))
+            .into_any_element(),
+        Row::List(lines) => div()
+            .flex()
+            .flex_col()
+            .children(lines.into_iter().map(|line| {
+                let color = match line.grade {
+                    Grade::Fine => colors.fg_muted,
+                    Grade::Light => gpui::rgb(0xff_c8_57).into(),
+                    Grade::Bad => gpui::rgb(0xff_9d_4d).into(),
+                    Grade::Gone => gpui::rgb(0xff_7a_70).into(),
+                };
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .py(px(5.0))
+                    .border_b_1()
+                    .border_color(colors.border.opacity(0.3))
+                    .child(div().child(line.part))
+                    .child(
+                        div()
+                            .text_color(color)
+                            .when(line.grade != Grade::Fine, |state| {
+                                state.font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .child(line.state),
+                    )
             }))
             .into_any_element(),
         Row::Chart { label, bars, marks } => {

@@ -13,3 +13,9 @@ To make it again, download the model as glTF, save it as `ix35.glb` and run:
 ```sh
 cargo run --release --example bake_car -- ix35.glb assets/car/car.bin
 ```
+
+`far.bin` lists the triangles that are left of `car.bin` where many cars are on the screen. After a change of `car.bin`, make it again:
+
+```sh
+cargo run --release --example bake_far -- assets/car/far.bin
+```

@@ -64,6 +64,8 @@ pub struct Drive {
     saves: [f32; 4],
     /// Stability control steps in.
     pub saving: bool,
+    /// How much of its power a hot engine has left.
+    pub power: f32,
 }
 
 impl Default for Drive {
@@ -80,6 +82,7 @@ impl Default for Drive {
             holds: [1.0; 4],
             saves: [0.0; 4],
             saving: false,
+            power: 1.0,
         }
     }
 }
@@ -122,6 +125,11 @@ impl Drive {
         self.brake > 0.05
     }
 
+    /// How hard the engine works, from 0 to 1.
+    pub fn load(&self) -> f32 {
+        self.gas * (self.rpm() / 5_000.0).clamp(0.3, 1.0)
+    }
+
     fn ratio(&self) -> f32 {
         if self.gear < 0 {
             -REVERSE * FINAL
@@ -140,7 +148,11 @@ impl Drive {
             self.gear < 0
         };
         let (gas, brake) = if !now.runs {
-            (0.0, (-pedal).max(0.0))
+            // Once it is slow, the electric handbrake stops it.
+            (
+                0.0,
+                (-pedal).max(if ahead.abs() < 3.0 { 0.35 } else { 0.0 }),
+            )
         } else if pedal == 0.0 {
             // It holds itself where it stands, as one with an electric handbrake does.
             (0.0, if ahead.abs() < 0.7 { 0.6 } else { 0.0 })
@@ -239,7 +251,7 @@ impl Drive {
             // It keeps itself from dying.
             let idles = ((IDLE - rpm) / 120.0).clamp(0.0, 0.6);
             let rubs = 14.0 + 0.0062 * rpm;
-            let made = (torque(rpm) + rubs) * gas.max(idles) - rubs;
+            let made = (torque(rpm) * self.power + rubs) * gas.max(idles) - rubs;
             let share = shaft / self.spin.max(1.0);
             let shut = self.gear != 1 && self.gear > 0 && speed > 7.0 && self.shifting <= 0.0;
             let (load, times) = if shut {

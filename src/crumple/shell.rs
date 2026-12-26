@@ -260,3 +260,57 @@ impl Piece {
         )
     }
 }
+
+/// The triangles of each piece that are left for a car far away, by the corners of `shell`.
+pub fn write_far(pieces: &[Vec<u32>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for indices in pieces {
+        out.extend((indices.len() as u32).to_le_bytes());
+        for index in indices {
+            out.extend(&index.to_le_bytes()[..3]);
+        }
+    }
+    out
+}
+
+/// A piece with fewer triangles, and which corner of the whole one each of its corners is.
+pub struct Far {
+    pub piece: Piece,
+    pub corners: Vec<u32>,
+}
+
+/// The car as it left the factory, from far away.
+pub fn far() -> &'static [Far] {
+    static FAR: OnceLock<Vec<Far>> = OnceLock::new();
+    FAR.get_or_init(|| {
+        let mut rest: &[u8] = include_bytes!("../../assets/car/far.bin");
+        let thin = |whole: &Piece| {
+            let (count, later) = rest.split_at(4);
+            let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
+            let (indices, later) = later.split_at(count * 3);
+            rest = later;
+            let mut known = vec![u32::MAX; whole.points.len()];
+            let mut corners = Vec::new();
+            let indices = indices.as_chunks::<3>().0.iter().map(|k| {
+                let k = u32::from_le_bytes([k[0], k[1], k[2], 0]);
+                let own = &mut known[k as usize];
+                if *own == u32::MAX {
+                    *own = corners.len() as u32;
+                    corners.push(k);
+                }
+                *own
+            });
+            let indices = indices.collect();
+            let piece = Piece {
+                owner: whole.owner,
+                finish: whole.finish,
+                points: corners.iter().map(|&k| whole.points[k as usize]).collect(),
+                normals: corners.iter().map(|&k| whole.normals[k as usize]).collect(),
+                shade: corners.iter().map(|&k| whole.shade[k as usize]).collect(),
+                indices,
+            };
+            Far { piece, corners }
+        };
+        shell().iter().map(thin).collect()
+    })
+}

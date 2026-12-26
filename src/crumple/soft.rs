@@ -16,6 +16,17 @@ const FASTEST: f32 = 70.0;
 /// A beam is never folded to less than this share of its first length.
 const PACKED: f32 = 0.2;
 
+/// Which ways a beam bears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bears {
+    #[default]
+    Both,
+    /// A cable or a strap: it only pulls.
+    Pull,
+    /// What leans on something: it only pushes.
+    Push,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Matter {
     /// In newtons a meter.
@@ -30,6 +41,7 @@ pub struct Matter {
     pub brittle: bool,
     /// Has a film within, which still holds a little once it broke.
     pub laminated: bool,
+    pub bears: Bears,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +60,7 @@ pub struct Beam {
     pub flow: f32,
     pub brittle: bool,
     pub laminated: bool,
+    pub bears: Bears,
     pub alive: bool,
 }
 
@@ -232,6 +245,9 @@ struct Batch {
     /// How far they give before they flow, squeezed and stretched.
     low: Vec4,
     high: Vec4,
+    /// The same, but nothing on the side that a beam does not bear.
+    floor: Vec4,
+    top: Vec4,
     /// How much of the way they go in one step. Broken ones do nothing.
     pull: Vec4,
     /// How much of what swings within them dies down in one step.
@@ -286,9 +302,18 @@ impl Batch {
             // The softer the beam, the less of the way it goes in one step.
             self.pull[lane] = 1.0 / (weight + 1.0 / (beam.stiff * h * h));
             self.damp[lane] = beam.damp / weight;
+            (self.floor[lane], self.top[lane]) = (self.low[lane], self.high[lane]);
+            match beam.bears {
+                Bears::Both => return,
+                Bears::Pull => (self.low[lane], self.floor[lane]) = (f32::MIN, 0.0),
+                Bears::Push => (self.high[lane], self.top[lane]) = (f32::MAX, 0.0),
+            }
+            // It would drag at what it does not hold.
+            self.damp[lane] = 0.0;
         } else {
             self.low[lane] = f32::MIN;
             self.high[lane] = f32::MAX;
+            (self.floor[lane], self.top[lane]) = (0.0, 0.0);
             self.pull[lane] = 0.0;
             self.damp[lane] = 0.0;
         }
@@ -335,6 +360,7 @@ impl Soft {
             flow: 0.0,
             brittle: matter.brittle,
             laminated: matter.laminated,
+            bears: matter.bears,
             alive: true,
         });
         self.beams.len() - 1
@@ -353,6 +379,8 @@ impl Soft {
             square: Vec4::ONE,
             low: Vec4::MIN,
             high: Vec4::MAX,
+            floor: Vec4::ZERO,
+            top: Vec4::ZERO,
             pull: Vec4::ZERO,
             damp: Vec4::ZERO,
         };
@@ -418,6 +446,12 @@ impl Soft {
     /// Gives a node an impulse, in newton seconds.
     pub fn push(&mut self, k: usize, impulse: Vec3) {
         self.velocity[k] += (impulse * self.at[k].w).extend(0.0);
+    }
+
+    /// Makes a beam `long` meters at rest.
+    pub fn lengthen(&mut self, beam: usize, long: f32) {
+        (self.beams[beam].rest, self.beams[beam].first) = (long, long);
+        self.h = 0.0;
     }
 
     /// Breaks a beam.
@@ -501,7 +535,7 @@ impl Soft {
                     }
                 }
             }
-            let off = off.clamp(batch.low, batch.high);
+            let off = off.clamp(batch.floor, batch.top);
             let step = off * batch.pull * half * -2.0;
             let way = Mat4::from_cols(
                 along.x_axis * step,
@@ -723,7 +757,7 @@ impl Default for Grid {
 
 impl Grid {
     const SIZE: usize = 1 << 11;
-    const CELL: f32 = 0.24;
+    pub(super) const CELL: f32 = 0.24;
 
     fn slot(x: i32, y: i32, z: i32) -> usize {
         let mixed =
@@ -735,7 +769,7 @@ impl Grid {
         (at / Self::CELL).floor().as_ivec3().to_array()
     }
 
-    fn fill(&mut self, all: &[Vec4], within: impl Fn(Vec3) -> bool) {
+    pub(super) fn fill(&mut self, all: &[Vec4], within: impl Fn(Vec3) -> bool) {
         self.heads.fill(u32::MAX);
         self.next.clear();
         self.next.resize(all.len(), u32::MAX);
@@ -750,7 +784,7 @@ impl Grid {
         }
     }
 
-    fn near(&self, at: Vec3, mut found: impl FnMut(usize)) {
+    pub(super) fn near(&self, at: Vec3, mut found: impl FnMut(usize)) {
         let [x, y, z] = Self::cell(at);
         let mut seen = [usize::MAX; 27];
         let mut count = 0;

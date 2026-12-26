@@ -16,7 +16,7 @@ use super::{
 use crate::crumple::{
     car::{Pose, Wear},
     lattice::{Bond, Lattice, TIRE, TREAD, lattice},
-    shell::{Finish, Piece, shell},
+    shell::{Finish, Piece, far, shell},
 };
 
 /// How far dents stand out of a panel that is bent all it can be, in meters.
@@ -146,17 +146,36 @@ fn welded(points: &[Vec3]) -> (Vec<u32>, Vec<Vec3>) {
     (spots.collect(), rest)
 }
 
-/// All panels that crumple, in the order of `Lattice::bonds`.
-pub fn panels() -> &'static [Panel] {
-    static PANELS: OnceLock<Vec<Panel>> = OnceLock::new();
-    PANELS.get_or_init(|| {
-        let bonds = &lattice().bonds;
+/// All panels that crumple, in the order of `Lattice::bonds`, or what is left of them for a car
+/// that is far away.
+pub fn panels(coarse: bool) -> &'static [Panel] {
+    static WHOLE: OnceLock<Vec<Panel>> = OnceLock::new();
+    static COARSE: OnceLock<Vec<Panel>> = OnceLock::new();
+    let all = || {
         shell()
             .iter()
-            .filter(|piece| !piece.rolls())
+            .enumerate()
+            .filter(|(_, piece)| !piece.rolls())
+    };
+    let bonds = &lattice().bonds;
+    if coarse {
+        return COARSE.get_or_init(|| {
+            all()
+                .zip(bonds)
+                .enumerate()
+                .map(|(k, ((which, _), bonds))| {
+                    let far = &far()[which];
+                    let bonds = far.corners.iter().map(|&k| bonds[k as usize]).collect();
+                    Panel::new(k, &far.piece, Vec::leak(bonds))
+                })
+                .collect()
+        });
+    }
+    WHOLE.get_or_init(|| {
+        all()
             .zip(bonds)
             .enumerate()
-            .map(|(k, (piece, bonds))| Panel::new(k, piece, bonds))
+            .map(|(k, ((_, piece), bonds))| Panel::new(k, piece, bonds))
             .collect()
     })
 }
@@ -264,6 +283,8 @@ impl Panel {
         let mut points = Vec::with_capacity(count);
         let mut normals = Vec::with_capacity(count);
         let mut wear = Vec::with_capacity(count);
+        // Of what is behind the plastic of a rear lamp, nothing is left either.
+        let back = piece.finish == Finish::Headlight;
         let (metal, lamp) = (self.metal(), piece.lamp());
         let mut worst = 0.0_f32;
         for k in 0..count {
@@ -314,7 +335,9 @@ impl Panel {
             if now > (long.sqrt() * TORN + 0.02).powi(2) {
                 continue;
             }
-            if lamp && wear[i].max(wear[j]).max(wear[k]) > Lattice::LAMPS {
+            if (lamp || back && piece.points[i].z < 0.0)
+                && wear[i].max(wear[j]).max(wear[k]) > Lattice::LAMPS
+            {
                 continue;
             }
             // As long as the triangle is large, so that large ones count for more.

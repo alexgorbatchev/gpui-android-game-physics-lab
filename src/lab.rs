@@ -160,6 +160,8 @@ pub struct Lab {
     view: (Vec3, f32),
     /// Where it was asked to look in the last frame.
     wanted: Vec3,
+    /// How much of the scene a game's panel covers, in points. Eases in and out.
+    covered: Vec2,
     camera: Camera,
     hold: Hold,
     /// How far the finger that turns the eye went, in points.
@@ -191,6 +193,7 @@ impl Lab {
             sim,
             view,
             wanted: view.0,
+            covered: Vec2::ZERO,
             tool: Tool::Grab,
             paused: false,
             show_stats: !scene.tall(),
@@ -691,6 +694,14 @@ impl Lab {
             self.wanted = self.view.0;
         }
         let game = self.sim.game.as_ref();
+        // An eye that a game moves itself knows about its panel.
+        let covers = game.is_some_and(|game| game.sight().is_none() && game.panel().is_some());
+        let covers = if covers {
+            crate::panel::cover(area)
+        } else {
+            Vec2::ZERO
+        };
+        self.covered += (covers - self.covered) * (1.0 - (-interval.as_secs_f32() * 7.0).exp());
         let front = game.and_then(|game| game.frame());
         let sight = game.and_then(|game| game.sight());
         self.camera = match (front, sight) {
@@ -702,8 +713,12 @@ impl Lab {
                 self.sim.height(),
                 self.orbit,
                 self.view.0,
-                self.tweaks.zoom / self.view.1,
-            ),
+                // From a little further back, as there is less room.
+                self.tweaks.zoom
+                    / self.view.1
+                    / (1.0 + (self.covered / area.max(Vec2::ONE)).dot(Vec2::new(0.9, 0.3))),
+            )
+            .beside(self.covered),
         };
         let mut costs = Costs {
             physics: tick.cost,

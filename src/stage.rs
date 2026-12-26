@@ -588,6 +588,7 @@ impl Stage {
         if let (Some(wreck), Some(crash)) = (&mut self.wreck, crash) {
             wreck.follow(world, sim, crash, (eye, turn));
         }
+        let near = crash.map(|crash| (crash, crash.near(&crash.seen(sim.blend()))));
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
             let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
@@ -601,6 +602,13 @@ impl Stage {
             {
                 transform.translation = at;
                 transform.rotation = turn;
+            }
+            if let Some((crash, near)) = near
+                && crash.props[body] != crate::games::crash::Prop::Ground
+            {
+                let half = sim.bodies[body].shape.half_extents();
+                let hides = near.is_some_and(|(_, spot)| wreck::between(eye, spot, at, turn, half));
+                wreck::show(world, *prop, !hides);
             }
             let slot = palette::slot(sim, body, tweaks);
             // These have colors of their own.

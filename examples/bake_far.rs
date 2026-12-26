@@ -1,0 +1,69 @@
+//! Thins out the shell that `bake_car.rs` made, for scenes with so many cars that each one is
+//! small: `cargo run --release --example bake_far -- assets/car/far.bin`.
+//!
+//! It keeps corners of the shell and drops the others, so what a corner hangs on stays the same.
+
+use bevy::math::{Vec3, vec3};
+use gpui_android_game_physics_lab::crumple::shell::{Finish, shell, write_far};
+use meshopt::{SimplifyOptions, VertexDataAdapter, simplify};
+
+fn main() {
+    let out = std::env::args().nth(1).expect("where to write it");
+    let mut counts = [0, 0];
+    let pieces = shell().iter().map(|piece| {
+        // Flat metal would lose all corners that a dent needs, so it is simplified as if it had
+        // waves. They depend on the place only, or parts that meet would come apart.
+        const WAVE: f32 = std::f32::consts::TAU / 0.34;
+        let deep = if piece.rolls() { 0.0 } else { 0.012 };
+        let waves = |at: Vec3| {
+            at + deep
+                * vec3(
+                    ((at.y + at.z) * WAVE).sin(),
+                    ((at.z - at.x) * WAVE).sin(),
+                    ((at.x + at.y) * WAVE).sin(),
+                )
+        };
+        let points: Vec<[f32; 3]> = piece
+            .points
+            .iter()
+            .map(|&at| waves(at).to_array())
+            .collect();
+        let error = match piece.finish {
+            // A windshield breaks along its own triangles.
+            Finish::Windshield => 0.0,
+            Finish::Paint | Finish::Glass | Finish::Headlight | Finish::Lens => 0.006,
+            Finish::Trim | Finish::Rim | Finish::Brakelight => 0.007,
+            Finish::Rubber => 0.02,
+            Finish::Radiator => 0.01,
+            _ => 0.03,
+        };
+        let indices = if error > 0.0 {
+            let bytes = meshopt::typed_to_bytes(&points);
+            let adapter = VertexDataAdapter::new(bytes, 12, 0).expect("points");
+            let mut reached = 0.0;
+            simplify(
+                &piece.indices,
+                &adapter,
+                0,
+                error,
+                SimplifyOptions::ErrorAbsolute,
+                Some(&mut reached),
+            )
+        } else {
+            piece.indices.clone()
+        };
+        println!(
+            "{:?} {:?}: {} -> {}",
+            piece.owner,
+            piece.finish,
+            piece.indices.len() / 3,
+            indices.len() / 3
+        );
+        counts[0] += piece.indices.len() / 3;
+        counts[1] += indices.len() / 3;
+        indices
+    });
+    let bytes = write_far(&pieces.collect::<Vec<_>>());
+    std::fs::write(out, bytes).expect("a file to write");
+    println!("{} -> {} triangles", counts[0], counts[1]);
+}

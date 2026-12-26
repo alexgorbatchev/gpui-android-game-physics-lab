@@ -7,7 +7,7 @@ use bevy::math::{IVec3, Mat3, Quat, Vec3, ivec3, vec3};
 
 use super::{
     shell::{Finish, Owner, shell},
-    soft::{Beam, Matter, Soft, rotation},
+    soft::{Beam, Bears, Matter, Soft, rotation},
 };
 
 /// How far apart nodes are, and where the first one is.
@@ -126,6 +126,37 @@ impl Pane {
     }
 }
 
+/// A door, the hood or the hatch: it turns on hinges once its latch gives way.
+#[derive(Clone, Debug)]
+pub struct Gate {
+    pub owner: Owner,
+    pub nodes: Vec<u32>,
+    pub latch: Vec<u32>,
+    pub hinges: Vec<u32>,
+    pub strap: Vec<u32>,
+    /// What presses its edge to the frame while it is shut.
+    pub seal: Vec<u32>,
+    /// The ends of the line it turns about, and what lies farthest from that.
+    pub pins: [u32; 2],
+    pub tip: u32,
+    /// Which way it turns about that line to open.
+    pub way: f32,
+}
+
+impl Gate {
+    /// How far it is open, in radians.
+    pub fn open(&self, at: impl Fn(usize) -> Vec3, turn: Quat) -> f32 {
+        let nodes = &lattice().nodes;
+        let [a, b] = self.pins.map(|k| nodes[k as usize].at);
+        let axis = (b - a).normalize() * self.way;
+        let rest = nodes[self.tip as usize].at - a;
+        let back = turn.inverse();
+        let now = back * (at(self.tip as usize) - at(self.pins[0] as usize));
+        let [rest, now] = [rest, now].map(|way| way - axis * way.dot(axis));
+        rest.cross(now).dot(axis).atan2(rest.dot(now))
+    }
+}
+
 /// What a beam holds together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -150,6 +181,9 @@ pub struct Lattice {
     /// For each piece of the shell that is neither wheel nor brake.
     pub bonds: Vec<Vec<Bond>>,
     pub panes: Vec<Pane>,
+    pub gates: Vec<Gate>,
+    /// The nodes around each wheel that may be bent into it.
+    pub arches: [Vec<u16>; 4],
     /// Which lamp is around each node, or `Paint` where there is none.
     pub lamps: Vec<Finish>,
     /// Nodes of the cabin, by which one tells where the car is and faces.
@@ -169,6 +203,7 @@ const SHEET: Matter = Matter {
     damp: 0.48,
     brittle: false,
     laminated: false,
+    bears: Bears::Both,
 };
 const FLOOR: Matter = Matter {
     stiff: 6.0e6,
@@ -196,8 +231,7 @@ const MOTOR_BLOCK: Matter = Matter {
     stretch: 6.0e5,
     snap: 9.0,
     damp: 0.6,
-    brittle: false,
-    laminated: false,
+    ..SHEET
 };
 const MOTOR_MOUNT: Matter = Matter {
     stiff: 8.0e6,
@@ -234,18 +268,40 @@ const PANE: Matter = Matter {
     snap: 0.01,
     damp: 0.48,
     brittle: true,
-    laminated: false,
+    ..SHEET
 };
 const SCREEN: Matter = Matter {
     laminated: true,
     ..PANE
 };
-/// Clips and bolts of panels, and the hinges and locks of doors.
+/// Clips and bolts of bumpers.
 const CLIP: Matter = Matter {
     stiff: 2.0e6,
     squeeze: 7_000.0,
     stretch: 7_500.0,
     snap: 0.25,
+    ..SHEET
+};
+/// What a closed panel leans on, all around.
+const REST: Matter = Matter {
+    stiff: 4.0e6,
+    squeeze: 14_000.0,
+    bears: Bears::Push,
+    ..SHEET
+};
+/// Each of the bolts of a hinge, and each side of a latch. Standards ask for 11 kN of either.
+const HINGE: Matter = Matter {
+    stiff: 6.0e6,
+    squeeze: 26_000.0,
+    stretch: 9_000.0,
+    snap: 0.3,
+    ..SHEET
+};
+const LATCH: Matter = Matter {
+    stiff: 5.0e6,
+    squeeze: 20_000.0,
+    stretch: 7_500.0,
+    snap: 0.16,
     ..SHEET
 };
 const SEAL: Matter = Matter {
@@ -255,11 +311,12 @@ const SEAL: Matter = Matter {
     snap: 0.15,
     ..SHEET
 };
-const HINGE: Matter = Matter {
-    stiff: 5.0e6,
-    squeeze: 16_000.0,
-    stretch: 21_000.0,
-    snap: 0.4,
+/// Keeps an open panel from going all the way around.
+const STRAP: Matter = Matter {
+    stiff: 3.0e6,
+    stretch: 14_000.0,
+    snap: 0.2,
+    bears: Bears::Pull,
     ..SHEET
 };
 const ARM: Matter = Matter {
@@ -268,8 +325,7 @@ const ARM: Matter = Matter {
     stretch: 80_000.0,
     snap: 0.22,
     damp: 0.6,
-    brittle: false,
-    laminated: false,
+    ..SHEET
 };
 
 fn place(spot: IVec3) -> Vec3 {
@@ -564,32 +620,37 @@ fn build() -> Lattice {
         }
     }
     // Panels hang on the frame next to them.
+    let mut gates = Vec::new();
+    for hang in HANGS {
+        gates.push(hinge(&hang, &nodes[..grid], &mut soft, &mut join));
+    }
     for a in 0..grid {
         let node = nodes[a];
-        if node.owner == Owner::Frame {
+        if node.owner == Owner::Frame || node.class.glass() {
             continue;
         }
         let spot = node.spot.expect("the first nodes are on the grid");
-        let door = node.owner.door();
-        if door {
-            // Two hinges at the front of a door and a lock at its back.
-            let ahead = matches!(node.owner, Owner::FrontLeft | Owner::FrontRight);
-            let (front, back) = if ahead { (0.65, -0.2) } else { (-0.4, -1.0) };
-            let hinge = node.at.z > front;
-            let lock = node.at.z < back && (0.6..1.1).contains(&node.at.y);
-            // Above the sill its frame leans on a seal.
-            let seal = node.at.y > 1.25;
-            if !hinge && !lock && !seal || node.class.glass() {
+        let gate = gates.iter().position(|gate| gate.owner == node.owner);
+        // Which way it goes as it opens. It leans on nothing that is there.
+        let mut opens = Vec3::ZERO;
+        if let Some(gate) = gate.map(|k| &gates[k]) {
+            // What is next to its hinges goes inward as it opens.
+            let [from, to] = gate.pins.map(|k| nodes[k as usize].at);
+            let axis = (to - from).normalize();
+            let off = node.at - from;
+            let tip = nodes[gate.tip as usize].at - from;
+            let flat = |way: Vec3| way - axis * way.dot(axis);
+            if flat(off).dot(flat(tip).normalize()) < 0.12 {
                 continue;
             }
-        } else if node.class.glass() {
-            continue;
+            opens = (axis * gate.way).cross(off).normalize_or_zero();
         }
         let mut found: Vec<(f32, u32)> = Vec::new();
         for k in 0..27 {
             let way = ivec3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1);
             if let Some(&b) = index.get(&(Owner::Frame, spot + way))
                 && way != IVec3::ZERO
+                && (nodes[b as usize].at - node.at).dot(opens) < 0.03
                 && !matches!(
                     nodes[b as usize].class,
                     Class::Motor | Class::Glass | Class::Screen
@@ -599,13 +660,15 @@ fn build() -> Lattice {
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let matter = match door {
-            true if node.at.y > 1.25 => SEAL,
-            true => HINGE,
-            false => CLIP,
-        };
+        let matter = if gate.is_some() { REST } else { CLIP };
         for &(_, b) in found.iter().take(3) {
             join(&mut soft, a as u32, b, matter, Kind::Mount);
+            if let Some(gate) = gate
+                && node.at.y > 1.25
+            {
+                let seal = join(&mut soft, a as u32, b, SEAL, Kind::Mount);
+                gates[gate].seal.push(seal);
+            }
         }
     }
     // The suspension.
@@ -667,7 +730,19 @@ fn build() -> Lattice {
     let middle = middle
         .map(|(&k, &share)| nodes[k as usize].at * share)
         .sum();
+    let arches = HUBS.map(|hub| {
+        let near = |k: &u16| {
+            let node = &nodes[usize::from(*k)];
+            let off = node.at - hub;
+            let holds = matches!(node.class, Class::Upright | Class::Pivot | Class::Motor);
+            // What is there from the start does no harm.
+            let within = off.x.abs() < TREAD && off.y.hypot(off.z) < TIRE;
+            !holds && !within && off.length() < 0.75
+        };
+        (0..nodes.len() as u16).filter(near).collect()
+    });
     Lattice {
+        arches,
         mass: (0..nodes.len()).map(|k| 1.0 / soft.light(k)).sum(),
         nodes,
         soft,
@@ -677,11 +752,159 @@ fn build() -> Lattice {
         held,
         bonds,
         panes,
+        gates,
         lamps,
         cabin,
         motor,
         shares,
         middle,
+    }
+}
+
+/// Where the hinges and the latch of a panel are.
+struct Hang {
+    owner: Owner,
+    pins: [Vec3; 2],
+    latch: Vec3,
+    /// Which way it turns about the line from one pin to the other to open, how far at most, in
+    /// radians, and how far from that line the strap holds it, in meters.
+    way: f32,
+    most: f32,
+    arm: f32,
+}
+
+const fn door(owner: Owner, side: f32, front: f32, back: f32) -> Hang {
+    Hang {
+        owner,
+        pins: [
+            Vec3::new(0.82 * side, 0.55, front),
+            Vec3::new(0.82 * side, 0.97, front),
+        ],
+        latch: Vec3::new(0.84 * side, 0.92, back),
+        way: -side,
+        most: 1.15,
+        arm: 0.4,
+    }
+}
+
+const HANGS: [Hang; 6] = [
+    door(Owner::FrontLeft, 1.0, 0.78, -0.24),
+    door(Owner::FrontRight, -1.0, 0.78, -0.24),
+    door(Owner::RearLeft, 1.0, -0.28, -1.15),
+    door(Owner::RearRight, -1.0, -0.28, -1.15),
+    Hang {
+        owner: Owner::Hood,
+        pins: [Vec3::new(-0.62, 1.15, 1.08), Vec3::new(0.62, 1.15, 1.08)],
+        latch: Vec3::new(0.0, 0.95, 2.03),
+        way: -1.0,
+        most: 1.75,
+        arm: 0.45,
+    },
+    Hang {
+        owner: Owner::Hatch,
+        pins: [Vec3::new(-0.5, 1.58, -1.55), Vec3::new(0.5, 1.58, -1.55)],
+        latch: Vec3::new(0.0, 0.76, -2.16),
+        way: 1.0,
+        most: 1.4,
+        arm: 0.45,
+    },
+];
+
+/// Hangs a panel on two hinges and a latch.
+fn hinge(
+    hang: &Hang,
+    nodes: &[Node],
+    soft: &mut Soft,
+    join: &mut impl FnMut(&mut Soft, u32, u32, Matter, Kind) -> u32,
+) -> Gate {
+    let own: Vec<u32> = (0..nodes.len() as u32)
+        .filter(|&k| nodes[k as usize].owner == hang.owner)
+        .collect();
+    let solid = || {
+        let own = own.iter().copied();
+        own.filter(|&k| !nodes[k as usize].class.glass())
+    };
+    let nearest = |to: Vec3| {
+        let far = |k: &u32| nodes[*k as usize].at.distance(to);
+        let best = solid().min_by(|a, b| far(a).total_cmp(&far(b)));
+        best.expect("every panel has nodes")
+    };
+    // Both on one line along an axis of the grid, or it could not turn freely.
+    let first = nearest(hang.pins[0]);
+    let spot = |k: u32| {
+        nodes[k as usize]
+            .spot
+            .expect("the first nodes are on the grid")
+    };
+    let along = (hang.pins[1] - hang.pins[0]).abs();
+    let line = |k: &u32| {
+        let off = spot(*k) - spot(first);
+        if along.x > along.y {
+            off.y == 0 && off.z == 0 && off.x != 0
+        } else {
+            off.x == 0 && off.z == 0 && off.y != 0
+        }
+    };
+    let far = |k: &u32| nodes[*k as usize].at.distance(hang.pins[1]);
+    let second = solid()
+        .filter(line)
+        .min_by(|a, b| far(a).total_cmp(&far(b)));
+    let pins = [first, second.expect("a panel is wider than one node")];
+    let frame = |from: Vec3, count: usize| {
+        let mut near: Vec<(f32, u32)> = (0..nodes.len() as u32)
+            .filter(|&k| {
+                let node = &nodes[k as usize];
+                node.owner == Owner::Frame && !node.class.glass() && node.class != Class::Motor
+            })
+            .map(|k| (nodes[k as usize].at.distance(from), k))
+            // One right there would hold it to nothing but its place.
+            .filter(|(far, _)| *far > 0.05)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(count);
+        near
+    };
+    let mut hinges = Vec::new();
+    for pin in pins {
+        for (_, k) in frame(nodes[pin as usize].at, 5) {
+            hinges.push(join(soft, pin, k, HINGE, Kind::Mount));
+        }
+    }
+    let lock = nearest(hang.latch);
+    let latch = frame(nodes[lock as usize].at, 4);
+    let latch = latch
+        .into_iter()
+        .map(|(_, k)| join(soft, lock, k, LATCH, Kind::Mount));
+    let latch = latch.collect();
+    // The strap goes taut once it is open as far as it goes.
+    let [from, to] = pins.map(|k| nodes[k as usize].at);
+    let axis = (to - from).normalize();
+    let out = (nodes[lock as usize].at - from).normalize();
+    let out = (out - axis * out.dot(axis)).normalize();
+    let held = nearest((from + to) / 2.0 + out * hang.arm);
+    // It starts on the same side of the hinges as the closed panel, or opening would slacken it.
+    let astray = |k: u32| {
+        let off = nodes[k as usize].at - from;
+        (off.dot(out) - 0.2).abs() + off.dot(axis.cross(out)).abs()
+    };
+    let near = pins.map(|pin| frame(nodes[pin as usize].at, 40));
+    let base = near.into_iter().flatten().map(|(_, k)| k);
+    let base = base.min_by(|&a, &b| astray(a).total_cmp(&astray(b)));
+    let base = base.expect("hinges hold on to something");
+    let strap = join(soft, held, base, STRAP, Kind::Mount);
+    let opened = Quat::from_axis_angle(axis * hang.way, hang.most);
+    let opened = from + opened * (nodes[held as usize].at - from);
+    soft.lengthen(strap as usize, opened.distance(nodes[base as usize].at));
+    Gate {
+        owner: hang.owner,
+        nodes: own,
+        latch,
+        hinges,
+        strap: vec![strap],
+        seal: Vec::new(),
+        pins,
+        tip: lock,
+        way: hang.way,
     }
 }
 

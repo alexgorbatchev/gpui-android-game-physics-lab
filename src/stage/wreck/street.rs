@@ -312,6 +312,19 @@ fn letter(which: char) -> &'static [&'static [(f32, f32)]] {
             (1.0, 0.0),
             (0.0, 1.0),
         ]],
+        '2' => &[&[
+            (0.0, 5.0),
+            (1.0, 6.0),
+            (3.0, 6.0),
+            (4.0, 5.0),
+            (4.0, 4.0),
+            (0.0, 0.0),
+            (4.0, 0.0),
+        ]],
+        't' => &[
+            &[(1.5, 5.6), (1.5, 1.0), (2.3, 0.0), (3.4, 0.0)],
+            &[(0.4, 4.0), (3.2, 4.0)],
+        ],
         'N' => &[&[(0.0, 0.0), (0.0, 6.0), (4.0, 0.0), (4.0, 6.0)]],
         'W' => &[&[(0.0, 6.0), (1.0, 0.0), (2.0, 4.0), (3.0, 0.0), (4.0, 6.0)]],
         _ => &[],
@@ -319,7 +332,7 @@ fn letter(which: char) -> &'static [&'static [(f32, f32)]] {
 }
 
 /// Writes on a face around `at`, whose text runs along `right`, `high` meters tall.
-fn write(skin: &mut Skin, text: &str, at: Vec3, right: Vec3, high: f32, color: u32) {
+pub fn write(skin: &mut Skin, text: &str, at: Vec3, right: Vec3, high: f32, color: u32) {
     let grain = high / 6.0;
     let step = grain * 5.6;
     let long = step * text.len() as f32 - grain * 1.6;

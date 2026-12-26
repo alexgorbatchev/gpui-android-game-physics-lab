@@ -30,18 +30,23 @@ use super::{
 };
 use crate::{
     crumple::{
-        car::{Pose, Shot, pose},
+        car::{FLAT, Pose, Shot, pose},
         lattice::{Class, Kind, lattice},
-        shell::{Finish, Owner, shell},
+        shell::{Finish, Owner, Piece, far, shell},
     },
-    games::crash::{Crash, Grain, Link, Matter, Prop, Stand, Thing, View},
+    games::crash::{Crash, Grain, Link, Matter, Prop, SIZE, Stand, Thing, View},
     sim::Sim,
 };
 
 pub const SUN: f32 = 6_400.0;
 
 /// The player's car, and then the others.
-const PAINTS: [u32; 4] = [0x1f_5c_9e, 0xd8_da_dc, 0x4a_4e_54, 0xa8_98_7c];
+const PAINTS: [u32; 10] = [
+    0x1f_5c_9e, 0xd8_da_dc, 0x4a_4e_54, 0xa8_98_7c, 0x9a_1f_1c, 0xb8_bc_c0, 0x24_4a_38, 0xd9_7a_1e,
+    0x17_19_1c, 0x5c_7f_96,
+];
+/// With more cars than this, each one gets fewer triangles.
+const MANY: usize = 4;
 
 type Paint = Handle<StandardMaterial>;
 
@@ -70,6 +75,8 @@ struct Drawn {
     part: f32,
     xray: bool,
     strain: bool,
+    /// It is in the way of an eye that looks at another car.
+    hidden: bool,
 }
 
 /// One car as it stands on the stage.
@@ -77,8 +84,11 @@ struct Shown {
     root: Entity,
     pose: Pose,
     panels: Vec<(Entity, Handle<Mesh>, Fit)>,
+    coarse: bool,
     /// Each wheel with what does not roll along with it.
     wheels: [[Entity; 2]; 4],
+    /// The tire of each wheel, and the same one without air.
+    tires: [[Entity; 2]; 4],
     motor: Entity,
     bones: Option<(Entity, Handle<Mesh>)>,
     braking: bool,
@@ -91,8 +101,10 @@ struct Shown {
 pub struct Wreck {
     pub sky: EnvironmentMapLight,
     paints: Paints,
-    /// What a wheel is made of, by owner.
-    wheel: Vec<(Owner, Handle<Mesh>, Finish)>,
+    /// What a wheel is made of, by owner, and the same for cars far away.
+    wheel: [Vec<(Owner, Handle<Mesh>, Finish)>; 2],
+    /// A tire without air.
+    flat: Handle<Mesh>,
     motor: Handle<Mesh>,
     /// What a wheel turns on.
     hub: Handle<Mesh>,
@@ -255,7 +267,8 @@ impl Wreck {
             ..Default::default()
         };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let wheel = shell().iter().filter(|piece| piece.rolls()).map(|piece| {
+        let mut flat = None;
+        let mut made = |piece: &Piece| {
             let color = match piece.finish {
                 Finish::Rubber => Vec3::splat(0.018),
                 Finish::Rim => Vec3::splat(0.55),
@@ -263,19 +276,29 @@ impl Wreck {
                 Finish::Caliper => linear(0xd0_9a_10),
                 _ => Vec3::splat(0.08),
             };
-            let shades = piece.shade.iter();
-            let sheet = Sheet {
-                points: piece.points.iter().map(Vec3::to_array).collect(),
-                normals: piece.normals.iter().map(Vec3::to_array).collect(),
-                colors: shades
-                    .map(|&shade| (color * shade).extend(1.0).to_array())
-                    .collect(),
-                indices: piece.indices.clone(),
+            let mut sheet = |put: fn(Vec3) -> Vec3| {
+                let sheet = Sheet {
+                    points: piece.points.iter().map(|&at| put(at).to_array()).collect(),
+                    normals: piece.normals.iter().map(Vec3::to_array).collect(),
+                    colors: piece
+                        .shade
+                        .iter()
+                        .map(|&shade| (color * shade).extend(1.0).to_array())
+                        .collect(),
+                    indices: piece.indices.clone(),
+                };
+                meshes.add(sheet.mesh(PrimitiveTopology::TriangleList))
             };
-            let mesh = meshes.add(sheet.mesh(PrimitiveTopology::TriangleList));
-            (piece.owner, mesh, piece.finish)
-        });
-        let wheel = wheel.collect();
+            if piece.finish == Finish::Rubber {
+                flat = Some(sheet(sag));
+            }
+            (piece.owner, sheet(|at| at), piece.finish)
+        };
+        let thin = far().iter().map(|far| &far.piece);
+        let thin = thin.filter(|piece| piece.rolls()).map(&mut made).collect();
+        let whole = shell().iter().filter(|piece| piece.rolls());
+        let wheel = [whole.map(&mut made).collect(), thin];
+        let flat = flat.expect("a wheel has a tire");
         let motor = meshes.add(machine::motor().mesh());
         let hub = meshes.add(machine::hub().mesh());
         let rod = meshes.add(Cylinder::new(1.0, 1.0));
@@ -283,6 +306,7 @@ impl Wreck {
             sky,
             paints,
             wheel,
+            flat,
             motor,
             hub,
             cars: Vec::new(),
@@ -320,7 +344,7 @@ impl Wreck {
             }
             Prop::Wheel => {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-                self.shoe(world, root, Owner::Wheel);
+                self.shoe(world, root, Owner::Wheel, false);
                 root
             }
             _ => {
@@ -332,8 +356,10 @@ impl Wreck {
                         &self.paints.metal
                     }
                     Prop::Mallet | Prop::Magnet | Prop::Hook => &self.paints.metal,
-                    Prop::Ball | Prop::Shot | Prop::Cannon => &self.paints.iron,
-                    Prop::Glove | Prop::Stand | Prop::Bollard => &self.paints.glossy,
+                    Prop::Ball | Prop::Shot | Prop::Cannon | Prop::Weight => &self.paints.iron,
+                    Prop::Glove | Prop::Stand | Prop::Bollard | Prop::Winch | Prop::Clamp => {
+                        &self.paints.glossy
+                    }
                     Prop::Street(
                         Thing::Stop
                         | Thing::Limit
@@ -386,21 +412,27 @@ impl Wreck {
         self.extra.push(dome.id());
     }
 
-    /// Hangs the parts of a wheel, or of what holds it, on `root`.
-    fn shoe(&self, world: &mut World, root: Entity, owner: Owner) {
-        for (_, mesh, finish) in self.wheel.iter().filter(|part| part.0 == owner) {
-            world.spawn((
+    /// Hangs the parts of a wheel, or of what holds it, on `root`. Gives its tire.
+    fn shoe(&self, world: &mut World, root: Entity, owner: Owner, coarse: bool) -> Option<Entity> {
+        let parts = &self.wheel[usize::from(coarse)];
+        let mut tire = None;
+        for (_, mesh, finish) in parts.iter().filter(|part| part.0 == owner) {
+            let part = world.spawn((
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(self.paints.finishes[*finish as usize].clone()),
                 Transform::IDENTITY,
                 ChildOf(root),
             ));
+            if *finish == Finish::Rubber {
+                tire = Some(part.id());
+            }
         }
+        tire
     }
 
-    fn park(&self, world: &mut World) -> Shown {
+    fn park(&self, world: &mut World, coarse: bool) -> Shown {
         let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-        let shown = panels().iter().map(|panel| {
+        let shown = panels(coarse).iter().map(|panel| {
             let empty = Sheet::default().mesh(PrimitiveTopology::TriangleList);
             let mesh = world.resource_mut::<Assets<Mesh>>().add(empty);
             let finish = match panel.piece.finish {
@@ -421,10 +453,13 @@ impl Wreck {
             (entity.id(), mesh, Fit::default())
         });
         let panels = shown.collect();
-        let wheels = [(); 4].map(|()| {
+        let mut tires = [[Entity::PLACEHOLDER; 2]; 4];
+        let wheels = [0, 1, 2, 3].map(|k| {
             [Owner::Wheel, Owner::Caliper].map(|owner| {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-                self.shoe(world, root, owner);
+                if let Some(tire) = self.shoe(world, root, owner, coarse) {
+                    tires[k][0] = tire;
+                }
                 if owner == Owner::Caliper {
                     world.spawn((
                         Mesh3d(self.hub.clone()),
@@ -432,6 +467,14 @@ impl Wreck {
                         Transform::IDENTITY,
                         ChildOf(root),
                     ));
+                    let flat = world.spawn((
+                        Mesh3d(self.flat.clone()),
+                        MeshMaterial3d(self.paints.finishes[Finish::Rubber as usize].clone()),
+                        Transform::IDENTITY,
+                        Visibility::Hidden,
+                        ChildOf(root),
+                    ));
+                    tires[k][1] = flat.id();
                 }
                 root
             })
@@ -445,7 +488,9 @@ impl Wreck {
             root,
             pose: Pose::default(),
             panels,
+            coarse,
             wheels,
+            tires,
             motor: motor.id(),
             bones: None,
             braking: false,
@@ -458,19 +503,26 @@ impl Wreck {
     /// Brings all of it in line with what the game has now.
     pub fn follow(&mut self, world: &mut World, sim: &Sim, crash: &Crash, eye: (Vec3, Quat)) {
         while self.cars.len() < crash.cars.len() {
-            let car = self.park(world);
+            let car = self.park(world, crash.cars.len() > MANY);
             self.cars.push(car);
         }
         let view = crash.seen(sim.blend());
+        let near = crash.near(&view);
         for (k, shown) in self.cars.iter_mut().enumerate() {
             let paint = linear(PAINTS[k % PAINTS.len()]);
             let shots = [&view.from.cars[k], &view.to.cars[k]];
+            let hides = near.is_some_and(|(which, spot)| {
+                let half = vec3(SIZE.x, SIZE.y / 2.0, SIZE.z);
+                let (at, turn) = view.to.cars[k].moment.stood();
+                let middle = at + turn * Vec3::Y * half.y;
+                which != k && between(eye.0, spot, middle, turn, half)
+            });
             shown.follow(
                 world,
                 shots,
                 view.part,
                 paint,
-                (crash.xray, crash.strain),
+                (crash.xray, crash.strain, hides),
                 &self.paints,
             );
         }
@@ -675,7 +727,30 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
     }
 }
 
-fn show(world: &mut World, entity: Entity, seen: bool) {
+/// Where a point of a tire goes once the air is out: the bottom spreads on the ground.
+fn sag(at: Vec3) -> Vec3 {
+    let deep = (-FLAT - at.y).max(0.0);
+    // It bulges to both sides, but not where the rim holds it.
+    let loose = smooth(0.255, 0.3, at.y.hypot(at.z));
+    let bulge = (smooth(-FLAT + 0.14, -FLAT, at.y) * 0.022 + deep * 0.12) * loose;
+    vec3(at.x + at.x.signum() * bulge, at.y.max(-FLAT), at.z)
+}
+
+/// Whether a box is in the way of an eye that looks at a spot.
+pub fn between(eye: Vec3, spot: Vec3, at: Vec3, turn: Quat, half: Vec3) -> bool {
+    /// How close to the line of sight is too close, in meters.
+    const ASIDE: f32 = 0.3;
+    let back = turn.inverse();
+    let from = back * (eye - at);
+    let way = back * (spot - eye);
+    let half = half + ASIDE;
+    let sides = [(-half - from) / way, (half - from) / way];
+    let enters = sides[0].min(sides[1]).max_element();
+    let leaves = sides[0].max(sides[1]).min_element();
+    enters.max(0.0) < leaves.min(1.0) && way.length() * enters.max(0.0) < way.length() - ASIDE * 2.0
+}
+
+pub fn show(world: &mut World, entity: Entity, seen: bool) {
     let seen = if seen {
         Visibility::Visible
     } else {
@@ -704,7 +779,7 @@ impl Shown {
         [from, to]: [&Shot; 2],
         part: f32,
         paint: Vec3,
-        (xray, strain): (bool, bool),
+        (xray, strain, hidden): (bool, bool, bool),
         paints: &Paints,
     ) {
         let address = |of: &Shot| std::sync::Arc::as_ptr(&of.moment).addr();
@@ -719,6 +794,7 @@ impl Shown {
             part: if still { 1.0 } else { part },
             xray,
             strain,
+            hidden,
         };
         if self.drawn.as_ref() == Some(&drawn) && self.braking == to.braking {
             return;
@@ -727,6 +803,9 @@ impl Shown {
         self.shots = Some([from.clone(), to.clone()]);
         let wear = &*to.wear;
         pose(&from.moment, &to.moment, part, &mut self.pose);
+        if hidden {
+            self.pose.at.y -= 500.0;
+        }
         let pose = &self.pose;
         place(world, self.root, pose.at, pose.turn);
         for (k, [wheel, caliper]) in self.wheels.iter().enumerate() {
@@ -737,7 +816,11 @@ impl Shown {
             place(world, *caliper, at, turn);
             show(world, *wheel, !wear.lost[k]);
             show(world, *caliper, !wear.lost[k]);
+            let flat = to.health.flat[k] && !wear.lost[k];
+            show(world, self.tires[k][1], flat);
+            show(world, self.tires[k][0], !flat && !wear.lost[k]);
         }
+        let panels = panels(self.coarse);
         let motor = lattice().motor.iter().map(|&k| k as usize);
         let count = lattice().motor.len() as f32;
         let mut middle = motor.clone().map(|k| pose.nodes[k]).sum::<Vec3>() / count;
@@ -769,7 +852,7 @@ impl Shown {
         let braking = to.braking;
         if braking != self.braking {
             self.braking = braking;
-            for ((entity, ..), panel) in self.panels.iter().zip(panels()) {
+            for ((entity, ..), panel) in self.panels.iter().zip(panels) {
                 if panel.piece.finish == Finish::Brakelight {
                     let dark = &paints.finishes[Finish::Brakelight as usize];
                     let paint = if braking { &paints.lit[1] } else { dark };
@@ -788,7 +871,7 @@ impl Shown {
         // Bent panels are many corners, so all cores help.
         let bent: Vec<(usize, Mesh)> = ComputeTaskPool::get()
             .scope(|scope| {
-                for (k, (panel, (.., fit))) in panels().iter().zip(&mut self.panels).enumerate() {
+                for (k, (panel, (.., fit))) in panels.iter().zip(&mut self.panels).enumerate() {
                     scope.spawn(async move {
                         panel.moved(frame, fit).then(|| (k, panel.fitted(frame)))
                     });

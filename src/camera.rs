@@ -51,6 +51,8 @@ enum Kind {
         turn: Quat,
         /// How far the edges of the screen lie to the side, one meter ahead.
         reach: Vec2,
+        /// How far it is from what it looks at.
+        back: f32,
     },
 }
 
@@ -76,10 +78,33 @@ impl Camera {
                 let back = orbit.distance / zoom * (1.0 / aspect).clamp(0.8, 1.25);
                 let eye = focus + turn * Vec3::Z * back;
                 let reach = Vec2::new(aspect, 1.0) * (FIELD_OF_VIEW / 2.0).tan();
-                Kind::Solid { eye, turn, reach }
+                Kind::Solid {
+                    eye,
+                    turn,
+                    reach,
+                    back,
+                }
             }
         };
         Self { size, kind }
+    }
+
+    /// Moves and turns the eye so that what it looks at is in the middle of what is left of the screen, once
+    /// `covered` is taken from its right and its bottom.
+    pub fn beside(mut self, covered: Vec2) -> Self {
+        if let Kind::Solid {
+            eye,
+            turn,
+            reach,
+            back,
+        } = &mut self.kind
+        {
+            let off = covered / self.size.max(Vec2::ONE) * *reach * *back;
+            *eye -= *turn * Vec3::Y * off.y;
+            // It turns aside instead of moving there, or it might end up behind something.
+            *turn = Quat::from_rotation_y(-(off.x / back.max(0.1)).atan()) * *turn;
+        }
+        self
     }
 
     /// The eye right in front of the plane z = 0, where it sees at least `half` to either side
@@ -94,6 +119,7 @@ impl Camera {
                 eye: Vec3::Z * back,
                 turn: Quat::IDENTITY,
                 reach,
+                back,
             },
         }
     }
@@ -107,6 +133,7 @@ impl Camera {
                 eye: sight.at,
                 turn: sight.turn,
                 reach: Vec2::new(aspect, 1.0) * (sight.field / 2.0).tan() / zoom,
+                back: 0.0,
             },
         }
     }
@@ -115,7 +142,9 @@ impl Camera {
     pub fn eye(&self) -> Option<(Vec3, Quat, f32)> {
         match self.kind {
             Kind::Flat { .. } => None,
-            Kind::Solid { eye, turn, reach } => Some((eye, turn, reach.y.atan() * 2.0)),
+            Kind::Solid {
+                eye, turn, reach, ..
+            } => Some((eye, turn, reach.y.atan() * 2.0)),
         }
     }
 
@@ -158,7 +187,9 @@ impl Camera {
                 self.size.x / 2.0 + at.x * scale,
                 self.size.y - at.y * scale,
             )),
-            Kind::Solid { eye, turn, reach } => {
+            Kind::Solid {
+                eye, turn, reach, ..
+            } => {
                 let at = turn.inverse() * (at - eye);
                 (at.z < -0.1).then(|| {
                     let side = at.truncate() / -at.z / reach;
@@ -179,7 +210,9 @@ impl Camera {
                 ),
                 along: Vec3::NEG_Z,
             },
-            Kind::Solid { eye, turn, reach } => {
+            Kind::Solid {
+                eye, turn, reach, ..
+            } => {
                 let side = (point / self.size * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
                 let ahead = (side * reach).extend(-1.0);
                 Ray {

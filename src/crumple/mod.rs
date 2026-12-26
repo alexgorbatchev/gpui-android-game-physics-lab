@@ -2,6 +2,8 @@
 
 pub mod car;
 pub mod drive;
+pub mod health;
 pub mod lattice;
+pub mod light;
 pub mod shell;
 pub mod soft;

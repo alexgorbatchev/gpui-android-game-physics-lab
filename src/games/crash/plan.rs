@@ -7,7 +7,10 @@ use bevy::math::{Quat, Vec3, vec3};
 
 use super::{
     road,
-    toys::{Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HEAD, Press, Tool, Toy},
+    toys::{
+        Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Press, Rush, Stack, Tool, Toy,
+        WEIGHT, Winch,
+    },
 };
 use crate::scene::{Body, Layer, Recipe, Scene, Shape, UNSEEN, Weld};
 
@@ -20,6 +23,9 @@ pub enum Stand {
     Cannon,
     Drop(Under),
     Press,
+    Winch,
+    Stack,
+    Pileup,
     Street,
     Wall,
     Pole,
@@ -52,6 +58,9 @@ impl Stand {
                 Self::Drop(Under::Posts),
             ]),
             Scene::Crusher => Self::Press,
+            Scene::Winch => Self::Winch,
+            Scene::Stack => Self::Stack,
+            Scene::Pileup => Self::Pileup,
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -60,10 +69,27 @@ impl Stand {
 
     /// Whether the player drives, rather than sets something on the car.
     pub fn drives(self) -> bool {
-        !matches!(
+        matches!(
             self,
-            Self::Punch | Self::Swing | Self::Hammer | Self::Cannon | Self::Drop(_) | Self::Press
+            Self::Street
+                | Self::Wall
+                | Self::Pole
+                | Self::Head
+                | Self::Side
+                | Self::Jump
+                | Self::Deck
+                | Self::Yard
         )
+    }
+
+    /// Whether there are so many cars that they can only be light ones.
+    pub fn crowded(self) -> bool {
+        matches!(self, Self::Stack | Self::Pileup)
+    }
+
+    /// Whether the cars must come apart, which light ones do not.
+    pub fn tears(self) -> bool {
+        self == Self::Winch
     }
 }
 
@@ -117,6 +143,10 @@ pub enum Prop {
     Cannon,
     Shot,
     Magnet,
+    /// A winch on wheels, what clamps the car to the ground for it, and what weighs on a stack.
+    Winch,
+    Clamp,
+    Weight,
     Bollard,
     /// What stands along a street.
     Street(Thing),
@@ -194,13 +224,18 @@ impl Plan {
                 | Prop::Hook
                 | Prop::Cannon
                 | Prop::Magnet
+                | Prop::Winch
+                | Prop::Weight
         );
         let mut body = Body::new(shape, at);
         body.turn = turn;
         body.density = density;
         body.fixed = !loose && !moved;
         body.guided = moved;
-        if matches!(prop, Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet) {
+        if matches!(
+            prop,
+            Prop::Stand | Prop::Hook | Prop::Cannon | Prop::Magnet | Prop::Winch | Prop::Clamp
+        ) {
             // Nothing runs into these.
             body.layer = Layer::Ghost;
         }
@@ -382,6 +417,74 @@ pub fn plan(stand: Stand) -> Plan {
             let half = vec3(2.16, 0.24, 2.56);
             let at = vec3(0.0, 5.0 + half.y, 0.25);
             plan.add(Prop::Crown, Shape::Cuboid(half), at, Quat::IDENTITY);
+        }
+        Stand::Winch => {
+            let shape = Shape::Cuboid(vec3(0.45, 0.6, 0.6));
+            let stand = plan.add(Prop::Winch, shape, Vec3::Y, Quat::IDENTITY);
+            plan.toy = Toy::Winch(Winch::new(stand));
+            for (x, z) in [(1.0, 0.8), (-1.0, 0.8), (1.0, -0.85), (-1.0, -0.85)] {
+                let turn = Quat::from_rotation_y(if x > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 });
+                let half = vec3(0.16, 0.15, 0.2);
+                let at = vec3(x, half.y, z);
+                plan.add(Prop::Clamp, Shape::Cuboid(half), at, turn);
+            }
+        }
+        Stand::Stack => {
+            for k in 0..4 {
+                plan.car(5.4 + k as f32 * 2.5, 0.0, 0.0, 0.0);
+            }
+            // Rails that keep it from sliding apart.
+            const HIGH: f32 = 4.6;
+            for (x, z) in [(1.2, 1.5), (1.2, -1.5), (0.7, 2.44), (0.7, -2.44)] {
+                for x in [x, -x] {
+                    let half = vec3(0.07, HIGH, 0.07);
+                    plan.add(
+                        Prop::Post,
+                        Shape::Cuboid(half),
+                        vec3(x, HIGH, z),
+                        Quat::IDENTITY,
+                    );
+                }
+            }
+            let up = Vec3::Y * HANGS;
+            let magnet = plan.add(Prop::Magnet, Shape::Wheel(0.12, 0.62), up, Quat::IDENTITY);
+            let weight = plan.add(Prop::Weight, Shape::Cuboid(WEIGHT), up, Quat::IDENTITY);
+            plan.toy = Toy::Stack(Stack::new(magnet, weight));
+        }
+        Stand::Pileup => {
+            // Two that came to a halt, a truck's load all over the road, and those who come.
+            plan.cars.clear();
+            plan.car(1.5, 0.0, 78.0, 0.9);
+            plan.car(-2.3, 0.0, 84.0, -0.25);
+            for lane in 0..2 {
+                for k in 0..4 {
+                    let x = [-1.9, 1.9][lane] + 0.3 * ((k * 7 + lane * 3) as f32).sin();
+                    let z = 46.0 - k as f32 * 13.0 - lane as f32 * 5.0;
+                    plan.car(x, 0.0, z, 0.0);
+                }
+            }
+            for side in [-1.0, 1.0] {
+                for k in 0..30 {
+                    let z = -12.0 + k as f32 * 4.05;
+                    plan.block(Prop::Concrete, side * 4.7, z, vec3(0.3, 0.42, 2.0), 0.0);
+                }
+            }
+            plan.block(Prop::Container, 1.2, 93.0, vec3(1.22, 1.3, 6.1), 0.55);
+            for (x, z) in [
+                (-0.6, 74.0),
+                (0.4, 81.6),
+                (-2.6, 77.5),
+                (3.2, 83.0),
+                (-3.4, 89.0),
+            ] {
+                plan.barrel(x, 0.0, z);
+            }
+            for (x, z) in [(-1.6, 80.0), (2.6, 74.5), (3.4, 80.2), (-3.3, 80.8)] {
+                let shape = Shape::Cuboid(Vec3::splat(0.4));
+                let turn = Quat::from_rotation_y(x + z);
+                plan.add(Prop::Crate, shape, vec3(x, 0.4, z), turn);
+            }
+            plan.toy = Toy::Rush(Rush::new());
         }
         Stand::Yard => {
             plan.rise(-9.0, 20.0, 2.2);

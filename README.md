@@ -16,7 +16,7 @@
 
 ![Elevators at noon, with its controls open, the lobby in the morning rush, the view from inside a car, the machine room and the building at night](docs/elevators.png)
 
-![Crash, with a punch, a wrecking ball, a drop on the nose, a wrecked nose up close, a street full of things to knock over and a wrecked car colored by how far it bent](docs/crash.png)
+![Crash, with a punched car whose door hangs open, a winch that tore a door off, a stack of cars under 20 tonnes, a pile-up, a wrecked nose up close and the damage report](docs/crash.png)
 
 ![Rolling a ball through the labyrinth, dice after a roll, marbles tossed in Fold, sand in the hourglass and the pinball table on an Android emulator](docs/toys.png)
 
@@ -36,15 +36,18 @@
   - **Chain reaction**: finish eighteen half-built machines with the parts on a shelf, then run them.
   - **Truck parking**: stand an 18-wheeler with a 53-foot trailer in ten bays, from a pull-through slot to a loading dock and a truck stop at night.
   - **Elevators**: run up to six lifts in a cut-open high-rise whose residents, office workers and guests live through a whole day. Leave it open or take on seven shifts.
-- **Nine ways to wreck a car**, on Rapier, Box3D or Avian. The car is a family SUV that bends, tears, sheds its wheels and breaks its windows where the forces are:
+- **Twelve ways to wreck a car**, on Rapier, Box3D or Avian. The car is a family SUV that bends, tears, sheds its wheels and breaks its windows where the forces are. Its doors, hood and hatch fly open, swing and tear off:
   - **Punch**, **Hammer** and **Cannon** hit it where you tap, at three strengths.
   - **Wrecking ball** swings at the spot you tap, or you pull it back by hand.
   - **Drop** lets go of it from 3, 6 or 12 meters, wheels down or on its nose, roof or side, over the ground, another car or posts.
   - **Crusher** presses it flat.
+  - **Winch** hooks on where you tap and pulls with up to 30 tonnes, until a door comes off or the car comes apart.
+  - **Stack** piles up five cars and lowers 20 tonnes on them.
+  - **Pile-up** sends eight cars into a blocked road at up to 120 km/h.
   - **Road** is a street to drive along, where signs, mailboxes, bins, lamp posts, a hydrant and a bagel stand break off.
   - **Crash test** has a wall, a pole, an oncoming car and a parked one, and **Stunts** a jump, the end of a high deck and a yard full of all of it.
 
-  A bar at the bottom rewinds the last 45 seconds to any moment, back and forth. Tap the car there to go up close. X-ray shows the structure and what gave, and Damage colors the panels by how far they bent.
+  A bar at the bottom rewinds the last 45 seconds to any moment, back and forth. Tap the car there to go up close. X-ray shows the structure and what gave, and Damage colors the panels by how far they bent. Report lists what broke and what that does: a leaking radiator overheats the engine, a bent wheel pulls to its side, torn metal cuts tires. It also switches to a light damage model for slow phones.
 - **Five toys for what a phone can feel**. Tilt it to roll a ball through six mazes. Flick or shake it to throw five realistic dice up at you. Fold a foldable a little, fast, to toss marbles at a star. Turn it over to run an hourglass again. Play pinball with both thumbs, and shove the phone to nudge the table. All of them tick in the hand when things knock together. The first three run on Rapier, Box3D and Avian, the others on Rapier and Box2D.
 - **Twenty-one scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, another machine, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
 - **Runs contraptions by themselves**: a hammer starts dominoes, and one thing leads to another through slides, gears, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on. There is one machine in 2D, for Rapier and Box2D, which takes over half a minute, and one in 3D, for Rapier, Box3D and Avian, which takes under 20 seconds.
@@ -106,7 +109,8 @@
 - In Chain reaction, the parts are only pictures while you plan. Run hands them to the engine, which moves the balls, dominoes and seesaws, while the app drives belts, fans, magnets and buckets.
 - In Truck parking, the engine moves the tractor and the trailer as two bodies on one joint and handles every collision. The app works out the grip of 18 tires, the air brakes, the motor and the fifth wheel, and applies them as pushes.
 - In Elevators, up to 2× speed the engine moves the cars, the counterweights and the pit buffers, and holds up the people and suitcases in one car. The app plans the trips, dispatches the cars and walks everybody else. Above 2× it moves the cars as well.
-- In Crash, the car is not the engine's. The app has a solver of its own for it: about 2,200 points of mass joined by 21,000 beams, with a stiff cabin, soft ends, an engine and a suspension. Each beam stretches, stays bent past its limit and snaps past the next. It takes 1,020 steps a second, and 3,060 in a collision. The body panels follow the points. The structure is tuned to fold as far as cars do in crash tests: into a wall at 56 km/h by about half a meter, with 40 g in a whole cabin. It is no substitute for one. The physics engine moves everything else, such as signs, barrels, crates, lost wheels and cannonballs, and the two push each other. The app moves the glove, the hammer, the wrecking ball and the press.
+- In Crash, the car is not the engine's. The app has a solver of its own for it: about 2,200 points of mass joined by 21,000 beams, with a stiff cabin, soft ends, an engine and a suspension. Each beam stretches, stays bent past its limit and snaps past the next. It takes 1,020 steps a second, and 3,060 in a collision. Some beams only pull or only push, so a door leans on its frame, turns on its hinges and stops at its strap. The body panels follow the points. The structure is tuned to fold as far as cars do in crash tests: into a wall at 56 km/h by about half a meter, with 40 g in a whole cabin. It is no substitute for one. The physics engine moves everything else, such as signs, barrels, crates, lost wheels and cannonballs, and the two push each other. The app moves the glove, the hammer, the wrecking ball, the press, the winch and the crane.
+- Stack and Pile-up use a second, light model, which every other scene but Winch can use as well. It moves a car as one stiff body and pushes in the points around a hit until they bear it. A whole pile-up then takes less work than one full car. Nothing but the wheels comes off.
 - The car drives like a family SUV of about 2013. It weighs 1,620 kg and has a 2.5 liter engine, an automatic with six gears, and drive to the rear wheels when the front ones slip. It has anti-lock brakes, traction control and stability control. It gets to 100 km/h in 10 seconds, and stops from there in about 40 meters.
 - Its windows are glass and not soft panels. A side window stays whole until it is bent, struck or torn from its frame, and then it falls to crumbs at once. The windshield cracks where it is hit and holds together, as laminated glass does.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The app adds the throw of a flick and keeps the dice on the screen. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.
@@ -163,7 +167,7 @@ gpui-android-game-physics-lab box3d wrecking
 | Scene, 2D | `pile`, `machine`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
 | Scene, 3D | `heap`, `contraption`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
 | Game | `siege`, `golf`, `tower`, `space`, `flight`, `span` (Bridge builder), `construction`, `workshop` (Free build), `gadgets` (Chain reaction), `parking`, `elevators` (Rapier, Box3D, Avian), `race` (Rapier, Box3D) | |
-| Crash | `punch`, `swing` (Wrecking ball), `hammer`, `cannon`, `drop`, `crusher`, `street` (Road), `crash` (Crash test), `stunts` (Rapier, Box3D, Avian) | |
+| Crash | `punch`, `swing` (Wrecking ball), `hammer`, `cannon`, `drop`, `crusher`, `winch`, `stack`, `pileup` (Pile-up), `street` (Road), `crash` (Crash test), `stunts` (Rapier, Box3D, Avian) | |
 | Toy | `labyrinth`, `dice`, `fold` (Rapier, Box3D, Avian), `hourglass`, `pinball` (Rapier, Box2D) | |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
@@ -174,6 +178,7 @@ Everything else is in the tweak panel and returns to its defaults when the app r
 - [Rapier](https://rapier.rs), [Box2D and Box3D](https://box2d.org) through `boxdd` and `boxddd`, [Avian](https://github.com/avianphysics/avian) and [Bevy](https://bevy.org).
 - [Ely GPUI Components](https://github.com/ELY-Open-Source/Ely-GPUI-Components) for the controls.
 - [Deux Chevaux](https://github.com/markldn/deux-chevaux) by markldn, whose soft-body car the solver in `src/crumple` is ported from, under [MIT](src/crumple/LICENSE-DEUX-CHEVAUX).
+- [threepipe](https://github.com/repalash/threepipe) by Palash Bansal, whose vehicle damage the light model in `src/crumple/light.rs` is based on, under [Apache-2.0](src/crumple/LICENSE-THREEPIPE).
 - ["Hyundai ix35 (Tucson)"](https://sketchfab.com/3d-models/e239ad27c5854f4189fe467ffb1ec303) by savelliy07, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [What was changed](assets/car/README.md).
 
 # License

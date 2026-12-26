@@ -2103,6 +2103,8 @@ const ACT: usize = 1;
 const XRAY: usize = 3;
 const STRAIN: usize = 4;
 const TILT: usize = 6;
+const REPORT: usize = 7;
+const WEIGH: usize = 8;
 const POWER: usize = 10;
 
 /// Holds the throttle until the car hit something.
@@ -2180,6 +2182,30 @@ fn wreck(driver: Hand, level: isize, keys: &[usize]) -> anyhow::Result<()> {
     })
 }
 
+/// Goes close to the nose of a wrecked car, from the front.
+fn nose(driver: Hand, level: isize) -> anyhow::Result<()> {
+    wrecked(driver, level, &[], true, 8.0)?;
+    with(driver, |lab| {
+        lab.sim.wind(Wind::To(1000.0));
+        // Around to the front.
+        lab.press(Vec2::new(380.0, 300.0));
+        for k in 0..20 {
+            lab.drag(Vec2::new(380.0 - k as f32 * 9.0, 300.0));
+        }
+        lab.release();
+    })?;
+    play(driver, 60)?;
+    with(driver, |lab| {
+        let spot = lab.sim.view(1.0).0 + Vec3::new(0.0, 0.1, 1.2);
+        if let Some(at) = lab.shown(spot) {
+            lab.press(at);
+            lab.release();
+        }
+    })?;
+    play(driver, 90)?;
+    whole(driver)
+}
+
 /// Goes on until something hits hard, and then for `after` seconds of the screen.
 fn wrecked(
     driver: Hand,
@@ -2198,6 +2224,28 @@ fn wrecked(
     whole(driver)
 }
 
+/// Taps what is at `spot` in the scene.
+fn tapped(driver: Hand, spot: Vec3) -> anyhow::Result<()> {
+    play(driver, 40)?;
+    with(driver, |lab| {
+        if let Some(at) = lab.shown(spot) {
+            lab.press(at);
+            lab.release();
+        }
+    })
+}
+
+/// Puts all cars of the stack on it.
+fn piled(driver: Hand) -> anyhow::Result<()> {
+    wreck(driver, 0, &[])?;
+    with(driver, |lab| {
+        for _ in 0..4 {
+            lab.sim.strike(ACT);
+            onward(lab, 4.4, false, false);
+        }
+    })
+}
+
 /// Cars that crumple: every machine that wrecks one, the road, and the tests.
 fn crashes() -> Vec<Shot> {
     use Engine::Rapier3d;
@@ -2209,6 +2257,15 @@ fn crashes() -> Vec<Shot> {
     let drive = |name, window: Vec2, setup, level, after| {
         shot(name, window, Rapier3d, setup, move |driver| {
             wrecked(driver, level, &[], true, after)
+        })
+    };
+    // Without a pause when something hits.
+    let long = |name, setup, keys: &'static [usize], after| {
+        shot(name, PHONE, Rapier3d, setup, move |driver| {
+            wreck(driver, 0, keys)?;
+            with(driver, |lab| onward(lab, after, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
         })
     };
     let start = |name, setup, level| {
@@ -2247,6 +2304,42 @@ fn crashes() -> Vec<Shot> {
             play(driver, 2)?;
             whole(driver)
         }),
+        start("winch", Setup::Winch, 0),
+        long("winch-pull", Setup::Winch, &[POWER + 2, ACT], 3.4),
+        long("winch-off", Setup::Winch, &[POWER + 2, ACT], 9.0),
+        start("stack", Setup::Stack, 0),
+        shot("stack-high", PHONE, Rapier3d, Setup::Stack, |driver| {
+            piled(driver)?;
+            play(driver, 90)?;
+            whole(driver)
+        }),
+        shot("stack-flat", PHONE, Rapier3d, Setup::Stack, |driver| {
+            piled(driver)?;
+            with(driver, |lab| {
+                lab.sim.strike(WEIGH);
+                onward(lab, 6.0, false, false);
+            })?;
+            play(driver, 90)?;
+            whole(driver)
+        }),
+        start("pileup", Setup::Pileup, 0),
+        long("pileup-first", Setup::Pileup, &[POWER + 2, ACT], 3.0),
+        long("pileup-after", Setup::Pileup, &[POWER + 2, ACT], 12.0),
+        long("pileup-xray", Setup::Pileup, &[POWER + 1, ACT, XRAY], 6.0),
+        shot("winch-roof", PHONE, Rapier3d, Setup::Winch, |driver| {
+            wreck(driver, 0, &[POWER + 2])?;
+            tapped(driver, Vec3::new(0.62, 1.45, -0.3))?;
+            with(driver, |lab| onward(lab, 5.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("winch-wheel", PHONE, Rapier3d, Setup::Winch, |driver| {
+            wreck(driver, 0, &[POWER + 1])?;
+            tapped(driver, Vec3::new(0.8, 0.85, 1.3))?;
+            with(driver, |lab| onward(lab, 5.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
         start("road", Setup::Street, 0),
         shot("road-drive", PHONE, Rapier3d, Setup::Street, |driver| {
             wreck(driver, 0, &[])?;
@@ -2264,6 +2357,59 @@ fn crashes() -> Vec<Shot> {
             wreck(driver, 0, &[])?;
             with(driver, |lab| curbed(lab, 5.3))?;
             play(driver, 2)?;
+            whole(driver)
+        }),
+        shot("crash-report", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wrecked(driver, 0, &[], true, 8.0)?;
+            with(driver, |lab| lab.sim.strike(REPORT))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("crash-body", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wrecked(driver, 0, &[], true, 8.0)?;
+            with(driver, |lab| {
+                lab.sim.strike(REPORT);
+                lab.sim.turn(panel::TAB, 1.0);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot(
+            "crash-report-open",
+            OPEN,
+            Rapier3d,
+            Setup::Crash,
+            |driver| {
+                wrecked(driver, 0, &[], true, 8.0)?;
+                with(driver, |lab| lab.sim.strike(REPORT))?;
+                play(driver, 40)?;
+                whole(driver)
+            },
+        ),
+        shot("pileup-open", OPEN, Rapier3d, Setup::Pileup, |driver| {
+            wreck(driver, 0, &[POWER + 1, ACT])?;
+            with(driver, |lab| onward(lab, 9.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("crash-model", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wreck(driver, 0, &[REPORT])?;
+            with(driver, |lab| {
+                lab.sim.turn(panel::TAB, 2.0);
+                lab.sim.turn(0, 1.0);
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("crash-light", PHONE, Rapier3d, Setup::Crash, |driver| {
+            wreck(driver, 0, &[])?;
+            with(driver, |lab| lab.sim.turn(0, 1.0))?;
+            play(driver, 5)?;
+            with(driver, |lab| {
+                onward(lab, 15.0, true, true);
+                onward(lab, 8.0, false, false);
+            })?;
+            play(driver, 60)?;
             whole(driver)
         }),
         start("crash", Setup::Crash, 0),
@@ -2307,26 +2453,13 @@ fn crashes() -> Vec<Shot> {
             whole(driver)
         }),
         shot("crash-nose", PHONE, Rapier3d, Setup::Crash, |driver| {
-            wrecked(driver, 0, &[], true, 8.0)?;
-            with(driver, |lab| {
-                lab.sim.wind(Wind::To(1000.0));
-                // Around to the front.
-                lab.press(Vec2::new(380.0, 300.0));
-                for k in 0..20 {
-                    lab.drag(Vec2::new(380.0 - k as f32 * 9.0, 300.0));
-                }
-                lab.release();
-            })?;
-            play(driver, 60)?;
-            with(driver, |lab| {
-                let spot = lab.sim.view(1.0).0 + Vec3::new(0.0, 0.1, 1.2);
-                if let Some(at) = lab.shown(spot) {
-                    lab.press(at);
-                    lab.release();
-                }
-            })?;
-            play(driver, 90)?;
-            whole(driver)
+            nose(driver, 0)
+        }),
+        shot("crash-nose-pole", PHONE, Rapier3d, Setup::Crash, |driver| {
+            nose(driver, 1)
+        }),
+        shot("crash-nose-head", PHONE, Rapier3d, Setup::Crash, |driver| {
+            nose(driver, 2)
         }),
         clip("punching", Setup::Punch, 0, &[POWER + 2]),
         clip("swinging", Setup::Swing, 0, &[POWER + 2]),
@@ -2334,6 +2467,33 @@ fn crashes() -> Vec<Shot> {
         clip("firing", Setup::Cannon, 0, &[POWER + 2]),
         clip("dropping", Setup::Drop, 0, &[POWER + 1, TILT]),
         clip("crushing", Setup::Crusher, 0, &[]),
+        shot("winching", PHONE, Rapier3d, Setup::Winch, |driver| {
+            wreck(driver, 0, &[POWER + 2])?;
+            play(driver, 40)?;
+            film(driver, "winching", 13.0, |lab, t| {
+                if t == 0.0 {
+                    lab.sim.strike(ACT);
+                } else if (7.0..7.02).contains(&t)
+                    && let Some(at) = lab.shown(Vec3::new(0.62, 1.45, -0.3))
+                {
+                    lab.press(at);
+                    lab.release();
+                }
+            })
+        }),
+        shot("crushing-stack", PHONE, Rapier3d, Setup::Stack, |driver| {
+            wreck(driver, 0, &[])?;
+            play(driver, 40)?;
+            film(driver, "crushing-stack", 17.0, |lab, t| {
+                if t < 11.0 {
+                    // Nothing happens while the crane is at work.
+                    lab.sim.strike(ACT);
+                } else if (11.6..11.62).contains(&t) {
+                    lab.sim.strike(WEIGH);
+                }
+            })
+        }),
+        clip("piling", Setup::Pileup, 0, &[POWER + 1]),
         shot("leaping", PHONE, Rapier3d, Setup::Stunts, |driver| {
             wreck(driver, 0, &[])?;
             film(driver, "leaping", 11.0, |lab, _| floor_it(lab))

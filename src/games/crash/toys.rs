@@ -1,12 +1,13 @@
 //! Machines that wreck a car while it stands there: a fist and a mallet on wheels, a wrecking
-//! ball on a crane, a cannon, a crane that drops the car, and a press.
+//! ball on a crane, a cannon, a crane that drops the car, a press, a winch, and a crane that
+//! stacks cars. And the drivers of a pile-up, who do it themselves.
 
 use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3, vec3};
 
 use super::plan::{HIGH, LOW};
-use crate::crumple::car::Car;
+use crate::crumple::car::{Car, Tow};
 
 /// How far a car reaches to its sides, up and to its ends, from the middle of its floor.
 pub const SIZE: Vec3 = vec3(0.93, 1.7, 2.2);
@@ -631,6 +632,365 @@ impl Press {
     }
 }
 
+/// How hard a winch pulls, in tonnes, and that in newtons.
+pub const TONNES: [f32; 3] = [1.0, 5.0, 30.0];
+const TONNE: f32 = 9_810.0;
+/// How far from the car it stands, how fast it reels in, in m/s, and how long it takes to pull
+/// as hard as it can.
+const AWAY: f32 = 6.5;
+const REEL: f32 = 0.9;
+const RAMP: f32 = 2.4;
+
+#[derive(Clone, Copy, Debug)]
+enum Haul {
+    Rest,
+    Roll(Glide, Aim),
+    /// The hook flies to the car, or back again.
+    Throw(f32, Vec3),
+    Pull(f32),
+    Back(f32, Vec3),
+}
+
+/// A winch on wheels that hooks on to the car, which is clamped to the ground, and pulls.
+#[derive(Clone, Copy, Debug)]
+pub struct Winch {
+    pub stand: usize,
+    foot: Vec3,
+    faces: f32,
+    haul: Haul,
+    /// Where the hook is.
+    pub hook: Vec3,
+    pub power: usize,
+    /// How hard it pulls, in newtons, and the hardest that it did.
+    pub pull: f32,
+    pub peak: f32,
+}
+
+impl Winch {
+    pub fn new(stand: usize) -> Self {
+        let mut winch = Self {
+            stand,
+            foot: vec3(6.6, 0.95, 1.6),
+            faces: -PI / 2.0,
+            haul: Haul::Rest,
+            hook: Vec3::ZERO,
+            power: 1,
+            pull: 0.0,
+            peak: 0.0,
+        };
+        winch.hook = winch.drum();
+        winch
+    }
+
+    pub fn place(&self) -> (Vec3, Quat) {
+        (self.foot, Quat::from_rotation_y(self.faces))
+    }
+
+    /// Where the cable leaves it.
+    pub fn drum(&self) -> Vec3 {
+        self.foot + self.place().1 * vec3(0.0, 0.0, 0.42)
+    }
+
+    pub fn strike(&mut self, aim: Aim, middle: Vec3) {
+        if matches!(self.haul, Haul::Rest) {
+            let to = (aim.at - aim.way * AWAY).with_y(self.foot.y);
+            let faces = turned(aim.way);
+            let glide = Glide::new(self.foot, self.faces, to, faces, middle);
+            self.haul = Haul::Roll(glide, aim);
+            self.peak = 0.0;
+        }
+    }
+
+    pub fn pulls(&self) -> bool {
+        matches!(self.haul, Haul::Pull(_))
+    }
+
+    pub fn rests(&self) -> bool {
+        matches!(self.haul, Haul::Rest | Haul::Back(..))
+    }
+
+    /// Whether it pulls as hard as it can, and the car holds.
+    pub fn stalls(&self) -> bool {
+        matches!(self.haul, Haul::Pull(time) if time > RAMP + 1.2)
+            && self.pull > TONNES[self.power] * TONNE * 0.96
+    }
+
+    pub fn let_go(&mut self) {
+        if self.pulls() {
+            self.haul = Haul::Back(0.0, self.hook);
+        }
+    }
+
+    fn step(&mut self, car: &mut Car, dt: f32) {
+        /// How long the hook takes to the car.
+        const FLIES: f32 = 0.4;
+        let drum = self.drum();
+        match &mut self.haul {
+            Haul::Rest => self.hook = drum,
+            Haul::Roll(glide, aim) => {
+                let (at, faces, there) = glide.go(dt);
+                let aim = *aim;
+                (self.foot, self.faces) = (at, faces);
+                self.hook = self.drum();
+                if there {
+                    self.haul = Haul::Throw(0.0, aim.at);
+                }
+            }
+            Haul::Throw(time, to) => {
+                *time += dt / FLIES;
+                let share = time.min(1.0);
+                let to = *to;
+                self.hook = drum.lerp(to, share) + Vec3::Y * (share * PI).sin() * 0.7;
+                if share >= 1.0 {
+                    car.wake();
+                    car.tow = Some(Tow {
+                        nodes: car.grab(to),
+                        to: drum,
+                        long: 0.0,
+                        most: 0.0,
+                        pull: 0.0,
+                    });
+                    self.hook = car.hook().unwrap_or(to);
+                    if let Some(tow) = &mut car.tow {
+                        tow.long = self.hook.distance(drum);
+                    }
+                    self.haul = Haul::Pull(0.0);
+                }
+            }
+            Haul::Pull(time) => {
+                *time += dt;
+                let share = (*time / RAMP).min(1.0);
+                self.hook = car.hook().unwrap_or(self.hook);
+                if let Some(tow) = &mut car.tow {
+                    tow.most = TONNES[self.power] * TONNE * share;
+                    self.pull = tow.pull;
+                    self.peak = self.peak.max(self.pull);
+                    // It stalls once it pulls as hard as it can.
+                    if tow.pull < tow.most * 0.97 {
+                        tow.long = (tow.long - REEL * dt).max(0.0);
+                    }
+                    if self.hook.distance(drum) < 1.5 {
+                        self.haul = Haul::Back(0.0, self.hook);
+                    }
+                }
+            }
+            Haul::Back(time, from) => {
+                car.tow = None;
+                self.pull = 0.0;
+                *time += dt / FLIES / 1.5;
+                self.hook = from.lerp(drum, time.min(1.0));
+                if *time >= 1.0 {
+                    self.haul = Haul::Rest;
+                }
+            }
+        }
+    }
+}
+
+/// Where the cars of the stack go, how high the weight hangs over that, and half its size.
+pub const HANGS: f32 = 10.6;
+pub const WEIGHT: Vec3 = vec3(0.95, 0.45, 2.0);
+
+#[derive(Clone, Copy, Debug)]
+enum Load {
+    Hangs,
+    Falls,
+    Rises,
+}
+
+/// A crane that puts cars on top of each other, and a weight that comes down on them.
+#[derive(Clone, Copy, Debug)]
+pub struct Stack {
+    pub magnet: usize,
+    /// Which car it carries, how long it has, and from where.
+    carries: Option<(usize, f32, Vec3, Quat)>,
+    /// How many of the cars are on the stack or on their way.
+    pub count: usize,
+    pub weight: Mover,
+    load: Load,
+    at: Vec3,
+}
+
+impl Stack {
+    pub fn new(magnet: usize, weight: usize) -> Self {
+        Self {
+            magnet,
+            carries: None,
+            count: 1,
+            weight: Mover {
+                body: weight,
+                at: Vec3::Y * HANGS,
+                turn: Quat::IDENTITY,
+                velocity: Vec3::ZERO,
+                mass: 20_000.0,
+                loose: false,
+            },
+            load: Load::Hangs,
+            at: vec3(3.4, HANGS, 0.0),
+        }
+    }
+
+    pub fn hangs(&self) -> bool {
+        matches!(self.load, Load::Hangs)
+    }
+
+    /// Whether another car can go on it.
+    pub fn takes(&self, cars: usize) -> bool {
+        self.count < cars && self.carries.is_none() && self.hangs()
+    }
+
+    pub fn add(&mut self, cars: &[Car]) {
+        if self.takes(cars.len()) {
+            let car = &cars[self.count];
+            self.carries = Some((self.count, 0.0, car.at, car.turn));
+            self.count += 1;
+        }
+    }
+
+    pub fn weigh(&mut self) {
+        self.load = match self.load {
+            Load::Hangs if self.carries.is_none() => Load::Falls,
+            Load::Falls => Load::Rises,
+            load => load,
+        };
+    }
+
+    fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) {
+        /// How long the way of a car takes, in seconds.
+        const LONG: f32 = 2.6;
+        let weight = &mut self.weight;
+        weight.loose = matches!(self.load, Load::Falls);
+        match self.load {
+            Load::Hangs => weight.velocity = Vec3::ZERO,
+            Load::Falls => {
+                // The cable brakes it, or it would hit like a bomb.
+                let least = -3.2;
+                weight.velocity = Vec3::Y * (weight.velocity.y - gravity * dt).max(least);
+            }
+            Load::Rises => weight.velocity = Vec3::Y * 2.6,
+        }
+        let Some((which, time, from, turn)) = &mut self.carries else {
+            let away = vec3(3.4, HANGS, 0.0);
+            self.at += (away - self.at) * (1.0 - (-dt * 1.8).exp());
+            return;
+        };
+        let which = *which;
+        *time += dt / LONG;
+        let top = cars[..which]
+            .iter()
+            .map(|car| {
+                let (_, high) = car.reach();
+                high.y
+            })
+            .fold(0.0, f32::max);
+        let ease = |share: f32| {
+            let share = share.clamp(0.0, 1.0);
+            share * share * (3.0 - 2.0 * share)
+        };
+        let high = top + 0.5;
+        // Up first, and then over the others.
+        let up = ease(*time * 2.4);
+        let over = ease((*time - 0.3) / 0.6);
+        let to = vec3(0.0, high, 0.0);
+        let mut at = from.lerp(to, over);
+        at.y = ease_between(from.y, high.max(2.4), high, up, over);
+        // Every other one the other way around.
+        let faces = Quat::from_rotation_y(if which % 2 == 1 { PI } else { 0.0 } + 0.02);
+        let turn = turn.slerp(faces, over);
+        let car = &mut cars[which];
+        car.carry(at, turn);
+        car.asleep = true;
+        self.at = at + Vec3::Y * (SIZE.y + 0.12);
+        if *time >= 1.0 {
+            car.wake();
+            self.carries = None;
+        }
+    }
+
+    fn after(&mut self, at: Vec3, velocity: Vec3) {
+        let weight = &mut self.weight;
+        // Its rails keep it level and in line.
+        weight.at.y = at.y.max(WEIGHT.y);
+        weight.velocity = Vec3::Y * velocity.y;
+        if matches!(self.load, Load::Rises) && weight.at.y >= HANGS {
+            weight.at.y = HANGS;
+            self.load = Load::Hangs;
+        }
+    }
+}
+
+/// From `from` up to `most` and then down to `to`.
+fn ease_between(from: f32, most: f32, to: f32, up: f32, over: f32) -> f32 {
+    ease(ease(from, most, up), to, over * over)
+}
+
+/// How fast the cars of a pile-up go, in km/h.
+pub const SPEEDS: [f32; 3] = [50.0, 80.0, 120.0];
+/// How many cars there are on the road at most.
+pub const DRIVERS: usize = 12;
+
+/// Drivers who see the car ahead stop too late.
+#[derive(Clone, Copy, Debug)]
+pub struct Rush {
+    pub power: usize,
+    pub gone: bool,
+    /// How long each one has seen it for.
+    alarm: [f32; DRIVERS],
+}
+
+impl Rush {
+    pub fn new() -> Self {
+        Self {
+            power: 1,
+            gone: false,
+            alarm: [0.0; DRIVERS],
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        for car in cars.iter_mut().filter(|car| (car.turn * Vec3::Z).z > 0.98) {
+            car.push(car.turn * Vec3::Z * (SPEEDS[self.power] / 3.6));
+        }
+    }
+
+    fn step(&mut self, cars: &mut [Car], dt: f32) {
+        if !self.gone {
+            return;
+        }
+        let fast = SPEEDS[self.power] / 3.6;
+        let seen: Vec<(Vec3, f32)> = cars.iter().map(|car| (car.at, car.speed())).collect();
+        for (k, car) in cars.iter_mut().enumerate() {
+            let own = seen[k];
+            if (car.turn * Vec3::Z).z < 0.98 && own.1 < 1.0 || car.jolt > 12.0 {
+                car.stick = bevy::math::Vec2::ZERO;
+                continue;
+            }
+            let ahead = seen.iter().enumerate().filter(|&(j, other)| {
+                j != k && other.0.z > own.0.z && (other.0.x - own.0.x).abs() < 1.7
+            });
+            let near = ahead.min_by(|a, b| a.1.0.z.total_cmp(&b.1.0.z));
+            let alarms = near.is_some_and(|(_, other)| {
+                let gap = other.0.z - own.0.z - 4.4;
+                other.1 < own.1 - 2.5 && gap < own.1 * 2.2
+            });
+            if alarms || self.alarm[k] > 0.0 {
+                self.alarm[k] += dt;
+            }
+            // Some look at their phones.
+            let late = 0.45 + 0.75 * ((k as f32 * 0.618) % 1.0);
+            let pedal = if self.alarm[k] > late {
+                if own.1 > 1.0 { -1.0 } else { 0.0 }
+            } else {
+                ((fast - own.1) * 0.4).clamp(0.0, 1.0)
+            };
+            car.stick = bevy::math::Vec2::new(0.0, pedal);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Toy {
     None,
@@ -639,16 +999,22 @@ pub enum Toy {
     Cannon(Cannon),
     Drop(Drop),
     Press(Press),
+    Winch(Winch),
+    Stack(Stack),
+    Rush(Rush),
 }
 
 impl Toy {
-    /// Goes on before the car does. Gives where a shot starts and how fast.
-    pub fn step(&mut self, car: &mut Car, dt: f32, gravity: f32) -> Option<(Vec3, Vec3)> {
+    /// Goes on before the cars do. Gives where a shot starts and how fast.
+    pub fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) -> Option<(Vec3, Vec3)> {
         match self {
             Self::Arm(arm) => arm.step(dt),
             Self::Crane(crane) => crane.step(dt, gravity),
             Self::Cannon(cannon) => return cannon.step(dt, gravity),
-            Self::Drop(drop) => drop.step(car, dt, false),
+            Self::Drop(drop) => drop.step(&mut cars[0], dt, false),
+            Self::Winch(winch) => winch.step(&mut cars[0], dt),
+            Self::Stack(stack) => stack.step(cars, dt, gravity),
+            Self::Rush(rush) => rush.step(cars, dt),
             Self::None | Self::Press(_) => {}
         }
         None
@@ -656,8 +1022,20 @@ impl Toy {
 
     /// Gets the car where it starts.
     pub fn begin(&mut self, car: &mut Car) {
-        if let Self::Drop(drop) = self {
-            drop.step(car, 0.01, true);
+        match self {
+            Self::Drop(drop) => drop.step(car, 0.01, true),
+            Self::Winch(_) => {
+                car.clamp();
+            }
+            _ => {}
+        }
+    }
+
+    /// Where the hook of a winch is.
+    pub fn hook(&self) -> Vec3 {
+        match self {
+            Self::Winch(winch) => winch.hook,
+            _ => Vec3::ZERO,
         }
     }
 
@@ -665,6 +1043,7 @@ impl Toy {
         match self {
             Self::Arm(arm) => Some(&arm.head),
             Self::Crane(crane) => Some(&crane.ball),
+            Self::Stack(stack) => Some(&stack.weight),
             _ => None,
         }
     }
@@ -675,13 +1054,17 @@ impl Toy {
             Self::Arm(arm) => arm.after(at, velocity, touched, dt),
             Self::Crane(crane) => crane.after(at, velocity),
             Self::Press(press) => press.after(dt),
+            Self::Stack(stack) => stack.after(at, velocity),
             _ => {}
         }
     }
 
     /// Whether the player may tap the car to hit it.
     pub fn aims(&self) -> bool {
-        matches!(self, Self::Arm(_) | Self::Crane(_) | Self::Cannon(_))
+        matches!(
+            self,
+            Self::Arm(_) | Self::Crane(_) | Self::Cannon(_) | Self::Winch(_)
+        )
     }
 
     pub fn strike(&mut self, aim: Aim, middle: Vec3) {
@@ -689,6 +1072,7 @@ impl Toy {
             Self::Arm(arm) => arm.strike(aim, middle),
             Self::Crane(crane) => crane.strike(aim, middle),
             Self::Cannon(cannon) => cannon.strike(aim, middle),
+            Self::Winch(winch) => winch.strike(aim, middle),
             _ => {}
         }
     }
@@ -699,6 +1083,8 @@ impl Toy {
             Self::Arm(arm) => Some(&mut arm.power),
             Self::Crane(crane) => Some(&mut crane.power),
             Self::Cannon(cannon) => Some(&mut cannon.power),
+            Self::Winch(winch) => Some(&mut winch.power),
+            Self::Rush(rush) => Some(&mut rush.power),
             _ => None,
         }
     }
@@ -709,6 +1095,7 @@ impl Toy {
             Self::Arm(arm) => matches!(arm.phase, Phase::Roll(_)),
             Self::Crane(crane) => matches!(crane.swing, Swing::Hauled(_)),
             Self::Cannon(cannon) => cannon.roll.is_some(),
+            Self::Winch(winch) => matches!(winch.haul, Haul::Roll(..) | Haul::Throw(..)),
             _ => false,
         }
     }
@@ -727,7 +1114,15 @@ impl Toy {
     /// Where its bodies belong now.
     pub fn places(&self) -> Vec<(usize, Vec3, Quat)> {
         match self {
-            Self::None => Vec::new(),
+            Self::None | Self::Rush(_) => Vec::new(),
+            Self::Winch(winch) => {
+                let (at, turn) = winch.place();
+                vec![(winch.stand, at, turn)]
+            }
+            Self::Stack(stack) => vec![
+                (stack.magnet, stack.at, Quat::IDENTITY),
+                (stack.weight.body, stack.weight.at, Quat::IDENTITY),
+            ],
             Self::Arm(arm) => {
                 let (at, turn) = arm.place();
                 vec![

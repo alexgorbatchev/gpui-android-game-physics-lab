@@ -22,17 +22,20 @@ use plan::{Plan, Plant, Under, plan};
 pub use road::{CROSS, CROSSING, HOMES, ROAD, WALK, YARD};
 pub use tape::View;
 use tape::{Moment, Tape};
-use toys::{Aim, HEIGHTS, SHOT, SIZE, TILTS, Tool, Toy};
+pub use toys::SIZE;
+use toys::{Aim, HEIGHTS, SHOT, TILTS, Tool, Toy};
 
 use super::{Field, Game, Hud, Key, Reach, Reel, Sign, Tip, Touch, Wind};
 use crate::{
     camera::Orbit,
     crumple::{
         car::{self, Car},
+        health,
         lattice::{TIRE, TREAD},
         shell::Finish,
         soft::{Block, Form},
     },
+    panel::{self, Panel, Row},
     scene::{Body, Dice, Layer, Recipe, Scene, Shape},
 };
 
@@ -43,6 +46,10 @@ const XRAY: usize = 3;
 const STRAIN: usize = 4;
 const BRAKE: usize = 5;
 const TILT: usize = 6;
+const REPORT: usize = 7;
+const WEIGH: usize = 8;
+/// In the panel: which model the cars follow.
+const MODEL: usize = 0;
 /// The first of three.
 const POWER: usize = 10;
 
@@ -101,6 +108,10 @@ pub struct Crash {
     /// Shows what holds the car together instead of its panels, or how far these are bent.
     pub xray: bool,
     pub strain: bool,
+    /// The cars only dent, instead of being worked out as a whole.
+    light: bool,
+    /// Which tab of the report is open.
+    report: Option<usize>,
     toy: Toy,
     plants: Vec<Plant>,
     /// Which bodies the player's car ran into.
@@ -138,6 +149,8 @@ pub struct Crash {
     reach: Option<f32>,
     /// The car and the node on it that the eye is close to.
     closeup: Option<(usize, usize)>,
+    /// The car that the report is about.
+    told: usize,
     /// The last knock: how fast the car went, in km/h, and how hard it was, in g.
     impact: Option<(f32, f32)>,
     fresh: bool,
@@ -146,7 +159,7 @@ pub struct Crash {
 
 pub fn build(scene: Scene, level: usize) -> (Recipe, Box<dyn Game>) {
     let stand = Stand::of(scene, level);
-    let (recipe, crash) = Crash::new(scene, level, plan(stand));
+    let (recipe, crash) = Crash::new(scene, level, plan(stand), false);
     (recipe, Box::new(crash))
 }
 
@@ -190,7 +203,7 @@ fn hull(car: &Car) -> Block {
 }
 
 impl Crash {
-    fn new(scene: Scene, level: usize, plan: Plan) -> (Recipe, Self) {
+    fn new(scene: Scene, level: usize, plan: Plan, light: bool) -> (Recipe, Self) {
         let Plan {
             recipe,
             props,
@@ -198,10 +211,13 @@ impl Crash {
             mut toy,
             plants,
         } = plan;
-        let mut cars: Vec<Car> = cars
-            .into_iter()
-            .map(|(at, turn)| Car::new(at, turn))
-            .collect();
+        let stand = Stand::of(scene, level);
+        let make = if stand.crowded() || light && !stand.tears() {
+            Car::light
+        } else {
+            Car::new
+        };
+        let mut cars: Vec<Car> = cars.into_iter().map(|(at, turn)| make(at, turn)).collect();
         toy.begin(&mut cars[0]);
         let mut tape = Tape::default();
         let mut bodies: Vec<(Vec3, Quat)> = recipe
@@ -218,6 +234,7 @@ impl Crash {
             cars: cars.iter().map(Car::shot).collect(),
             bodies,
             laid: 0,
+            hook: toy.hook(),
             speed: 0.0,
             gear: 1,
             rpm: cars[0].drive.rpm(),
@@ -226,7 +243,7 @@ impl Crash {
         let crash = Self {
             scene,
             level,
-            stand: Stand::of(scene, level),
+            stand,
             cars,
             met: vec![false; props.len()],
             props,
@@ -237,6 +254,8 @@ impl Crash {
             loose: Vec::new(),
             xray: false,
             strain: false,
+            light,
+            report: None,
             toy,
             plants,
             shots: VecDeque::new(),
@@ -260,6 +279,7 @@ impl Crash {
             aim: None,
             reach: None,
             closeup: None,
+            told: 0,
             impact: None,
             fresh: false,
             dice: Dice(0x0BAD_CA5E),
@@ -596,6 +616,12 @@ impl Crash {
             .expect("it has a moment from the start")
     }
 
+    /// The car that the eye is close to, and the spot on it.
+    pub fn near(&self, view: &View) -> Option<(usize, Vec3)> {
+        let (which, node) = self.closeup?;
+        Some((which, view.to.cars[which].moment.node(node)))
+    }
+
     /// What of the picture joins two bodies: from where to where, how thick, and of what.
     pub fn links(&self, view: &View) -> Vec<(Vec3, Vec3, f32, Link)> {
         /// Of the crane that rides over the car: how high its beam is, and half its size.
@@ -642,6 +668,32 @@ impl Crash {
                 all
             }
             Toy::Drop(drop) => gantry(view.body(drop.magnet).0),
+            Toy::Stack(stack) => {
+                let mut all = gantry(view.body(stack.magnet).0);
+                let (weight, _) = view.body(stack.weight.body);
+                for x in [-0.6, 0.6] {
+                    for z in [-1.4, 1.4] {
+                        let from = weight + vec3(x, toys::WEIGHT.y, z);
+                        all.push((from, from.with_y(HIGH), 0.02, Link::Rope));
+                    }
+                }
+                all
+            }
+            Toy::Winch(winch) => {
+                let (foot, turn) = view.body(winch.stand);
+                let drum = foot + turn * vec3(0.0, 0.0, 0.42);
+                let hook = view.hook();
+                let way = (drum - hook).normalize_or(Vec3::Y);
+                let mut all = vec![
+                    (drum, hook, 0.016, Link::Rope),
+                    (hook, hook + way * 0.24, 0.035, Link::Yellow),
+                ];
+                for (x, z) in [(0.8, 0.8), (-0.8, 0.8), (0.8, -0.85), (-0.8, -0.85)] {
+                    let sill = vec3(x, 0.25, z);
+                    all.push((sill, vec3(x * 1.25, 0.24, z), 0.035, Link::Steel));
+                }
+                all
+            }
             _ => Vec::new(),
         }
     }
@@ -663,6 +715,7 @@ impl Crash {
             cars: self.cars.iter().map(Car::shot).collect(),
             bodies,
             laid: self.laid,
+            hook: self.toy.hook(),
             speed: car.velocity.length(),
             gear: car.drive.gear,
             rpm: car.drive.rpm(),
@@ -690,7 +743,13 @@ impl Crash {
         let car = &self.cars[0];
         let aim = self.aim.unwrap_or_else(|| {
             let along = car.turn * Vec3::NEG_X;
-            let side = car.at + car.turn * vec3(SIZE.x, 0.75, 0.25);
+            // A winch pulls at the handle of the door.
+            let spot = if matches!(self.toy, Toy::Winch(_)) {
+                vec3(SIZE.x, 0.95, -0.16)
+            } else {
+                vec3(SIZE.x, 0.75, 0.25)
+            };
+            let side = car.at + car.turn * spot;
             Aim::new(side, along, car)
         });
         self.toy.strike(aim, car.at);
@@ -713,7 +772,7 @@ impl Game for Crash {
             self.clock += dt;
         }
         self.since += dt;
-        if let Some((at, velocity)) = self.toy.step(&mut self.cars[0], dt, gravity) {
+        if let Some((at, velocity)) = self.toy.step(&mut self.cars, dt, gravity) {
             self.fire(field, at, velocity);
         }
         let (mut blocks, bodies) = self.blocks(field);
@@ -726,7 +785,8 @@ impl Game for Crash {
             car.jolt = 0.0;
         }
         let looms = self.looms(&blocks, &bodies);
-        let presses = matches!(&self.toy, Toy::Press(press) if press.pace() < 0.0);
+        let pulls = matches!(&self.toy, Toy::Winch(winch) if winch.pulls());
+        let presses = pulls || matches!(&self.toy, Toy::Press(press) if press.pace() < 0.0);
         let crash = looms || self.rough < FOLDS || presses;
         let events = car::step(&mut self.cars, &mut blocks, dt, gravity, crash);
         let felt = self.cars[0].jolt;
@@ -813,9 +873,10 @@ impl Game for Crash {
         self.scatter();
         self.mark();
         // Time slows down just before it hits, and picks up again after.
-        let mut slow = self.slowly && (looms || self.since < AFTER);
-        if self.stand == Stand::Street && self.cars[0].runs {
-            // Not for every mailbox in a row.
+        // A winch takes its time anyway.
+        let mut slow = self.slowly && !pulls && (looms || self.since < AFTER);
+        if self.stand == Stand::Street && self.cars[0].runs || self.stand == Stand::Pileup {
+            // Not for every mailbox in a row, and not for every car that joins in.
             self.slept = if self.slept {
                 self.slowed > 0.0
             } else {
@@ -932,6 +993,9 @@ impl Game for Crash {
         }
         // Closer to that spot, or back again.
         self.closeup = spot.map(|(which, node, _)| (which, node));
+        if let Some((which, ..)) = spot {
+            self.told = which;
+        }
     }
 
     fn keys(&self) -> Vec<Vec<Key>> {
@@ -977,11 +1041,36 @@ impl Game for Crash {
                 Some(if drop.holds { "Drop" } else { "Lift" })
             }
             Toy::Press(press) => Some(if press.presses { "Stop" } else { "Press" }),
+            Toy::Winch(winch) => {
+                three(["1 t", "5 t", "30 t"], winch.power);
+                Some(if winch.pulls() { "Let go" } else { "Pull" })
+            }
+            Toy::Rush(rush) => {
+                three(["50 km/h", "80", "120"], rush.power);
+                Some("Go")
+            }
+            Toy::Stack(stack) => {
+                let weigh = Key::new(
+                    WEIGH,
+                    if stack.hangs() {
+                        "Drop 20 t"
+                    } else {
+                        "Lift 20 t"
+                    },
+                );
+                toys.push(weigh);
+                Some("Add a car")
+            }
         };
         if let Some(act) = act {
             let mut act = Key::new(ACT, act);
             act.main = true;
             act.apart = !toys.is_empty();
+            act.live = match &self.toy {
+                Toy::Rush(rush) => !rush.gone,
+                Toy::Stack(stack) => stack.takes(self.cars.len()),
+                _ => true,
+            };
             toys.push(act);
         }
         let mut keys = Vec::new();
@@ -994,9 +1083,10 @@ impl Game for Crash {
         repair.live = self.begun;
         keys.push(repair);
         for (id, label, on) in [
-            (SLOWLY, "Slow motion", self.slowly),
+            (SLOWLY, "Slow", self.slowly),
             (XRAY, "X-ray", self.xray),
             (STRAIN, "Damage", self.strain),
+            (REPORT, "Report", self.report.is_some()),
         ] {
             let mut key = Key::new(id, label);
             key.on = on;
@@ -1030,6 +1120,10 @@ impl Game for Crash {
             BRAKE => {
                 self.handbrake = !self.handbrake;
                 self.cars[0].wake();
+                return;
+            }
+            REPORT => {
+                self.report = if self.report.is_some() { None } else { Some(0) };
                 return;
             }
             _ => {}
@@ -1066,6 +1160,15 @@ impl Game for Crash {
                 press.presses = !press.presses;
                 self.cars[0].wake();
             }
+            Toy::Stack(stack) => {
+                if key == WEIGH {
+                    stack.weigh();
+                } else {
+                    stack.add(&self.cars);
+                }
+            }
+            Toy::Rush(rush) => rush.go(&mut self.cars),
+            Toy::Winch(winch) if !winch.rests() => winch.let_go(),
             _ => self.attack(),
         }
     }
@@ -1076,9 +1179,10 @@ impl Game for Crash {
         }
         let mut plan = plan(self.stand);
         plan.toy.keep(&self.toy);
-        let (recipe, next) = Self::new(self.scene, self.level, plan);
+        let (recipe, next) = Self::new(self.scene, self.level, plan, self.light);
         let before = std::mem::replace(self, next);
         self.slowly = before.slowly;
+        self.report = before.report;
         (self.xray, self.strain) = (before.xray, before.strain);
         self.laid = before.laid + 1;
         self.aim = before.aim;
@@ -1094,9 +1198,15 @@ impl Game for Crash {
         match &self.toy {
             Toy::None => {}
             Toy::Press(_) => return (at + Vec3::Y * 0.9, 0.36),
-            Toy::Arm(_) => return (at + Vec3::Y * 0.6, 0.41),
+            Toy::Arm(_) => return (at + vec3(0.5, 0.6, 0.0), 0.47),
             Toy::Crane(_) => return (at + Vec3::Y * 1.6, 0.52),
             Toy::Cannon(_) => return (at + Vec3::Y * 0.7, 0.46),
+            Toy::Winch(_) => return (vec3(3.3, 0.2, 0.4), 0.68),
+            Toy::Stack(stack) => {
+                let high = 3.2 + stack.count as f32 * 0.11;
+                return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
+            }
+            Toy::Rush(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
             // From below while it hangs, so that one sees how high.
             Toy::Drop(_) => {
                 return (
@@ -1127,6 +1237,9 @@ impl Game for Crash {
             Toy::Crane(_) => (0.55, 0.2),
             Toy::Arm(_) => (0.62, 0.3),
             Toy::Cannon(_) => (0.5, 0.26),
+            Toy::Winch(_) => (0.4, 0.34),
+            Toy::Stack(_) => (0.62, 0.12),
+            Toy::Rush(_) => (3.0, 0.42),
         };
         Orbit {
             yaw,
@@ -1217,6 +1330,9 @@ impl Game for Crash {
             Stand::Cannon => Some("Tap the car to shoot at it."),
             Stand::Drop(_) => Some("Pick how high and which way up, and let go."),
             Stand::Press => Some("Press, and watch it fold."),
+            Stand::Winch => Some("Tap where the hook should hold: a door, a wheel, the roof."),
+            Stand::Stack => Some("Stack cars until the lowest one gives in."),
+            Stand::Pileup => Some("Press Go. Eight drivers follow too closely."),
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1242,8 +1358,10 @@ impl Game for Crash {
             })
             .map(|(speed, jolt)| format!("{speed:.0} km/h, {jolt:.0} g on the seats"));
         let dead = (!self.cars[0].runs && self.stand.drives() && self.since > 1.6)
-            .then(|| "The motor is off. Repair to drive on.".to_owned());
+            .then(|| "The engine is off. Repair to drive on.".to_owned());
         let dead = dead.filter(|_| self.tape.past.is_none() && self.closeup.is_none());
+        let holds = matches!(&self.toy, Toy::Winch(winch) if winch.stalls())
+            .then(|| "It holds. Let go and take a stronger pull.".to_owned());
         let mut facts = Vec::new();
         if self.stand.drives() {
             let moment = view.to;
@@ -1257,12 +1375,87 @@ impl Game for Crash {
                 facts.push(("Gear", gear));
             }
             facts.push(("", format!("{:.0} km/h", moment.speed * 3.6)));
+        } else if let Toy::Winch(winch) = &self.toy {
+            let tonnes = |force: f32| format!("{:.1} t", force / 9_810.0);
+            // Not the pull of the moment, which is next to nothing once a part has come off.
+            if winch.peak > 0.0 {
+                facts.push(("Hardest pull", tonnes(winch.peak)));
+            }
+        } else if let Toy::Rush(_) = &self.toy {
+            let hit = view.to.cars.iter().filter(|car| car.hurt()).count();
+            facts.push(("Wrecked", format!("{hit} of {}", self.cars.len())));
+        } else if let Toy::Stack(stack) = &self.toy {
+            let room = view.to.cars[0].health.room * 100.0;
+            facts.push(("Cars", stack.count.to_string()));
+            facts.push(("Room in lowest car", format!("{room:.0}%")));
         } else if let Some((_, jolt)) = self.impact {
             facts.push(("Last hit", format!("{jolt:.0} g")));
         }
         Hud {
             facts,
-            hint: hint.or(gave).map(str::to_owned).or(told).or(dead),
+            hint: hint
+                .or(gave)
+                .map(str::to_owned)
+                .or(holds)
+                .or(told)
+                .or(dead)
+                // The report covers the buttons that it is about.
+                .filter(|_| self.report.is_none()),
+        }
+    }
+
+    fn panel(&self) -> Option<Panel> {
+        let tab = self.report?;
+        let view = self.seen(1.0);
+        let shot = &view.to.cars[self.told.min(view.to.cars.len() - 1)];
+        let rows = match tab {
+            0 => vec![Row::List(health::works(shot))],
+            1 => vec![Row::List(health::body(shot))],
+            _ => {
+                let light = self.cars[0].light.is_some();
+                let mut rows = vec![Row::Pick {
+                    id: MODEL,
+                    label: "How cars crumple",
+                    options: vec!["Full".to_owned(), "Light".to_owned()],
+                    on: usize::from(light),
+                }];
+                let note = if self.stand.crowded() {
+                    "So many cars are always light ones."
+                } else if self.stand.tears() {
+                    "Only full cars come apart, so this one always is."
+                } else if light {
+                    "A stiff body whose shell takes dents. Nothing tears off but its wheels. It takes a \
+                     hundredth of the work, so pick it if the phone is slow."
+                } else {
+                    "2,200 points of mass on 21,000 beams. Doors swing open, panels tear off, and \
+                     everything bends where the forces are."
+                };
+                rows.push(Row::Note(note.to_owned()));
+                rows.push(Row::Note(
+                    "Changing it starts over with a whole car.".to_owned(),
+                ));
+                rows
+            }
+        };
+        Some(Panel {
+            tabs: vec!["Mechanics", "Body", "Model"],
+            tab,
+            rows,
+        })
+    }
+
+    fn turn(&mut self, dial: usize, value: f32, _field: &mut Field) {
+        match dial {
+            panel::TAB => self.report = Some(value as usize),
+            panel::CLOSE => self.report = None,
+            MODEL if !self.stand.crowded() && !self.stand.tears() => {
+                let light = value > 0.5;
+                if light != self.light {
+                    self.light = light;
+                    self.fresh = true;
+                }
+            }
+            _ => {}
         }
     }
 
