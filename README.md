@@ -16,12 +16,14 @@
 
 ![Elevators at noon, with its controls open, the lobby in the morning rush, the view from inside a car, the machine room and the building at night](docs/elevators.png)
 
+![Crash, with the car before a wall, in it, around a pole, under a press, as an X-ray and with its repair bill](docs/crash.png)
+
 ![Rolling a ball through the labyrinth, dice after a roll, marbles tossed in Fold, sand in the hourglass and the pinball table on an Android emulator](docs/toys.png)
 
 # What It Does
 
 - **Runs five engines**: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D. Switching keeps the scene, so engines are easy to compare.
-- **Twelve 3D games**, each on Rapier, Box3D or Avian, except RC race, which needs Rapier or Box3D:
+- **Thirteen 3D games**, each on Rapier, Box3D or Avian, except RC race, which needs Rapier or Box3D:
   - **Siege**: knock pawns off eight castles with a cannon.
   - **Golf**: nine holes with ramps, water, sand and gates.
   - **Tower**: stack swinging blocks as high as you can.
@@ -34,6 +36,7 @@
   - **Chain reaction**: finish eighteen half-built machines with the parts on a shelf, then run them.
   - **Truck parking**: stand an 18-wheeler with a 53-foot trailer in ten bays, from a pull-through slot to a loading dock and a truck stop at night.
   - **Elevators**: run up to six lifts in a cut-open high-rise whose residents, office workers and guests live through a whole day. Leave it open or take on seven shifts.
+  - **Crash**: drive a car into a wall, a pole, other cars and off a roof, in slow motion. It folds, tears, sheds its wheels and breaks its glass where the forces are, and the bill comes at the end. X-ray shows the structure and what gave.
 - **Five toys for what a phone can feel**. Tilt it to roll a ball through six mazes. Flick or shake it to throw five realistic dice up at you. Fold a foldable a little, fast, to toss marbles at a star. Turn it over to run an hourglass again. Play pinball with both thumbs, and shove the phone to nudge the table. All of them tick in the hand when things knock together. The first three run on Rapier, Box3D and Avian, the others on Rapier and Box2D.
 - **Twenty-one scenes**: pile, a chain-reaction machine, pyramid, Galton board, chains, ragdolls, soft-body jelly, water and wind in 2D; pile, another machine, car, walker, robot arm, cloth, water, wind, pulleys, wrecking ball, dominoes and rope bridge in 3D.
 - **Runs contraptions by themselves**: a hammer starts dominoes, and one thing leads to another through slides, gears, two spring launchers and a stack of crates, until a box is hit and a light bulb comes on. There is one machine in 2D, for Rapier and Box2D, which takes over half a minute, and one in 3D, for Rapier, Box3D and Avian, which takes under 20 seconds.
@@ -48,7 +51,7 @@
 # How It Works
 
 - Pick 2D, 3D, Games or Toys, an engine and a scene, game or toy from the top of the screen.
-- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. In RC race, push the stick up to drive and sideways to steer; a button puts the truck back on the track. In Bridge builder, drag from joint to joint to draw, tap a part to take it out, and press Test to send the truck across. In Construction and Free build, tap a part's button to add it, drag it into place and tap it to pick it up again; Test or Run lets go of everything, and Edit or Stop brings the build back. In Chain reaction, drag parts onto the pegboard, tap one to turn it or put it away, then tap Run to start the machine and Stop to change it. In Truck parking, steer with the left thumb, push GO or BRAKE with the right, choose R, N, D or P, and change the view with VIEW; on a computer the mouse or the arrow keys drive. In Elevators, tap a car and then a floor to send it, drag and pinch to look around, and open Controls to change the lifts, the building, the time and what goes wrong. The arrows at the bottom left change the level, and all of them are open from the start.
+- In Siege, pull back anywhere to aim and let go to fire. In Golf, pull back from the ball. Touch elsewhere to circle the course. In Tower, tap to let the block go. In Space, hold anywhere and drag to fly; the ship shoots by itself. In Flight, hold and drag to steer: up climbs, and arrows point to rocks, gold and the planet that pays for it. In RC race, push the stick up to drive and sideways to steer; a button puts the truck back on the track. In Bridge builder, drag from joint to joint to draw, tap a part to take it out, and press Test to send the truck across. In Construction and Free build, tap a part's button to add it, drag it into place and tap it to pick it up again; Test or Run lets go of everything, and Edit or Stop brings the build back. In Chain reaction, drag parts onto the pegboard, tap one to turn it or put it away, then tap Run to start the machine and Stop to change it. In Truck parking, steer with the left thumb, push GO or BRAKE with the right, choose R, N, D or P, and change the view with VIEW; on a computer the mouse or the arrow keys drive. In Elevators, tap a car and then a floor to send it, drag and pinch to look around, and open Controls to change the lifts, the building, the time and what goes wrong. In Crash, push the stick up to drive, sideways to steer and down to brake; on a computer the arrow keys drive and Space is the handbrake. Slow motion begins just before the car hits something and can be turned off, Repair starts over, and a finger elsewhere turns the eye. The arrows at the bottom left change the level, and all of them are open from the start.
 - In the Labyrinth, the way you hold the phone at first is level; Reset learns it again. In Dice, flick the phone or a finger: the harder, the higher they fly. A tap rolls too. In Fold, a tap lifts the leaves on a phone that does not fold. In Pinball, tap to launch the ball. Where there is no motion sensor, as on a computer, drag to tilt the labyrinth and tap to turn the hourglass over.
 - Choose Grab, Spawn or Blast at the bottom left, then touch the scene. Hold Blast for a bigger one: the ring shows what it will hit, and it goes off when you let go. In 3D, Grab circles the scene when it starts on empty space.
 - In the Machine scenes, Reset runs them again. Touch a machine, blast it or pour bodies into it and it may well get stuck. Both hide the stats until you leave, because they cover the top.
@@ -94,12 +97,13 @@
 - In Chain reaction, the parts are only pictures while you plan. Run hands them to the engine, which moves the balls, dominoes and seesaws, while the app drives belts, fans, magnets and buckets.
 - In Truck parking, the engine moves the tractor and the trailer as two bodies on one joint and handles every collision. The app works out the grip of 18 tires, the air brakes, the motor and the fifth wheel, and applies them as pushes.
 - In Elevators, up to 2× speed the engine moves the cars, the counterweights and the pit buffers, and holds up the people and suitcases in one car. The app plans the trips, dispatches the cars and walks everybody else. Above 2× it moves the cars as well.
+- In Crash, the car is not the engine's. The app has a solver of its own for it: about 1,700 points of mass joined by 16,000 beams, with a stiff cabin, soft ends, a motor and a suspension. Each beam stretches, stays bent past its limit and snaps past the next. It takes 1,020 steps a second, and 3,060 in a collision. The body panels follow the points, and paint, bare metal, cracks and the bill come from how far the beams gave. The structure is tuned to fold as far as cars do in crash tests: into a wall at 56 km/h by about half a meter, with 40 g in a whole cabin. It is no substitute for one. The engine moves barrels, tires, crates, lost wheels and the press, and the two push each other.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The app adds the throw of a flick and keeps the dice on the screen. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.
 - No artwork ships with the dice. When they are first shown, the app computes their mesh with its round edges and drilled pips, the felt, the wood, and the room with a window that they reflect. To the engines they are plain cubes.
 - The truck has a three-meter wheelbase. Each front wheel steers on a knuckle between two wishbones. Two lower trailing arms and two upper links locate the solid rear axle. The upper links angle inward to keep the axle centered as it tilts. The springs and dampers act on the lower arms. Both engines solve the joints between 18 moving bodies, with extra solver passes at low step rates. The bodywork and spare ride on the chassis and add no mass.
 - The app gives the engines a hand in places: it knocks loose grains that wedge themselves in the neck of the hourglass, throws a die again that leans on another, and limits how fast a ball or marble flies.
 - The best result of each game level stays on the phone until the app is uninstalled; the desktop app forgets it on closing. It counts only while gravity, sideways pull, bounce, friction and time scale are at their defaults.
-- The 3D scenes are laid out in meters but look like models, which at real speed seem to move slowly. So two of their seconds pass in one on the screen, as they would for a model a quarter of the size, and a step rate of 60 Hz takes 120 steps a second. The car, the walker, Space, Flight and the toys run at real speed. The time scale tweak applies on top.
+- The 3D scenes are laid out in meters but look like models, which at real speed seem to move slowly. So two of their seconds pass in one on the screen, as they would for a model a quarter of the size, and a step rate of 60 Hz takes 120 steps a second. The car, the walker, Space, Flight, Crash and the toys run at real speed. The time scale tweak applies on top.
 - Blasts in Box2D and Box3D use the engines' own explosions. For the other engines the app pushes each body itself.
 - A chain or cable breaks at the joint that bears the most, by the force each engine reports. The engines disagree about a sudden jerk, so the same blast can snap a cable in one and not in another. At one substep Avian's cable breaks by itself. "Ropes and cloth tear" in the tweak panel turns all of it off.
 
@@ -147,7 +151,7 @@ gpui-android-game-physics-lab box3d wrecking
 | Engine | `rapier2d`, `box2d`, `rapier3d`, `box3d`, `avian3d` | `rapier2d` |
 | Scene, 2D | `pile`, `machine`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
 | Scene, 3D | `heap`, `contraption`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
-| Game | `siege`, `golf`, `tower`, `space`, `flight` (Rapier, Box3D, Avian) | |
+| Game | `siege`, `golf`, `tower`, `space`, `flight`, `span` (Bridge builder), `construction`, `workshop` (Free build), `gadgets` (Chain reaction), `parking`, `elevators`, `crash` (Rapier, Box3D, Avian), `race` (Rapier, Box3D) | |
 | Toy | `labyrinth`, `dice`, `fold` (Rapier, Box3D, Avian), `hourglass`, `pinball` (Rapier, Box2D) | |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.
@@ -157,7 +161,9 @@ Everything else is in the tweak panel and returns to its defaults when the app r
 - [GPUI](https://www.gpui.rs) through the `gpui-pre` crates. `vendor/gpui-pre-wgpu` is a modified copy of its renderer, under [Apache-2.0](vendor/gpui-pre-wgpu/LICENSE-APACHE).
 - [Rapier](https://rapier.rs), [Box2D and Box3D](https://box2d.org) through `boxdd` and `boxddd`, [Avian](https://github.com/avianphysics/avian) and [Bevy](https://bevy.org).
 - [Ely GPUI Components](https://github.com/ELY-Open-Source/Ely-GPUI-Components) for the controls.
+- [Deux Chevaux](https://github.com/markldn/deux-chevaux) by markldn, whose soft-body car the solver in `src/crumple` is ported from, under [MIT](src/crumple/LICENSE-DEUX-CHEVAUX).
+- ["Car Concept"](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) by Eric Chadwick, Darmstadt Graphics Group GmbH, after a model by Unity Fan, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [What was changed](assets/car/README.md).
 
 # License
 
-[MIT](LICENSE), except `vendor/gpui-pre-wgpu`, which is Apache-2.0.
+[MIT](LICENSE), except `vendor/gpui-pre-wgpu`, which is Apache-2.0, and the car model in `assets/car`, which is CC BY 4.0.

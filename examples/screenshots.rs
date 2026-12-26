@@ -70,6 +70,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(toy_clips())
         .scenes(trucks())
         .scenes(races())
+        .scenes(crashes())
         .exit_after_capture(true)
         .run()
 }
@@ -2092,6 +2093,90 @@ fn races() -> Vec<Shot> {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
             film(driver, "racing", 24.0, |lab, _| race_on(lab, PHONE, 1.0))
+        }),
+    ]
+}
+
+/// Holds the throttle in Crash until the car hit something.
+fn floor_it(lab: &mut Lab, window: Vec2) {
+    let game = lab.sim.game.as_ref();
+    let done = game
+        .and_then(|game| game.crash())
+        .is_none_or(|crash| crash.hit());
+    let stick = Vec2::new(window.x, window.y - BARS) - Vec2::splat(82.0);
+    if done {
+        lab.release();
+    } else {
+        hold(lab, stick, stick - Vec2::Y * 46.0);
+    }
+}
+
+/// Drives at full throttle until time slows down for a crash, and shows `frames` frames of it.
+fn crashed(driver: Hand, window: Vec2, level: isize, frames: u32) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        lab.turn_to(level);
+        lab.show_stats = false;
+    })?;
+    play(driver, 3)?;
+    with(driver, |lab| {
+        let dt = 1.0 / lab.tweaks.hertz as f32;
+        for _ in 0..600 {
+            if lab.sim.game.as_ref().is_some_and(|game| game.slow() < 0.5) {
+                break;
+            }
+            lab.sim.lean(Vec2::NEG_Y, 0.0);
+            lab.sim.step(dt, &lab.tweaks);
+        }
+        lab.sim.bangs.clear();
+    })?;
+    for _ in 0..frames {
+        with(driver, |lab| floor_it(lab, window))?;
+        play(driver, 1)?;
+    }
+    whole(driver)
+}
+
+/// Crash: cars before, in and after a collision.
+fn crashes() -> Vec<Shot> {
+    use Engine::Rapier3d;
+    let wreck = |name, window: Vec2, level, frames| {
+        shot(name, window, Rapier3d, Setup::Crash, move |driver| {
+            crashed(driver, window, level, frames)
+        })
+    };
+    vec![
+        shot("crash", PHONE, Rapier3d, Setup::Crash, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 20)?;
+            whole(driver)
+        }),
+        wreck("crash-wall", PHONE, 0, 110),
+        wreck("crash-bill", PHONE, 0, 600),
+        wreck("crash-pole", PHONE, 1, 230),
+        wreck("crash-head", OPEN, 2, 170),
+        wreck("crash-side", PHONE, 3, 170),
+        wreck("crash-jump", OPEN, 4, 130),
+        wreck("crash-deck", OPEN, 5, 160),
+        wreck("crash-yard", OPEN, 7, 120),
+        shot("crash-press", PHONE, Rapier3d, Setup::Crash, |driver| {
+            with(driver, |lab| {
+                lab.turn_to(6);
+                lab.show_stats = false;
+                lab.sim.strike(1);
+            })?;
+            play(driver, 285)?;
+            whole(driver)
+        }),
+        shot("crash-xray", PHONE, Rapier3d, Setup::Crash, |driver| {
+            crashed(driver, PHONE, 0, 90)?;
+            with(driver, |lab| lab.sim.strike(3))?;
+            play(driver, 1)?;
+            whole(driver)
+        }),
+        shot("crashing", PHONE, Rapier3d, Setup::Crash, |driver| {
+            plain(0)(driver)?;
+            with(driver, Lab::reset)?;
+            film(driver, "crashing", 11.0, |lab, _| floor_it(lab, PHONE))
         }),
     ]
 }

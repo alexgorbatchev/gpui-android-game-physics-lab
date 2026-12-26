@@ -16,6 +16,7 @@ use gpui::{
 use crate::{
     games::Key,
     lab::{Lab, Reach, Tab, Tool, supports},
+    scene::Scene,
     settings::{Engine, Paint, Route, Space, Tweaks},
     sim::Tape,
     stats::{Bar, GRAPH},
@@ -706,7 +707,13 @@ impl Lab {
                             }),
                         ),
                     ))
-                    .child(self.updates.about(&lab, cx)),
+                    .child(self.updates.about(&lab, cx))
+                    // The license of the model asks for this.
+                    .children((self.sim.scene == Scene::Crash).then(|| {
+                        div().text_color(colors.fg_muted).child(
+                            "Car model by Eric Chadwick, Darmstadt Graphics Group, CC BY 4.0",
+                        )
+                    })),
             )
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "gpui-android-game-physics-lab"
-version = "0.24.0"
+version = "0.25.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -38,6 +38,9 @@ env_logger = "0.11"
 
 [target.'cfg(not(target_os = "android"))'.dev-dependencies]
 gpui-screenshots = { git = "https://github.com/alexgorbatchev/gpui-screenshots", rev = "a0c3b2813d3e1c8c126612c7605f6eb92e79caba" }
+# What `examples/bake_car.rs` reads and thins out the model of the car with.
+gltf = { version = "1", default-features = false, features = ["import", "names", "utils"] }
+meshopt = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
 gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/alexgorbatchev/gpui-mobile", rev = "8051bd427ed5f0f4c7e9125c47f385e78a6f0c08", default-features = false }

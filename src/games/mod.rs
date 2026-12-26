@@ -2,6 +2,7 @@
 //! player lets go, and watches what comes of it. The engine moves everything.
 
 mod construction;
+pub mod crash;
 pub mod dice;
 pub mod elevators;
 mod flight;
@@ -243,6 +244,23 @@ pub trait Game {
     fn knob(&self) -> Option<(Vec2, Vec2)> {
         None
     }
+    /// How fast time goes, as a share of the usual, in a game that slows it down to show more.
+    fn slow(&self) -> f32 {
+        1.0
+    }
+    /// Whether the stick in the corner drives something of the game's own, through `drives`.
+    fn stick(&self) -> bool {
+        false
+    }
+    /// How far an eye behind what the player drives is turned, and how fast that goes, if it is
+    /// the game's own.
+    fn behind(&self) -> Option<(f32, f32)> {
+        None
+    }
+    /// The cars to show, in the game that wrecks them.
+    fn crash(&self) -> Option<&crash::Crash> {
+        None
+    }
     /// The building to show, in a game that is about one.
     fn tower(&self) -> Option<&elevators::Elevators> {
         None
@@ -344,6 +362,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Gadgets => Some(gadgets::build(level)),
         Scene::Parking => Some(parking::build(level)),
         Scene::Elevators => Some(elevators::build(level)),
+        Scene::Crash => Some(crash::build(level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
         Scene::Fold => Some(fold::build()),
@@ -364,6 +383,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Labyrinth => &labyrinth::NAMES,
         Scene::Elevators => &elevators::NAMES,
         Scene::Parking => &parking::NAMES,
+        Scene::Crash => &crash::NAMES,
         Scene::Race => &race::NAMES,
         _ => &[],
     }
@@ -383,6 +403,7 @@ pub fn figure(scene: Scene, score: u32) -> String {
         Scene::Span => format!("${score}"),
         Scene::Race => race::clock(score as f32 / 100.0),
         Scene::Parking => parking::clock(score),
+        Scene::Crash => crash::dollars(score),
         Scene::Gadgets => match score {
             1 => "1 part".into(),
             _ => format!("{score} parts"),
@@ -395,7 +416,7 @@ pub fn figure(scene: Scene, score: u32) -> String {
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
         Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
-        Scene::Elevators => new > old,
+        Scene::Elevators | Scene::Crash => new > old,
         _ => new < old,
     }
 }

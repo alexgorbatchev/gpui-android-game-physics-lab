@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "080620d76709"
+    "src/scene.rs#pub fn name(self)": "5930b3bbaf56"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "470bb5746913",
+    "src/scene.rs#pub fn engines(self)": "5f2792c58725",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -77,7 +77,7 @@
     "src/painter.rs#pub fn stick(": "df7a6e7329ad",
     "src/lab.rs#const STICK: ": "c69823e4957e",
     "src/lab.rs#fn stick(": "dcc6a8347420",
-    "src/sim.rs#pub fn lean(": "f33a33751fc9"
+    "src/sim.rs#pub fn lean(": "7aff581c2044"
   },
   "M01": {
     "src/painter.rs#if let Some([body, finger])": "c1add87242dc"
@@ -172,7 +172,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "10cf49233f01",
+    "src/stage.rs#pub fn new(gpu": "ef511c28cfc8",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "120895abdb21",
     "src/sim.rs#pub fn view(": "37dec09f9253",
@@ -233,7 +233,7 @@
     "src/scene.rs#fn car(": "db19276b80f1",
     "src/scene.rs#pub fn tall(": "c2d17a4a2fd1",
     "src/sim.rs#fn right(": "370838432885",
-    "src/sim.rs#pub fn behind(": "61e310575a9a",
+    "src/sim.rs#pub fn behind(": "1f5128d0747d",
     "src/sim.rs#pub fn view(": "37dec09f9253",
     "src/lab.rs#fn trail(": "ffec5089ab6a",
     "src/lab.rs#fn stow(": "9e81f9709213",
@@ -243,7 +243,7 @@
     "src/stage/truck/suspension.rs": "b831e30d68c7",
     "src/stage/truck.rs": "efde1b79ce2b",
     "src/stage/truck/body.rs": "5cf384903ff2",
-    "src/stage/truck/mesh.rs": "531eabf5f9c1",
+    "src/stage/truck/mesh.rs": "0749de5f3cb0",
     "src/stage/truck/wheel.rs": "7acaa843a7cc",
     "src/stage/light.rs": "9fa390a9fde2"
   },
@@ -350,7 +350,7 @@
     "src/games/parking/cab.rs": "5438b7730ee3",
     "src/games/parking/drive.rs": "d85e16ef6742",
     "src/games/parking/lots.rs": "7402d7379a8e",
-    "src/stage/semi/mod.rs": "0ba6c731daf0",
+    "src/stage/semi/mod.rs": "fbddb0015fc0",
     "src/painter/cab.rs": "af2d890a8e66"
   },
   "S41": {
@@ -359,8 +359,18 @@
     "src/panel.rs": "8363ff5b3134",
     "src/stage/highrise/mod.rs": "4affa2e5acbf"
   },
+  "S42": {
+    "src/games/crash/mod.rs": "a55e70458619",
+    "src/games/crash/plan.rs": "605d5214d50f",
+    "src/games/crash/bill.rs": "07097b96a323",
+    "src/crumple/car.rs": "efc44ec5bb96",
+    "src/crumple/lattice.rs": "703e56ec88a3",
+    "src/stage/wreck/mod.rs": "21d96891cac7",
+    "src/stage/wreck/skin.rs": "6d9f5dbb03d1",
+    "src/stage/wreck/props.rs": "e08bfb6a09ac"
+  },
   "T01": {
-    "src/ui.rs#fn tweak_sheet(": "439a89437128"
+    "src/ui.rs#fn tweak_sheet(": "05d01d217383"
   },
   "T02": {
     "src/ui.rs#fn slider_row(": "8fd28cdd7c93"

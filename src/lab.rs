@@ -38,6 +38,8 @@ const STICK: f32 = 58.0;
 const STICK_INSET: Vec2 = Vec2::new(82.0, 82.0);
 /// How fast the 3D eye catches up with what it follows, a second.
 const CHASE: f32 = 5.0;
+/// What the eye follows cannot go farther than this between two frames, in meters.
+const LEAP: f32 = 12.0;
 /// How quickly it comes around behind a car that goes at least this many m/s, per second.
 const TRAIL: f32 = 2.6;
 /// The same in a race, where the next turn comes sooner.
@@ -482,7 +484,11 @@ impl Lab {
     fn chase(&mut self, dt: f32) {
         let (to, near) = self.sim.view(self.tweaks.zoom);
         let from = std::mem::replace(&mut self.wanted, to);
-        if dt > 0.0 {
+        if from.distance(to) > LEAP {
+            // It did not travel there: it started over.
+            self.view.0 = to;
+            self.orbit = self.sim.orbit();
+        } else if dt > 0.0 {
             // As if what it follows went there evenly. However long each frame takes, the eye
             // then stays as far behind.
             let behind = (to - from) / (dt * CHASE);

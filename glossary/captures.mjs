@@ -218,6 +218,22 @@ export default {
       seconds: 20,
       poster: 0.3,
     },
+    S42: {
+      source: [
+        "src/games/crash/mod.rs",
+        "src/games/crash/plan.rs",
+        "src/games/crash/bill.rs",
+        "src/crumple/car.rs",
+        "src/crumple/lattice.rs",
+        "src/stage/wreck/mod.rs",
+        "src/stage/wreck/skin.rs",
+        "src/stage/wreck/props.rs",
+      ],
+      scene: scene("crashing"),
+      ...phone,
+      seconds: 17,
+      poster: 0.45,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

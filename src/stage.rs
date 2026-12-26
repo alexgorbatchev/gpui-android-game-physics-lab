@@ -8,6 +8,7 @@ mod models;
 mod semi;
 mod sky;
 mod truck;
+mod wreck;
 
 use bevy::{
     DefaultPlugins,
@@ -124,6 +125,7 @@ pub struct Stage {
     highrise: Option<highrise::Highrise>,
     kit: Option<kit::Kit>,
     semi: Option<semi::Semi>,
+    wreck: Option<wreck::Wreck>,
     materials: Vec<Handle<StandardMaterial>>,
     /// One for each body, with the material it wears.
     props: Vec<(Entity, usize)>,
@@ -327,6 +329,7 @@ impl Stage {
             highrise: None,
             kit: None,
             semi: None,
+            wreck: None,
             materials,
             props: Vec::new(),
             fabric,
@@ -369,6 +372,9 @@ impl Stage {
         }
         if let Some(semi) = &mut self.semi {
             semi.clear(self.app.world_mut());
+        }
+        if let Some(wreck) = &mut self.wreck {
+            wreck.clear(self.app.world_mut());
         }
         if let Some(heavens) = self.heavens.take() {
             self.app.world_mut().despawn(heavens.stars);
@@ -578,6 +584,10 @@ impl Stage {
         if let Some(semi) = &mut self.semi {
             semi.follow(world, sim);
         }
+        let crash = sim.game.as_ref().and_then(|game| game.crash());
+        if let (Some(wreck), Some(crash)) = (&mut self.wreck, crash) {
+            wreck.follow(world, sim, crash, (eye, turn));
+        }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
             let globe = matches!(sim.bodies[body].shape, Shape::Globe(..));
@@ -597,7 +607,7 @@ impl Stage {
             let painted = matches!(
                 sim.bodies[body].shape,
                 Shape::Globe(..) | Shape::Land(_) | Shape::Semi(_)
-            );
+            ) || crash.is_some();
             if slot != *worn && !painted {
                 *worn = slot;
                 let paint = match (&mut self.dice, sim.bodies[body].shape) {
@@ -693,6 +703,7 @@ impl Stage {
             Scene::Car | Scene::Race => 4_500.0,
             Scene::Parking if semi::night(sim) => semi::MOON,
             Scene::Parking => semi::SUN,
+            Scene::Crash => wreck::SUN,
             _ => FULL_LIGHT,
         };
         let mut suns = world.query::<(
@@ -788,6 +799,13 @@ impl Stage {
             let world = self.app.world_mut();
             let semi = self.semi.get_or_insert_with(|| semi::Semi::new(world));
             let prop = semi.spawn(world, sim, body, part);
+            self.props.push((prop, color as usize));
+            return;
+        }
+        if let Some(crash) = sim.game.as_ref().and_then(|game| game.crash()) {
+            let world = self.app.world_mut();
+            let wreck = self.wreck.get_or_insert_with(|| wreck::Wreck::new(world));
+            let prop = wreck.spawn(world, crash, sim, body);
             self.props.push((prop, color as usize));
             return;
         }
@@ -912,6 +930,7 @@ impl Stage {
             Scene::Car | Scene::Race => self.truck.as_ref().map(|truck| &truck.sky),
             Scene::Parking => self.semi.as_ref().map(|semi| semi.sky(semi::night(sim))),
             Scene::Elevators => self.highrise.as_ref().map(|house| &house.sky),
+            Scene::Crash => self.wreck.as_ref().map(|wreck| &wreck.sky),
             _ => None,
         };
         let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();

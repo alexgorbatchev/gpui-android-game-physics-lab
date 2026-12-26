@@ -17,6 +17,8 @@ use crate::{
 /// A slow device drops simulated time past this many steps a frame, times the scene's pace,
 /// rather than fall further behind with each one.
 const MOST_STEPS: u32 = 6;
+/// How many times shorter steps are in slow motion.
+const SLOWER: f32 = 4.0;
 
 /// A line from the eye through a point on the screen.
 #[derive(Clone, Copy, Debug)]
@@ -276,6 +278,11 @@ impl Sim {
         self.clock
     }
 
+    /// How far the picture is from the last step but one to the last, from 0 to 1.
+    pub fn blend(&self) -> f32 {
+        self.blend
+    }
+
     pub fn height(&self) -> f32 {
         self.height
     }
@@ -308,10 +315,12 @@ impl Sim {
                 ..Tick::default()
             };
         }
-        let dt = 1.0 / tweaks.hertz as f32;
         let haste = self.game.as_ref().map_or(1, |game| game.haste());
         let pace = self.scene.pace() * haste as f32;
-        self.owed += elapsed * tweaks.speed * pace;
+        let slow = self.game.as_ref().map_or(1.0, |game| game.slow());
+        // Slow motion shows more of what happens, and so it takes shorter steps.
+        let dt = 1.0 / tweaks.hertz as f32 / if slow < 0.5 { SLOWER } else { 1.0 };
+        self.owed += elapsed * tweaks.speed * pace * slow;
         let due = (self.owed / dt) as u32;
         self.owed -= due as f32 * dt;
         let steps = due.min(MOST_STEPS * pace as u32);
@@ -625,13 +634,18 @@ impl Sim {
 
     /// Whether the scene has something for the stick to drive.
     pub fn driven(&self) -> bool {
-        matches!(self.rig, Some(Rig::Car(_) | Rig::Walker(_)))
-            && !matches!(self.tape, Tape::Playing { .. })
+        self.game.as_ref().is_some_and(|game| game.stick())
+            || matches!(self.rig, Some(Rig::Car(_) | Rig::Walker(_)))
+                && !matches!(self.tape, Tape::Playing { .. })
     }
 
     /// Passes on a stick pushed by `lean`, right and down, before an eye turned by `yaw`. A
     /// walker goes that way on the screen. In a car, up is the throttle wherever it faces.
     pub fn lean(&mut self, lean: Vec2, yaw: f32) {
+        if let Some(game) = self.game.as_mut().filter(|game| game.stick()) {
+            game.drives(Vec3::new(-lean.x, 0.0, -lean.y));
+            return;
+        }
         self.steer(match self.rig {
             Some(Rig::Car(_)) => Vec3::new(-lean.x, 0.0, -lean.y),
             _ => Quat::from_rotation_y(yaw) * Vec3::new(lean.x, 0.0, lean.y),
@@ -679,6 +693,9 @@ impl Sim {
     /// How far an eye behind the car is turned, and how fast the car goes. `None` without a
     /// car, and while it stands on its nose or tail.
     pub fn behind(&self) -> Option<(f32, f32)> {
+        if let Some(behind) = self.game.as_ref().and_then(|game| game.behind()) {
+            return Some(behind);
+        }
         let Some(Rig::Car(truck)) = &self.rig else {
             return None;
         };

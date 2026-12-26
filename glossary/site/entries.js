@@ -660,6 +660,20 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S42",
+    name: "Crash",
+    description:
+      "A game with eight levels, each something to wreck a car on: a wall, a pole, an oncoming car, a parked one, a jump, the end of a high deck, a press and a yard full of all of it. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, paint comes off to bare metal, glass cracks and falls out, wheels bend and break away, the motor steams. X-ray hides the panels and shows the beams of the structure, orange to red where they gave. Once the wreck lies still, a repair bill lists the dearest parts. Repair starts over. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Strength", "Folds 0.6 m at 56 km/h into a wall, about as cars do in crash tests; weaker would look more dramatic."],
+      ["Slow motion", "A tenth of real speed, until a fifth of a second after the last hard knock."],
+      ["Stars", "By dollars of damage and level; three take full throttle."],
+      ["Eye", "Beside the car during a crash, behind it otherwise."],
+    ],
+    keywords: "game car crash crumple damage deform wreck wall pole head-on jump crusher press junkyard soft body slow motion x-ray repair bill 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

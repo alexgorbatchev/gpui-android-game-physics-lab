@@ -1,8 +1,8 @@
 //! The truck and the yard in Truck parking.
 
-mod shape;
+pub(super) mod shape;
 mod truck;
-mod yard;
+pub(super) mod yard;
 
 use bevy::{
     asset::{Assets, Handle},

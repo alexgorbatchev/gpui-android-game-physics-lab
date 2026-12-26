@@ -77,6 +77,19 @@ impl Skin {
             .extend([rgb(color).to_linear().to_f32_array(); 4]);
     }
 
+    /// Adds all of `other`, with each point and normal moved by `turn`, which must not mirror it.
+    pub fn append(&mut self, other: Self, turn: impl Fn(Vec3) -> Vec3) {
+        let from = self.points.len() as u32;
+        let turned = |all: Vec<[f32; 3]>| {
+            let all = all.into_iter().map(Vec3::from_array);
+            all.map(|at| turn(at).to_array()).collect::<Vec<_>>()
+        };
+        self.points.extend(turned(other.points));
+        self.normals.extend(turned(other.normals));
+        self.colors.extend(other.colors);
+        self.indices.extend(other.indices.iter().map(|k| from + k));
+    }
+
     /// Gives each corner of the last patch a color of its own.
     pub fn blend(&mut self, colors: [u32; 4]) {
         let from = self.colors.len() - 4;

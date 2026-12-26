@@ -72,7 +72,7 @@ pub fn yard(yard: &Yard) -> [Skin; 2] {
             way = Vec2::from_angle((noise(k, 40 + step) - 0.5) * 1.3).rotate(way);
             let to = (at + way * 1.7).clamp(low + 0.4, high - 0.4);
             let (middle, half) = ((at + to) / 2.0, (to - at) / 2.0);
-            let side = half.perp().normalize_or_zero() * 0.035;
+            let side = half.perp().normalize_or_zero() * 0.016;
             let up = |at: Vec2| vec3(at.x, 0.0, at.y);
             skin.panel(
                 up(middle) + Vec3::Y * 0.006,
