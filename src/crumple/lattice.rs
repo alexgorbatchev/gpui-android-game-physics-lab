@@ -6,36 +6,16 @@ use std::{collections::HashMap, sync::OnceLock};
 use bevy::math::{IVec3, Mat3, Quat, Vec3, ivec3, vec3};
 
 use super::{
+    make::{Figures, Hang, Make},
     shell::{Finish, Owner, shell},
     soft::{Beam, Bears, Matter, Soft, rotation},
 };
 
-/// How far apart nodes are, and where the first one is.
-const STEP: Vec3 = Vec3::new(0.155, 0.143, 0.163);
-const FROM: Vec3 = Vec3::new(-0.93, 0.24, -2.21);
-const COUNT: IVec3 = IVec3::new(13, 11, 28);
-/// A node belongs to the shell that is no further away than this.
+/// A node belongs to the shell that is no further away than this, if cells are as large as those
+/// of the SUV.
 const CLOSE: f32 = 0.09;
 
-/// Where wheels are, front left, front right, rear left and rear right, and how large.
-pub const HUBS: [Vec3; 4] = [
-    Vec3::new(0.812, 0.3526, 1.3375),
-    Vec3::new(-0.812, 0.3526, 1.3375),
-    Vec3::new(0.812, 0.3526, -1.3375),
-    Vec3::new(-0.812, 0.3526, -1.3375),
-];
-pub const TIRE: f32 = 0.349;
-/// Half the width of a tire.
-pub const TREAD: f32 = 0.113;
-
-/// How strong all but the motor is, to fold as far as cars do in crash tests: about 0.5 m at
-/// 56 km/h into a wall, with the cabin whole and 40 g on its seats.
-const YIELD: f32 = 0.25;
-/// In kilograms.
-const WHOLE: f32 = 1620.0;
-const MOTOR: f32 = 240.0;
-/// At each end of an upright, with half of the wheel.
-const UPRIGHT: f32 = 19.0;
+/// What each end of an arm weighs where the frame holds it, in kilograms.
 const PIVOT: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +45,8 @@ impl Class {
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub at: Vec3,
+    /// Where that would be on the SUV, by which one tells what part of a car it is.
+    pub like: Vec3,
     pub owner: Owner,
     pub class: Class,
     /// On the grid, unless it is one of the suspension's.
@@ -107,9 +89,14 @@ pub struct Pane {
 impl Pane {
     /// Where its middle is and how it is turned, as well as one can tell by where its nodes are,
     /// and how far the worst of them is from where it would be on a flat one.
-    pub fn fit(&self, at: impl Fn(usize) -> Vec3, turn: Quat) -> ((Vec3, Quat), f32) {
+    pub fn fit(
+        &self,
+        lattice: &Lattice,
+        at: impl Fn(usize) -> Vec3,
+        turn: Quat,
+    ) -> ((Vec3, Quat), f32) {
         let nodes = || self.nodes.iter().map(|&k| usize::from(k));
-        let rest = |k: usize| lattice().nodes[k].at - self.middle;
+        let rest = |k: usize| lattice.nodes[k].at - self.middle;
         let middle = nodes().map(&at).sum::<Vec3>() / self.nodes.len() as f32;
         let mut shape = Mat3::ZERO;
         for k in nodes() {
@@ -145,8 +132,8 @@ pub struct Gate {
 
 impl Gate {
     /// How far it is open, in radians.
-    pub fn open(&self, at: impl Fn(usize) -> Vec3, turn: Quat) -> f32 {
-        let nodes = &lattice().nodes;
+    pub fn open(&self, lattice: &Lattice, at: impl Fn(usize) -> Vec3, turn: Quat) -> f32 {
+        let nodes = &lattice.nodes;
         let [a, b] = self.pins.map(|k| nodes[k as usize].at);
         let axis = (b - a).normalize() * self.way;
         let rest = nodes[self.tip as usize].at - a;
@@ -170,6 +157,7 @@ pub enum Kind {
 }
 
 pub struct Lattice {
+    pub make: Make,
     pub nodes: Vec<Node>,
     pub soft: Soft,
     pub kinds: Vec<Kind>,
@@ -193,6 +181,8 @@ pub struct Lattice {
     pub shares: Vec<f32>,
     pub middle: Vec3,
     pub mass: f32,
+    /// How far it is at most from its frame to one of its nodes.
+    pub reach: f32,
 }
 
 const SHEET: Matter = Matter {
@@ -328,33 +318,31 @@ const ARM: Matter = Matter {
     ..SHEET
 };
 
-fn place(spot: IVec3) -> Vec3 {
-    FROM + spot.as_vec3() * STEP
-}
-
 /// The strength of the cabin, and how much stiffer it is, next to what folds up around it.
 const CABIN: f32 = 8.0;
 const STURDY: f32 = 4.0;
 
 /// How much stronger the cabin is than what folds up in front of it and behind it.
-fn zone(z: f32) -> f32 {
+fn zone(z: f32, tail: f32) -> f32 {
     let front = ((1.1 - z) / 0.25).clamp(0.0, 1.0);
     let rear = ((z + 1.3) / 0.3).clamp(0.0, 1.0);
-    1.0 + (CABIN - 1.0) * front.min(rear)
+    (1.0 + (CABIN - 1.0) * front).min(tail + (CABIN - tail) * rear)
 }
 
 /// The nearest that a panel of each finish comes to every spot on the grid.
-fn survey() -> HashMap<(Owner, IVec3), [f32; Finish::ALL.len()]> {
+fn survey(make: Make) -> HashMap<(Owner, IVec3), [f32; Finish::ALL.len()]> {
+    let (figures, lines) = (make.figures(), make.lines());
+    let close = CLOSE * figures.coarse;
     let mut near = HashMap::new();
     let mut mark = |owner: Owner, finish: Finish, at: Vec3| {
-        let from = ((at - FROM) / STEP).floor().as_ivec3();
+        let from = lines.before(figures.shrink(at));
         for k in 0..8 {
             let spot = from + ivec3(k & 1, k >> 1 & 1, k >> 2);
-            if spot.cmplt(IVec3::ZERO).any() || spot.cmpge(COUNT).any() {
+            if spot.cmplt(IVec3::ZERO).any() || spot.cmpge(lines.count()).any() {
                 continue;
             }
-            let far = place(spot).distance(at);
-            if far < CLOSE {
+            let far = figures.grow(lines.at(spot)).distance(at);
+            if far < close {
                 let all = near
                     .entry((owner, spot))
                     .or_insert([f32::MAX; Finish::ALL.len()]);
@@ -363,7 +351,7 @@ fn survey() -> HashMap<(Owner, IVec3), [f32; Finish::ALL.len()]> {
             }
         }
     };
-    for piece in shell() {
+    for piece in shell(make) {
         let bears = matches!(
             piece.finish,
             Finish::Paint | Finish::Trim | Finish::Mechanical | Finish::Windshield | Finish::Glass
@@ -381,8 +369,8 @@ fn survey() -> HashMap<(Owner, IVec3), [f32; Finish::ALL.len()]> {
     near
 }
 
-/// What stands within the shell, at a spot on the grid.
-fn within(at: Vec3) -> Option<Class> {
+/// What stands within the shell, at a place of the SUV.
+fn within(make: Make, at: Vec3) -> Option<Class> {
     let x = at.x.abs();
     let on = |value: f32, line: f32| (value - line).abs() < 0.04;
     // The motor lies across, over the front axle, with the gearbox beside it.
@@ -420,6 +408,10 @@ fn within(at: Vec3) -> Option<Class> {
     let towers = (1.1..1.6).contains(&at.z) || (-1.6..-1.1).contains(&at.z);
     if (0.45..0.65).contains(&x) && (0.5..0.98).contains(&at.y) && towers {
         return Some(Class::Rail);
+    }
+    // The wall between the seats and the hold of the van.
+    if make == Make::Van && on(at.z, -0.254) && at.y > 0.5 {
+        return Some(Class::Wall);
     }
     // The wall ahead of the dashboard, and what the rear seats lean on.
     if on(at.z, 0.887) && x < 0.8 && at.y < 1.05 || on(at.z, -1.069) && x < 0.7 && at.y < 0.85 {
@@ -461,18 +453,43 @@ fn ways() -> impl Iterator<Item = IVec3> {
         .filter(|way| (way.z, way.y, way.x) > (0, 0, 0))
 }
 
-fn build() -> Lattice {
-    let near = survey();
+/// Whether the frame is a pillar or the edge of the roof at a place of the SUV above its belt.
+/// Most of the van's walls are only sheet.
+fn pillar(make: Make, at: Vec3) -> bool {
+    make != Make::Van || at.y > 1.5 || at.z > -0.36 || at.z < -1.95
+}
+
+/// Whether the inner side of a door is there at a place of the SUV. The model of the van shows
+/// little of that of its back doors, and one sheet alone would bow.
+fn braced(make: Make, owner: Owner, spot: IVec3, at: Vec3) -> bool {
+    let side = match owner {
+        Owner::RearLeft => at.x,
+        Owner::RearRight => -at.x,
+        _ => return false,
+    };
+    let window = (1.1..1.5).contains(&at.y) && (0.1..0.7).contains(&side);
+    make == Make::Van
+        && spot.z == 1
+        && (-0.01..0.8).contains(&side)
+        && (0.5..1.6).contains(&at.y)
+        && !window
+}
+
+fn build(make: Make) -> Lattice {
+    let (figures, lines) = (make.figures(), make.lines());
+    let count = lines.count();
+    let near = survey(make);
     let mut nodes: Vec<Node> = Vec::new();
     let mut index: HashMap<(Owner, IVec3), u32> = HashMap::new();
     let owners = Owner::ALL.into_iter();
     for owner in owners.filter(|owner| !matches!(owner, Owner::Wheel | Owner::Caliper)) {
-        for k in 0..COUNT.element_product() {
-            let spot = ivec3(k % COUNT.x, k / COUNT.x % COUNT.y, k / (COUNT.x * COUNT.y));
-            let at = place(spot);
-            let inner = within(at).filter(|_| owner == Owner::Frame);
+        for k in 0..count.element_product() {
+            let spot = ivec3(k % count.x, k / count.x % count.y, k / (count.x * count.y));
+            let at = lines.at(spot);
+            let inner = within(make, at).filter(|_| owner == Owner::Frame);
             let class = match (inner, near.get(&(owner, spot))) {
                 (Some(class), _) => class,
+                _ if braced(make, owner, spot, at) => Class::Sheet,
                 (None, None) => continue,
                 (None, Some(far)) => {
                     let screen = far[Finish::Windshield as usize];
@@ -495,7 +512,8 @@ fn build() -> Lattice {
                     } else if owner == Owner::Frame && at.y > 1.55 && at.x.abs() < 0.5 {
                         // The skin of the roof, between its rails.
                         Class::Sheet
-                    } else if owner == Owner::Frame && at.y > 1.0 && at.z < 1.1 {
+                    } else if owner == Owner::Frame && at.y > 1.0 && at.z < 1.1 && pillar(make, at)
+                    {
                         Class::Pillar
                     } else {
                         Class::Sheet
@@ -504,7 +522,8 @@ fn build() -> Lattice {
             };
             index.insert((owner, spot), nodes.len() as u32);
             nodes.push(Node {
-                at,
+                at: figures.grow(at),
+                like: at,
                 owner,
                 class,
                 spot: Some(spot),
@@ -515,23 +534,24 @@ fn build() -> Lattice {
     let mut extra = |at: Vec3, class| {
         nodes.push(Node {
             at,
+            like: figures.shrink(at),
             owner: Owner::Frame,
             class,
             spot: None,
         });
         nodes.len() as u32 - 1
     };
-    let corners = HUBS.map(|hub| {
+    let corners = figures.hubs.map(|hub| {
         let side = hub.x.signum();
-        let at = |x: f32, y: f32, z: f32| vec3(side * x, y, hub.z + z);
-        let upper = extra(at(0.66, 0.55, 0.0), Class::Upright);
-        let lower = extra(at(0.66, 0.21, 0.0), Class::Upright);
-        let top = extra(at(0.54, 0.83, 0.0), Class::Pivot);
+        let at = |x: f32, y: f32, z: f32| hub + vec3(-side * x, y, z);
+        let upper = extra(at(0.152, 0.197, 0.0), Class::Upright);
+        let lower = extra(at(0.152, -0.143, 0.0), Class::Upright);
+        let top = extra(at(0.272, 0.477, 0.0), Class::Pivot);
         let pivots = [
-            extra(at(0.36, 0.52, 0.17), Class::Pivot),
-            extra(at(0.36, 0.52, -0.17), Class::Pivot),
-            extra(at(0.3, 0.24, 0.2), Class::Pivot),
-            extra(at(0.3, 0.24, -0.2), Class::Pivot),
+            extra(at(0.452, 0.167, 0.17), Class::Pivot),
+            extra(at(0.452, 0.167, -0.17), Class::Pivot),
+            extra(at(0.512, -0.113, 0.2), Class::Pivot),
+            extra(at(0.512, -0.113, -0.2), Class::Pivot),
         ];
         Corner {
             upper,
@@ -545,7 +565,7 @@ fn build() -> Lattice {
     // What each node weighs.
     let heavy = |node: &Node| match (node.owner, node.class) {
         (Owner::Frame, Class::Floor) => 3.0,
-        (Owner::Frame, Class::Rail) if node.at.y < 0.3 => 3.6,
+        (Owner::Frame, Class::Rail) if node.like.y < 0.3 => 3.6,
         (Owner::Frame, Class::Rail) => 1.7,
         (Owner::Frame, Class::Glass | Class::Screen) => 0.7,
         (Owner::Frame, Class::Pillar) => 0.8,
@@ -556,8 +576,8 @@ fn build() -> Lattice {
     };
     let motors = nodes.iter().filter(|n| n.class == Class::Motor).count();
     let own = |node: &Node| match node.class {
-        Class::Motor => Some(MOTOR / motors as f32),
-        Class::Upright => Some(UPRIGHT),
+        Class::Motor => Some(figures.motor / motors as f32),
+        Class::Upright => Some(figures.upright),
         Class::Pivot => Some(PIVOT),
         _ => None,
     };
@@ -569,7 +589,7 @@ fn build() -> Lattice {
         .sum();
     let mut soft = Soft::default();
     for node in &nodes {
-        let mass = own(node).unwrap_or_else(|| heavy(node) / shares * (WHOLE - fixed));
+        let mass = own(node).unwrap_or_else(|| heavy(node) / shares * (figures.mass - fixed));
         soft.node(node.at, mass, 0.04);
     }
 
@@ -578,10 +598,11 @@ fn build() -> Lattice {
     let mut join = |soft: &mut Soft, a: u32, b: u32, matter: Matter, kind: Kind| {
         let mut matter = matter;
         if matches!(kind, Kind::Within | Kind::Bend) && matter.squeeze < 1.0e5 {
-            let z = (soft.at(a as usize).z + soft.at(b as usize).z) / 2.0;
-            let zone = zone(z) * YIELD;
+            let z = (nodes[a as usize].like.z + nodes[b as usize].like.z) / 2.0;
+            let strength = figures.strength;
+            let zone = zone(z, figures.tail) * strength;
             // Strength alone would let the floor bow like a spring.
-            matter.stiff *= 1.0 + (STURDY - 1.0) * (zone - YIELD) / (CABIN - 1.0) / YIELD;
+            matter.stiff *= 1.0 + (STURDY - 1.0) * (zone - strength) / (CABIN - 1.0) / strength;
             matter.squeeze *= zone;
             matter.stretch *= zone;
         }
@@ -621,8 +642,8 @@ fn build() -> Lattice {
     }
     // Panels hang on the frame next to them.
     let mut gates = Vec::new();
-    for hang in HANGS {
-        gates.push(hinge(&hang, &nodes[..grid], &mut soft, &mut join));
+    for hang in figures.hangs {
+        gates.push(hinge(figures, hang, &nodes[..grid], &mut soft, &mut join));
     }
     for a in 0..grid {
         let node = nodes[a];
@@ -660,11 +681,15 @@ fn build() -> Lattice {
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let matter = if gate.is_some() { REST } else { CLIP };
+        let rest = Matter {
+            squeeze: REST.squeeze * figures.frame,
+            ..REST
+        };
+        let matter = if gate.is_some() { rest } else { CLIP };
         for &(_, b) in found.iter().take(3) {
             join(&mut soft, a as u32, b, matter, Kind::Mount);
             if let Some(gate) = gate
-                && node.at.y > 1.25
+                && node.like.y > 1.25
             {
                 let seal = join(&mut soft, a as u32, b, SEAL, Kind::Mount);
                 gates[gate].seal.push(seal);
@@ -707,14 +732,14 @@ fn build() -> Lattice {
         held[a as usize].push(k as u32);
         held[b as usize].push(k as u32);
     }
-    let bonds = bind(&nodes, &index);
-    girth(&mut soft, &nodes, &bonds);
-    let (panes, lamps) = panes(&nodes, &soft, &kinds, &bonds);
+    let bonds = bind(make, &nodes, &index);
+    girth(make, &mut soft, &nodes, &bonds);
+    let (panes, lamps) = panes(make, &nodes, &soft, &kinds, &bonds);
     soft.ready();
     let cabin: Vec<u32> = (0..grid as u32)
         .filter(|&k| {
             let node = nodes[k as usize];
-            node.owner == Owner::Frame && !node.class.glass() && (-1.0..0.95).contains(&node.at.z)
+            node.owner == Owner::Frame && !node.class.glass() && (-1.0..0.95).contains(&node.like.z)
         })
         .collect();
     let motor = (0..grid as u32)
@@ -730,18 +755,23 @@ fn build() -> Lattice {
     let middle = middle
         .map(|(&k, &share)| nodes[k as usize].at * share)
         .sum();
-    let arches = HUBS.map(|hub| {
+    let arches = figures.hubs.map(|hub| {
         let near = |k: &u16| {
             let node = &nodes[usize::from(*k)];
             let off = node.at - hub;
             let holds = matches!(node.class, Class::Upright | Class::Pivot | Class::Motor);
             // What is there from the start does no harm.
-            let within = off.x.abs() < TREAD && off.y.hypot(off.z) < TIRE;
+            let within = off.x.abs() < figures.tread && off.y.hypot(off.z) < figures.tire;
             !holds && !within && off.length() < 0.75
         };
         (0..nodes.len() as u16).filter(near).collect()
     });
     Lattice {
+        make,
+        reach: nodes
+            .iter()
+            .map(|node| node.at.length())
+            .fold(0.0, f32::max),
         arches,
         mass: (0..nodes.len()).map(|k| 1.0 / soft.light(k)).sum(),
         nodes,
@@ -761,57 +791,9 @@ fn build() -> Lattice {
     }
 }
 
-/// Where the hinges and the latch of a panel are.
-struct Hang {
-    owner: Owner,
-    pins: [Vec3; 2],
-    latch: Vec3,
-    /// Which way it turns about the line from one pin to the other to open, how far at most, in
-    /// radians, and how far from that line the strap holds it, in meters.
-    way: f32,
-    most: f32,
-    arm: f32,
-}
-
-const fn door(owner: Owner, side: f32, front: f32, back: f32) -> Hang {
-    Hang {
-        owner,
-        pins: [
-            Vec3::new(0.82 * side, 0.55, front),
-            Vec3::new(0.82 * side, 0.97, front),
-        ],
-        latch: Vec3::new(0.84 * side, 0.92, back),
-        way: -side,
-        most: 1.15,
-        arm: 0.4,
-    }
-}
-
-const HANGS: [Hang; 6] = [
-    door(Owner::FrontLeft, 1.0, 0.78, -0.24),
-    door(Owner::FrontRight, -1.0, 0.78, -0.24),
-    door(Owner::RearLeft, 1.0, -0.28, -1.15),
-    door(Owner::RearRight, -1.0, -0.28, -1.15),
-    Hang {
-        owner: Owner::Hood,
-        pins: [Vec3::new(-0.62, 1.15, 1.08), Vec3::new(0.62, 1.15, 1.08)],
-        latch: Vec3::new(0.0, 0.95, 2.03),
-        way: -1.0,
-        most: 1.75,
-        arm: 0.45,
-    },
-    Hang {
-        owner: Owner::Hatch,
-        pins: [Vec3::new(-0.5, 1.58, -1.55), Vec3::new(0.5, 1.58, -1.55)],
-        latch: Vec3::new(0.0, 0.76, -2.16),
-        way: 1.0,
-        most: 1.4,
-        arm: 0.45,
-    },
-];
-
 /// Hangs a panel on two hinges and a latch.
 fn hinge(
+    figures: &Figures,
     hang: &Hang,
     nodes: &[Node],
     soft: &mut Soft,
@@ -864,10 +846,15 @@ fn hinge(
         near.truncate(count);
         near
     };
+    // Those of a heavy car are made for it.
+    let bolt = Matter {
+        stretch: HINGE.stretch * figures.mass / 1_620.0,
+        ..HINGE
+    };
     let mut hinges = Vec::new();
     for pin in pins {
         for (_, k) in frame(nodes[pin as usize].at, 5) {
-            hinges.push(join(soft, pin, k, HINGE, Kind::Mount));
+            hinges.push(join(soft, pin, k, bolt, Kind::Mount));
         }
     }
     let lock = nearest(hang.latch);
@@ -910,6 +897,7 @@ fn hinge(
 
 /// Finds the panes and the lamps.
 fn panes(
+    make: Make,
     nodes: &[Node],
     soft: &Soft,
     kinds: &[Kind],
@@ -917,7 +905,7 @@ fn panes(
 ) -> (Vec<Pane>, Vec<Finish>) {
     let mut panes = Vec::new();
     let mut lamps = vec![Finish::Paint; nodes.len()];
-    let pieces = shell().iter().enumerate();
+    let pieces = shell(make).iter().enumerate();
     let pieces = pieces.filter(|(_, piece)| !piece.rolls());
     for (panel, ((k, piece), bonds)) in pieces.zip(bonds).enumerate() {
         let mut own: Vec<u16> = bonds.iter().flat_map(|bond| bond.nodes).collect();
@@ -954,8 +942,9 @@ impl Lattice {
 }
 
 /// Ties every corner of the shell to the nodes around it.
-fn bind(nodes: &[Node], index: &HashMap<(Owner, IVec3), u32>) -> Vec<Vec<Bond>> {
-    let panels = shell().iter().filter(|piece| !piece.rolls());
+fn bind(make: Make, nodes: &[Node], index: &HashMap<(Owner, IVec3), u32>) -> Vec<Vec<Bond>> {
+    let (figures, lines) = (make.figures(), make.lines());
+    let panels = shell(make).iter().filter(|piece| !piece.rolls());
     panels
         .map(|piece| {
             let glass = piece.glass();
@@ -969,7 +958,7 @@ fn bind(nodes: &[Node], index: &HashMap<(Owner, IVec3), u32>) -> Vec<Vec<Bond>> 
                 .points
                 .iter()
                 .map(|&at| {
-                    let spot = ((at - FROM) / STEP).round().as_ivec3();
+                    let spot = lines.nearest(figures.shrink(at));
                     let mut found: Vec<(f32, u32)> = Vec::new();
                     for reach in 1..8 {
                         found.clear();
@@ -997,8 +986,8 @@ fn bind(nodes: &[Node], index: &HashMap<(Owner, IVec3), u32>) -> Vec<Vec<Bond>> 
                     };
                     for (k, &(far, node)) in found.iter().take(4).enumerate() {
                         bond.nodes[k] = node as u16;
-                        bond.shares[k] =
-                            (1.0 - (far - nearest) / 0.2).max(0.0) / (far * far + 0.0025);
+                        bond.shares[k] = (1.0 - (far - nearest) / (0.2 * figures.coarse)).max(0.0)
+                            / (far * far + 0.0025);
                     }
                     let whole: f32 = bond.shares.iter().sum();
                     bond.shares = bond.shares.map(|share| share / whole);
@@ -1010,32 +999,33 @@ fn bind(nodes: &[Node], index: &HashMap<(Owner, IVec3), u32>) -> Vec<Vec<Bond>> 
 }
 
 /// Gives nodes the size of the shell around them, so that what touches is what one sees.
-fn girth(soft: &mut Soft, nodes: &[Node], bonds: &[Vec<Bond>]) {
+fn girth(make: Make, soft: &mut Soft, nodes: &[Node], bonds: &[Vec<Bond>]) {
+    let most = 0.075 * make.figures().coarse;
     let middle = vec3(0.0, 0.8, 0.0);
     let mut out = vec![0.03_f32; nodes.len()];
-    let panels = shell().iter().filter(|piece| !piece.rolls());
+    let panels = shell(make).iter().filter(|piece| !piece.rolls());
     let panels = panels.zip(bonds);
     for (piece, bonds) in panels.filter(|(piece, _)| piece.finish != Finish::Radiator) {
         for (&at, bond) in piece.points.iter().zip(bonds) {
             let k = usize::from(bond.nodes[0]);
             let from = at - nodes[k].at;
             let way = ((nodes[k].at - middle) * vec3(1.0, 1.2, 0.5)).normalize_or(Vec3::Y);
-            out[k] = out[k].max(from.dot(way).min(0.075));
+            out[k] = out[k].max(from.dot(way).min(most));
         }
     }
     for (k, node) in nodes.iter().enumerate() {
         soft.radius[k] = match node.class {
             Class::Motor => 0.08,
-            Class::Rail | Class::Bumper if node.at.y > 0.3 => 0.05,
+            Class::Rail | Class::Bumper if node.like.y > 0.3 => 0.05,
             Class::Upright | Class::Pivot => 0.0,
             // Low enough to scrape, and high enough to drive.
-            _ if node.at.y < 0.3 => 0.03,
+            _ if node.like.y < 0.3 => 0.03,
             _ => out[k],
         };
     }
 }
 
-pub fn lattice() -> &'static Lattice {
-    static LATTICE: OnceLock<Lattice> = OnceLock::new();
-    LATTICE.get_or_init(build)
+pub fn lattice(make: Make) -> &'static Lattice {
+    static ALL: [OnceLock<Lattice>; 3] = [const { OnceLock::new() }; 3];
+    ALL[make as usize].get_or_init(|| build(make))
 }

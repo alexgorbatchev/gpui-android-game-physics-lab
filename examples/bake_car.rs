@@ -1,9 +1,9 @@
 //! Turns the glTF model of a car into the compact file that the app bends and tears:
-//! `cargo run --release --example bake_car -- ix35.glb assets/car/car.bin`.
+//! `cargo run --release --example bake_car -- suv ix35.glb assets/car/suv.bin`.
 //!
 //! The app has no use for its badges and its parked wheels. Coarse panels are rounded off and
-//! get triangles small enough to show a dent, the doors get the windows that the model lacks,
-//! and what nobody looks at closely loses most of its triangles.
+//! get triangles small enough to show a dent, the doors of the SUV get the windows that its model
+//! lacks, and what nobody looks at closely loses most of its triangles.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -11,7 +11,10 @@ use std::{
 };
 
 use bevy::math::{IVec3, Mat3, Mat4, Vec2, Vec3, vec3};
-use gpui_android_game_physics_lab::crumple::shell::{Finish, Owner, Piece, write};
+use gpui_android_game_physics_lab::crumple::{
+    make::Make,
+    shell::{Finish, Owner, Piece, write},
+};
 use rapier3d::{
     parry::{
         query::{Ray, RayCast},
@@ -20,13 +23,13 @@ use rapier3d::{
     prelude::{Pose, Vector},
 };
 
-/// The model's units in meters, and where along it the middle between the axles is.
-const SCALE: f32 = 0.179;
-const MIDDLE: f32 = 7.478;
-/// And how far its middle is to the left.
-const ASIDE: f32 = 0.08;
-/// No edge of a panel is longer than this, in meters.
-const FINE: f32 = 0.055;
+/// No edge of a panel is longer than this, in meters. The van is large.
+fn fine(make: Make) -> f32 {
+    match make {
+        Make::Van => 0.075,
+        _ => 0.055,
+    }
+}
 /// Of glass, which breaks into small pieces.
 const PANE: f32 = 0.045;
 /// Two faces that meet at a sharper angle than this keep their edge: its cosine.
@@ -39,9 +42,255 @@ struct Raw {
     indices: Vec<u32>,
 }
 
-/// Who holds a part up, by its place in the units of the model, and what it is made of.
-/// Nothing if it is left out.
-fn sort(name: &str, material: &str, low: Vec3, high: Vec3) -> Option<(Owner, Finish)> {
+/// The units of a model in meters.
+fn scale(make: Make) -> f32 {
+    match make {
+        Make::Suv => 0.179,
+        Make::Sedan => 0.184,
+        Make::Van => 0.0239,
+    }
+}
+
+/// From the units of a model to meters, with the ground at y = 0, the middle between the axles
+/// at z = 0, and the front at positive z.
+fn turn(make: Make, at: Vec3) -> Vec3 {
+    let at = match make {
+        Make::Suv => vec3(at.z - 0.08, at.y, 7.478 - at.x),
+        Make::Sedan => vec3(at.x - 5.69, at.y - 0.01, at.z - 0.51),
+        Make::Van => vec3(at.x, at.y + 0.4, at.z - 7.305),
+    };
+    at * scale(make)
+}
+
+/// A part of the model.
+struct Part<'a> {
+    name: &'a str,
+    material: &'a str,
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Part<'_> {
+    fn middle(&self) -> Vec3 {
+        (self.low + self.high) / 2.0
+    }
+
+    /// Whether it is one of those with these numbers.
+    fn any(&self, all: &[u32]) -> bool {
+        let number = self.name.strip_prefix("Object_");
+        number.is_some_and(|number| all.iter().any(|one| number.parse() == Ok(*one)))
+    }
+
+    /// Whether it is on the left or on the right.
+    fn side(&self, middle: f32, left: Owner, right: Owner) -> Owner {
+        if self.middle().x > middle {
+            left
+        } else {
+            right
+        }
+    }
+}
+
+/// All wheels of a model are alike, so the front left one is drawn four times.
+enum Round {
+    /// It is not on a wheel.
+    No,
+    /// It is on another wheel, or a badge on this one.
+    Other,
+    /// It is on the front left one, whose middle is at `hub`.
+    Own(Owner, Finish, Vec3),
+}
+
+fn round(make: Make, part: &Part) -> Round {
+    let (low, high, middle, material) = (part.low, part.high, part.middle(), part.material);
+    match make {
+        Make::Suv => {
+            // So are the discs and nuts within them, which the model has on the car itself.
+            let within = middle.y < 2.6
+                && middle.z.abs() > 4.5
+                && (middle.x.abs() < 0.7 || (middle.x - 14.75).abs() < 0.9)
+                && high.x - low.x < 2.0;
+            if !within && !(high.y < 4.0 && low.y < 0.6 && high.x - low.x < 4.0) {
+                return Round::No;
+            }
+            if high.x > 3.0 || low.z < 3.0 || low.z > 5.1 {
+                return Round::Other;
+            }
+            let finish = if material.starts_with("gum") {
+                Finish::Rubber
+            } else if material.starts_with("M_0131") || material.starts_with("Chrome") {
+                Finish::Rim
+            } else {
+                Finish::Disc
+            };
+            Round::Own(Owner::Wheel, finish, vec3(0.005, 1.97, 4.61))
+        }
+        Make::Sedan => {
+            let near = |z: f32| low.z > z - 1.8 && high.z < z + 1.8;
+            let aside = (middle.x - 5.69).abs() > 3.5;
+            if !aside || high.y > 3.5 || !(near(8.1) || near(-7.09)) {
+                return Round::No;
+            }
+            if middle.x < 5.69 || middle.z < 0.0 || material == "FrontColor.002" {
+                return Round::Other;
+            }
+            let hub = vec3(9.97, 1.725, 8.075);
+            if part.any(&[74]) {
+                return Round::Own(Owner::Caliper, Finish::Caliper, hub);
+            }
+            let finish = match material {
+                "gum.003" => Finish::Rubber,
+                "Color_B06_3.002" | "Color_A08_5.002" => Finish::Rim,
+                _ => Finish::Disc,
+            };
+            Round::Own(Owner::Wheel, finish, hub)
+        }
+        Make::Van => {
+            let near = |z: f32| low.z > z - 15.5 && high.z < z + 15.5;
+            if middle.x.abs() < 29.0 || high.y > 30.1 || !(near(84.04) || near(-69.43)) {
+                return Round::No;
+            }
+            if low.y > 22.0 || low.y > 12.0 && high.z - low.z < 3.0 {
+                // A strip above the wheel, and the star.
+                return if low.y > 22.0 {
+                    Round::No
+                } else {
+                    Round::Other
+                };
+            }
+            if high.x - low.x > 11.0 {
+                return Round::No;
+            }
+            if middle.x < 0.0 || middle.z < 0.0 {
+                return Round::Other;
+            }
+            let finish = match material {
+                "Color_B02" => Finish::Rubber,
+                "FrontColor" => Finish::Disc,
+                _ => Finish::Rim,
+            };
+            Round::Own(Owner::Wheel, finish, vec3(34.8, 14.845, 84.04))
+        }
+    }
+}
+
+/// Who holds a part up, and what it is made of. Nothing if it is left out.
+fn sort(make: Make, part: &Part) -> Option<(Owner, Finish)> {
+    match make {
+        Make::Suv => sort_suv(part.name, part.material, part.low, part.high),
+        Make::Sedan => sort_sedan(part),
+        Make::Van => sort_van(part),
+    }
+}
+
+fn sort_sedan(part: &Part) -> Option<(Owner, Finish)> {
+    let (low, high, middle) = (part.low, part.high, part.middle());
+    // Badges, and dark shells that hide how hollow the model is.
+    let name = matches!(part.material, "Color_A08_4") && !part.any(&[106]);
+    let letters = matches!(
+        part.material,
+        "Material" | "Material.001" | "Material.002" | "Material.010" | "Material.011"
+    );
+    if name || letters || part.any(&[246, 357, 303, 146, 325]) {
+        return None;
+    }
+    let aside = (middle.x - 5.69).abs() > 3.0;
+    let front = part.side(5.69, Owner::FrontLeft, Owner::FrontRight);
+    let rear = part.side(5.69, Owner::RearLeft, Owner::RearRight);
+    let mirror = high.x < 1.8 || low.x > 9.58;
+    let owner = if part.any(&[365]) {
+        Owner::Hood
+    } else if part.any(&[462, 317, 291, 432]) {
+        Owner::Hatch
+    } else if part.any(&[270, 522, 260, 307, 254, 369, 470, 506, 219, 285]) {
+        front
+    } else if part.any(&[
+        104, 448, 337, 442, 409, 450, 122, 401, 84, 177, 152, 456, 333, 363,
+    ]) {
+        rear
+    } else if aside && mirror && low.y > 4.4 && low.z > -0.6 && high.z < 4.9 {
+        // Mirrors and handles.
+        front
+    } else if aside && mirror && low.y > 4.6 && low.z > -6.2 && high.z < -4.7 {
+        rear
+    } else if low.z > 8.9 {
+        Owner::Front
+    } else if high.z < -8.5 && high.y < 5.0 {
+        Owner::Back
+    } else {
+        Owner::Frame
+    };
+    let seats = [
+        436, 217, 108, 186, 361, 112, 315, 299, 335, 289, 262, 500, 520, 389, 430, 224, 248,
+    ];
+    let finish = match part.material {
+        _ if part.any(&seats) => Finish::Cabin,
+        _ if part.any(&[526, 385]) => Finish::Mechanical,
+        "Color_A08" => Finish::Paint,
+        "Color_B06" if part.any(&[287]) => Finish::Windshield,
+        "Color_B06" => Finish::Glass,
+        "Color_B06_1" => Finish::Lens,
+        "Color_C01" => Finish::Brakelight,
+        "Color_A03" | "Color_A07" => Finish::Signal,
+        "Color_A08_1" | "Color_A08_2" | "Color_A08_3" => Finish::Headlight,
+        "Color_A08_4" | "Color_E07" => Finish::Metal,
+        "FrontColor" if part.any(&[169, 438]) => Finish::Metal,
+        "FrontColor" => Finish::Paint,
+        "Material.004" | "Material.006" | "Material.007" | "Material.008" => Finish::Metal,
+        _ => Finish::Trim,
+    };
+    Some((owner, finish))
+}
+
+fn sort_van(part: &Part) -> Option<(Owner, Finish)> {
+    let (low, high, middle) = (part.low, part.high, part.middle());
+    // The badges with what is behind them, and the grille's wires, which are too thin to draw.
+    let badge = part.material == "Color_A07" || part.any(&[156, 543, 688]);
+    if badge || part.material == "Color_A11" {
+        return None;
+    }
+    let front = part.side(0.0, Owner::FrontLeft, Owner::FrontRight);
+    let rear = part.side(0.0, Owner::RearLeft, Owner::RearRight);
+    let doors = [
+        197, 350, 60, 527, 386, 332, 296, 700, 441, 283, 44, 213, 201, 344, 334, 144, 308, 656,
+        420, 636, 646, 678, 722, 549, 591, 279, 112, 174, 406, 599,
+    ];
+    let owner = if part.any(&[340]) {
+        Owner::Hood
+    } else if part.any(&doors) {
+        front
+    } else if part.any(&[642, 267, 469, 247, 183, 158, 694, 605, 535]) {
+        rear
+    } else if part.any(&[644, 418, 422, 30, 658]) {
+        Owner::Back
+    } else if low.z > 93.0 && high.y < 46.0 {
+        Owner::Front
+    } else {
+        Owner::Frame
+    };
+    let aft = middle.z < 0.0;
+    let finish = match part.material {
+        "Color_A01_1" => Finish::Paint,
+        "Material" => Finish::Windshield,
+        "Material.001" | "Material.002" | "Material.003" | "Material.004" => Finish::Glass,
+        "Translucent_Glass_Gray_1" => Finish::Glass,
+        "Translucent_Glass_Gray" | "Translucent_Glass_Gray_2" => Finish::Lens,
+        "Color_C12" | "Color_A23" => Finish::Brakelight,
+        "Color_004" => Finish::Signal,
+        "material" | "Color_007" | "Color_000" | "Color_002" | "Color_F19" | "Color_A01" => {
+            Finish::Headlight
+        }
+        "Color_A13" | "Color_A18" => Finish::Cabin,
+        "FrontColor" => Finish::Cabin,
+        "Color_B04" => Finish::Metal,
+        _ if part.any(&[58]) => Finish::Mechanical,
+        _ if !aft && low.y > 40.0 && middle.x.abs() < 33.0 && high.z < 91.0 => Finish::Cabin,
+        _ => Finish::Trim,
+    };
+    Some((owner, finish))
+}
+
+fn sort_suv(name: &str, material: &str, low: Vec3, high: Vec3) -> Option<(Owner, Finish)> {
     let middle = (low + high) / 2.0;
     // Stray lines, the badges at both ends, and the plate's lamp.
     let badge = material.starts_with("Chrome") && middle.z.abs() < 0.3 && high.z - low.z < 1.2;
@@ -95,8 +344,10 @@ fn sort(name: &str, material: &str, low: Vec3, high: Vec3) -> Option<(Owner, Fin
     Some((owner, finish))
 }
 
-/// Joins corners in one place, and gives faces that meet smoothly a common normal.
-fn smooth(raw: &mut Raw) {
+/// Joins corners in one place, and gives faces that meet smoothly a common normal. With `flat`
+/// that leans to the larger ones, or the narrow bevels around flat sides would shade
+/// all of them.
+fn smooth(raw: &mut Raw, flat: bool) {
     let key = |at: Vec3| (at * 2_000.0).round().as_ivec3();
     let mut faces: HashMap<IVec3, Vec<(Vec3, usize)>> = HashMap::new();
     let mut seen = HashSet::new();
@@ -121,8 +372,13 @@ fn smooth(raw: &mut Raw) {
         for j in 0..3 {
             let (one, two) = (t[(j + 1) % 3] - t[j], t[(j + 2) % 3] - t[j]);
             let angle = one.angle_between(two);
-            let weight =
-                normals[k].normalize_or_zero() * if angle.is_finite() { angle } else { 0.0 };
+            let angle = if angle.is_finite() { angle } else { 0.0 };
+            let normal = if flat {
+                normals[k] * 1.0e4
+            } else {
+                normals[k].normalize_or_zero()
+            };
+            let weight = normal * angle;
             faces.entry(key(t[j])).or_default().push((weight, k));
         }
     }
@@ -246,6 +502,77 @@ fn refine(raw: &mut Raw, most: f32) {
         raw.indices = out;
         if !any {
             break;
+        }
+    }
+}
+
+/// A flat part from `at` along two of its edges.
+fn plate(at: Vec3, long: Vec3, wide: Vec3) -> Raw {
+    let mut raw = Raw {
+        points: vec![at, at + long, at + long + wide, at + wide],
+        normals: vec![long.cross(wide).normalize(); 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    };
+    refine(&mut raw, 0.14);
+    raw
+}
+
+/// The floor, the wall behind the engine and the steps under the doors, which the models lack.
+fn floor(make: Make) -> Vec<Raw> {
+    // Half its width, its height, where it ends, where it begins, and how high the wall goes.
+    let (x, y, back, front, top) = match make {
+        Make::Suv => return Vec::new(),
+        Make::Sedan => (0.79, 0.22, -1.05, 1.0, 0.8),
+        Make::Van => (0.87, 0.5, 0.3, 1.44, 1.2),
+    };
+    let (long, wide) = (Vec3::Z * (front - back), Vec3::X * x * 2.0);
+    let mut all = vec![
+        plate(vec3(-x, y, back), long, wide),
+        plate(vec3(-x, y, front), Vec3::Y * (top - y), wide),
+    ];
+    if make == Make::Van {
+        let step = Vec3::Y * 0.2;
+        all.push(plate(vec3(x, 0.3, back), step, long));
+        all.push(plate(vec3(-x, 0.3, back), long, step));
+    }
+    all
+}
+
+/// The inner side of a door that has only an outer one.
+fn lining(door: &Raw, side: f32) -> Raw {
+    let mut raw = door.clone();
+    let kept = door.indices.as_chunks::<3>().0.iter().filter(|t| {
+        let all = t.map(|k| k as usize);
+        let out = |&k: &usize| door.normals[k].x * side > 0.5;
+        all.iter().all(out)
+    });
+    raw.indices = kept.flat_map(|&[a, b, c]| [a, c, b]).collect();
+    for (at, normal) in raw.points.iter_mut().zip(&mut raw.normals) {
+        at.x -= side * 0.07;
+        *normal = -*normal;
+    }
+    thin(&mut raw, 0.3);
+    pack(&mut raw);
+    raw
+}
+
+/// Cuts the sides out of a van's linings where its doors are, and keeps the rest of them clear of
+/// its walls, or they would show through dents.
+fn open(raw: &mut Raw) {
+    let points = &raw.points;
+    let kept = raw.indices.as_chunks::<3>().0.iter().filter(|t| {
+        let all = t.map(|k| points[k as usize]);
+        let door = |at: &Vec3| at.x.abs() > 0.84 && at.z > 0.4 && at.y < 2.12;
+        let back = |at: &Vec3| at.z < -2.8;
+        !all.iter().all(door) && !all.iter().all(back)
+    });
+    raw.indices = kept.flatten().copied().collect();
+    for at in &mut raw.points {
+        if at.x.abs() > 0.8 {
+            at.x -= 0.05 * at.x.signum();
+        }
+        if at.y > 2.3 {
+            at.y -= 0.05;
         }
     }
 }
@@ -409,8 +736,14 @@ fn shade(points: &[Vec3], normals: &[Vec3], all: &TriMesh, reach: f32) -> Vec<f3
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
-    let (Some(from), Some(to)) = (args.next(), args.next()) else {
-        anyhow::bail!("usage: bake_car MODEL.glb OUT.bin");
+    let (Some(make), Some(from), Some(to)) = (args.next(), args.next(), args.next()) else {
+        anyhow::bail!("usage: bake_car suv|sedan|van MODEL.glb OUT.bin");
+    };
+    let make = match make.as_str() {
+        "suv" => Make::Suv,
+        "sedan" => Make::Sedan,
+        "van" => Make::Van,
+        _ => anyhow::bail!("{make} is not a suv, a sedan or a van"),
     };
     let (document, buffers, _) = gltf::import(from)?;
     // By owner, finish, and pane if it is glass.
@@ -422,7 +755,6 @@ fn main() -> anyhow::Result<()> {
         .nodes()
         .map(|node| (node, Mat4::IDENTITY, String::new()))
         .collect();
-    let turn = |at: Vec3| vec3(at.z - ASIDE, at.y, MIDDLE - at.x) * SCALE;
     while let Some((node, above, parent)) = stack.pop() {
         let place = above * Mat4::from_cols_array_2d(&node.transform().matrix());
         let name = node.name().unwrap_or(&parent).to_owned();
@@ -449,58 +781,56 @@ fn main() -> anyhow::Result<()> {
                 points,
                 indices,
             };
-            if low.x < 18.5 && high.x > 18.9 && material != "Body_Color" {
+            let suv = make == Make::Suv;
+            if suv && low.x < 18.5 && high.x > 18.9 && material != "Body_Color" {
                 // The badge at the back is part of a longer trim.
                 let points = &raw.points;
                 let kept = raw.indices.as_chunks::<3>().0.iter().filter(|t| {
                     let at = t.iter().map(|&k| points[k as usize]).sum::<Vec3>() / 3.0;
-                    let badge = (at.z - ASIDE).abs() < 0.6 && (5.8..6.55).contains(&at.y);
+                    let badge = (at.z - 0.08).abs() < 0.6 && (5.8..6.55).contains(&at.y);
                     !badge || at.x < 18.8
                 });
                 raw.indices = kept.flatten().copied().collect();
             }
-            // All wheels are alike. The front left one is drawn four times, around its own middle.
-            // So are the discs and nuts within them, which the model has on the car itself.
-            let middle = (low + high) / 2.0;
-            let within = middle.y < 2.6
-                && middle.z.abs() > 4.5
-                && (middle.x.abs() < 0.7 || (middle.x - 14.75).abs() < 0.9)
-                && high.x - low.x < 2.0;
-            let round = within || high.y < 4.0 && low.y < 0.6 && high.x - low.x < 4.0;
-            if round {
-                if high.x > 3.0 || low.z < 3.0 || low.z > 5.1 {
-                    continue;
-                }
-                let hub = vec3(0.005, 1.97, 4.61);
-                let from = Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X);
-                for at in &mut raw.points {
-                    *at = from * (*at - hub) * SCALE;
-                }
-                let finish = match material.as_str() {
-                    _ if material.starts_with("gum") => Finish::Rubber,
-                    _ if material.starts_with("M_0131") || material.starts_with("Chrome") => {
-                        Finish::Rim
-                    }
-                    _ => Finish::Disc,
+            let part = Part {
+                name: &name,
+                material: &material,
+                low,
+                high,
+            };
+            let round = round(make, &part);
+            if let Round::Other = round {
+                continue;
+            }
+            if let Round::Own(owner, finish, hub) = round {
+                // The outside of the wheel is at positive x.
+                let from = if suv {
+                    Mat3::from_cols(Vec3::NEG_Z, Vec3::Y, Vec3::X)
+                } else {
+                    Mat3::IDENTITY
                 };
-                smooth(&mut raw);
+                for at in &mut raw.points {
+                    *at = from * (*at - hub) * scale(make);
+                }
+                smooth(&mut raw, make != Make::Suv);
                 if finish == Finish::Rubber {
-                    thin(&mut raw, 0.16);
+                    let share = 3_400.0 / (raw.indices.len() / 3) as f32;
+                    thin(&mut raw, share.min(1.0));
                 } else if raw.indices.len() > 3_000 {
                     thin(&mut raw, 0.7);
                 }
-                smooth(&mut raw);
-                add(&mut pieces, (Owner::Wheel, finish, 0), raw);
+                smooth(&mut raw, make != Make::Suv);
+                add(&mut pieces, (owner, finish, 0), raw);
                 continue;
             }
-            let Some((owner, finish)) = sort(&name, &material, low, high) else {
+            let Some((owner, finish)) = sort(make, &part) else {
                 continue;
             };
             for at in &mut raw.points {
-                *at = turn(*at);
+                *at = turn(make, *at);
             }
             // The seals around the windows of the doors. The glass goes on down into the door.
-            if owner.door() && material == "Matte__FF1" && high.y > 8.5 {
+            if suv && owner.door() && material == "Matte__FF1" && high.y > 8.5 {
                 let all = seals.entry(owner as u8).or_default();
                 all.extend(raw.points.iter().copied());
                 let low = raw.points.iter().map(|at| at.y).fold(f32::MAX, f32::min);
@@ -508,7 +838,7 @@ fn main() -> anyhow::Result<()> {
                 all.extend(sill.map(|at| at.with_y(low - 0.04)));
             }
             if finish == Finish::Glass || finish == Finish::Windshield {
-                smooth(&mut raw);
+                smooth(&mut raw, make != Make::Suv);
                 for mut one in islands(&raw) {
                     face(&mut one, vec3(0.0, 0.9, 0.0));
                     refine(&mut one, PANE);
@@ -518,23 +848,27 @@ fn main() -> anyhow::Result<()> {
                 }
                 continue;
             }
-            smooth(&mut raw);
+            smooth(&mut raw, make != Make::Suv);
             let inner = matches!(finish, Finish::Cabin | Finish::Leather);
             if inner && raw.indices.len() > 600 {
                 thin(&mut raw, 0.6);
-                smooth(&mut raw);
+                smooth(&mut raw, make != Make::Suv);
             }
             let skin = matches!(finish, Finish::Paint | Finish::Trim | Finish::Mechanical);
             let most = match finish {
                 _ if name == "Object_492" => 0.09,
                 Finish::Mechanical => 0.1,
-                _ if skin => FINE,
+                _ if skin => fine(make),
                 _ => 0.14,
             };
             refine(&mut raw, most);
+            if make == Make::Van && finish == Finish::Cabin {
+                // The cabin and the hold are closed boxes, and doors open.
+                open(&mut raw);
+            }
             pack(&mut raw);
             // Some parts reach from one end of the car to the other.
-            let long = owner == Owner::Frame && low.x < 0.0 && high.x > 16.0;
+            let long = suv && owner == Owner::Frame && low.x < 0.0 && high.x > 16.0;
             if long && !matches!(finish, Finish::Paint | Finish::Mechanical) {
                 let chosen = |front: bool| {
                     let mut own = raw.clone();
@@ -566,13 +900,33 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
+    for raw in floor(make) {
+        add(&mut pieces, (Owner::Frame, Finish::Cabin, 0), raw);
+    }
+    let doors: &[Owner] = match make {
+        Make::Suv => &[],
+        Make::Sedan => &[
+            Owner::FrontLeft,
+            Owner::FrontRight,
+            Owner::RearLeft,
+            Owner::RearRight,
+        ],
+        Make::Van => &[Owner::FrontLeft, Owner::FrontRight],
+    };
+    for &door in doors {
+        let left = matches!(door, Owner::FrontLeft | Owner::RearLeft);
+        let own = &pieces[&(door as u8, Finish::Paint as u8, 0)];
+        let raw = lining(own, if left { 1.0 } else { -1.0 });
+        add(&mut pieces, (door, Finish::Cabin, 0), raw);
+    }
+
     // What stands in the light: all of it but glass and wheels.
     let (mut points, mut triangles) = (Vec::new(), Vec::new());
     for (&(owner, finish, _), raw) in &pieces {
         let clear = [Finish::Glass, Finish::Windshield, Finish::Lens]
             .iter()
             .any(|&glass| glass as u8 == finish);
-        if clear || owner == Owner::Wheel as u8 {
+        if clear || owner == Owner::Wheel as u8 || owner == Owner::Caliper as u8 {
             continue;
         }
         let base = points.len() as u32;
@@ -592,7 +946,9 @@ fn main() -> anyhow::Result<()> {
         .map(|((owner, finish, _), mut raw)| {
             // The seat of the badge that is gone from the hatch is as smooth as the rest of it.
             let seat = |at: Vec3| {
-                let plain = owner == Owner::Hatch as u8 && finish == Finish::Paint as u8;
+                let plain = make == Make::Suv
+                    && owner == Owner::Hatch as u8
+                    && finish == Finish::Paint as u8;
                 let off = Vec2::new(at.x / 0.095, (at.y - 1.122) / 0.045);
                 plain && at.z < -2.0 && off.length() < 1.0
             };
@@ -601,7 +957,8 @@ fn main() -> anyhow::Result<()> {
                     *normal = vec3(at.x * 0.3, 0.12, -1.0).normalize();
                 }
             }
-            let shade = if owner == Owner::Wheel as u8 {
+            let rolls = [Owner::Wheel as u8, Owner::Caliper as u8].contains(&owner);
+            let shade = if rolls {
                 // Deep within the rim it is dark.
                 let deep = |at: &Vec3| 0.35 + 0.65 * ((at.x + 0.1) / 0.18).clamp(0.0, 1.0);
                 raw.points.iter().map(deep).collect()

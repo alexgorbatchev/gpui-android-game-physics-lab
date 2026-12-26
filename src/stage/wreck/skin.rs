@@ -15,7 +15,8 @@ use super::{
 };
 use crate::crumple::{
     car::{Pose, Wear},
-    lattice::{Bond, Lattice, TIRE, TREAD, lattice},
+    lattice::{Bond, Lattice, lattice},
+    make::Make,
     shell::{Finish, Piece, far, shell},
 };
 
@@ -56,7 +57,7 @@ pub struct Panel {
 }
 
 impl Panel {
-    fn new(panel: usize, piece: &'static Piece, bonds: &'static [Bond]) -> Self {
+    fn new(make: Make, panel: usize, piece: &'static Piece, bonds: &'static [Bond]) -> Self {
         let ridge = piece.points.iter().map(|&at| {
             let crease = noise(at * Vec3::new(5.1, 6.3, 4.7) + 3.1) * 2.0 - 1.0;
             1.0 - crease.abs() * 2.0
@@ -113,7 +114,10 @@ impl Panel {
         Self {
             piece,
             bonds,
-            pane: lattice().panes.iter().position(|pane| pane.panel == panel),
+            pane: lattice(make)
+                .panes
+                .iter()
+                .position(|pane| pane.panel == panel),
             screen: (piece.finish == Finish::Windshield).then(|| Screen::cut(piece, bonds)),
             ridge: ridge.collect(),
             folds: folds.collect(),
@@ -148,34 +152,34 @@ fn welded(points: &[Vec3]) -> (Vec<u32>, Vec<Vec3>) {
 
 /// All panels that crumple, in the order of `Lattice::bonds`, or what is left of them for a car
 /// that is far away.
-pub fn panels(coarse: bool) -> &'static [Panel] {
-    static WHOLE: OnceLock<Vec<Panel>> = OnceLock::new();
-    static COARSE: OnceLock<Vec<Panel>> = OnceLock::new();
+pub fn panels(make: Make, coarse: bool) -> &'static [Panel] {
+    static WHOLE: [OnceLock<Vec<Panel>>; 3] = [const { OnceLock::new() }; 3];
+    static COARSE: [OnceLock<Vec<Panel>>; 3] = [const { OnceLock::new() }; 3];
     let all = || {
-        shell()
+        shell(make)
             .iter()
             .enumerate()
             .filter(|(_, piece)| !piece.rolls())
     };
-    let bonds = &lattice().bonds;
+    let bonds = &lattice(make).bonds;
     if coarse {
-        return COARSE.get_or_init(|| {
+        return COARSE[make as usize].get_or_init(|| {
             all()
                 .zip(bonds)
                 .enumerate()
                 .map(|(k, ((which, _), bonds))| {
-                    let far = &far()[which];
+                    let far = &far(make)[which];
                     let bonds = far.corners.iter().map(|&k| bonds[k as usize]).collect();
-                    Panel::new(k, &far.piece, Vec::leak(bonds))
+                    Panel::new(make, k, &far.piece, Vec::leak(bonds))
                 })
                 .collect()
         });
     }
-    WHOLE.get_or_init(|| {
+    WHOLE[make as usize].get_or_init(|| {
         all()
             .zip(bonds)
             .enumerate()
-            .map(|(k, ((_, piece), bonds))| Panel::new(k, piece, bonds))
+            .map(|(k, ((_, piece), bonds))| Panel::new(make, k, piece, bonds))
             .collect()
     })
 }
@@ -191,6 +195,7 @@ pub struct Fit {
 
 /// What every node of a car adds to the panels.
 pub struct Frame<'a> {
+    pub lattice: &'static Lattice,
     pub wear: &'a Wear,
     pub pose: &'a Pose,
     pub turns: Vec<Mat3>,
@@ -203,8 +208,9 @@ pub struct Frame<'a> {
 }
 
 impl<'a> Frame<'a> {
-    pub fn new(wear: &'a Wear, pose: &'a Pose, color: Vec3, strain: bool) -> Self {
+    pub fn new(make: Make, wear: &'a Wear, pose: &'a Pose, color: Vec3, strain: bool) -> Self {
         Self {
+            lattice: lattice(make),
             wear,
             pose,
             turns: pose
@@ -227,7 +233,8 @@ impl<'a> Frame<'a> {
     /// Where bent metal lies that the lattice would leave inside a wheel, or hanging over its
     /// rim: around the tire.
     fn clear(&self, at: Vec3) -> Vec3 {
-        const ROOM: f32 = TIRE + 0.015;
+        let figures = self.lattice.make.figures();
+        let (room, tread) = (figures.tire + 0.015, figures.tread);
         for &(hub, turn) in &self.wheels {
             let off = at - hub;
             if off.length_squared() > 0.25 {
@@ -236,10 +243,10 @@ impl<'a> Frame<'a> {
             // The axle, x, points away from the car.
             let off = turn * off;
             let far = off.y.hypot(off.z);
-            if off.x < -TREAD || off.x > TREAD + 0.24 || far >= ROOM {
+            if off.x < -tread || off.x > tread + 0.24 || far >= room {
                 continue;
             }
-            let scale = ROOM / far.max(0.001);
+            let scale = room / far.max(0.001);
             let off = Vec3::new(off.x, off.y * scale, off.z * scale);
             return hub + turn.inverse() * off;
         }
@@ -277,7 +284,7 @@ impl Panel {
         if let Some(pane) = self.pane {
             return self.glazed(frame, pane);
         }
-        let lattice = lattice();
+        let lattice = frame.lattice;
         let (hurt, pose, piece) = (frame.wear, frame.pose, self.piece);
         let count = piece.points.len();
         let mut points = Vec::with_capacity(count);
@@ -462,7 +469,7 @@ impl Panel {
     /// A pane, which is as flat as ever until it breaks.
     fn glazed(&self, frame: &Frame, pane: usize) -> Mesh {
         let (piece, place) = (self.piece, frame.pose.panes[pane]);
-        let middle = lattice().panes[pane].middle;
+        let middle = frame.lattice.panes[pane].middle;
         let cracked = |k: &u16| frame.wear.cracked[usize::from(*k)] > 0.0;
         if let Some(screen) = &self.screen
             && self.nodes.iter().any(cracked)

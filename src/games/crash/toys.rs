@@ -6,11 +6,8 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3, vec3};
 
-use super::plan::{HIGH, LOW};
+use super::plan::LOW;
 use crate::crumple::car::{Car, Tow};
-
-/// How far a car reaches to its sides, up and to its ends, from the middle of its floor.
-pub const SIZE: Vec3 = vec3(0.93, 1.7, 2.2);
 
 fn turned(way: Vec3) -> f32 {
     way.x.atan2(way.z)
@@ -47,7 +44,7 @@ pub struct Aim {
 impl Aim {
     /// From the way the eye looks and where on the car that is: about square to its side.
     pub fn new(at: Vec3, along: Vec3, car: &Car) -> Self {
-        let off = car.turn.inverse() * (at - car.at) / SIZE;
+        let off = car.turn.inverse() * (at - car.at) / car.make.figures().size;
         let side = if off.x.abs() > off.z.abs() {
             Vec3::X * off.x.signum()
         } else {
@@ -538,9 +535,10 @@ impl Drop {
     }
 
     fn step(&mut self, car: &mut Car, dt: f32, first: bool) {
-        let middle = |car: &Car| car.at + car.turn * Vec3::Y * 0.8;
+        let size = car.make.figures().size;
+        let half = size.with_y(size.y / 2.0);
+        let middle = |car: &Car| car.at + car.turn * Vec3::Y * half.y;
         let top = |car: &Car| {
-            let half = SIZE.with_y(0.85);
             let turn = bevy::math::Mat3::from_quat(car.turn);
             let up = turn.x_axis.y.abs() * half.x
                 + turn.y_axis.y.abs() * half.y
@@ -580,13 +578,15 @@ impl Drop {
         } else {
             by.clamp_length_max(9.0 * dt)
         };
-        car.carry(now + by - turn * Vec3::Y * 0.8, turn);
+        car.carry(now + by - turn * Vec3::Y * half.y, turn);
         car.asleep = true;
         self.at = top(car).0 + Vec3::Y * 0.12;
     }
 }
 
+/// How fast the plate of the press comes down, in m/s, and half of how thick it is.
 const PLATE: f32 = 0.42;
+const PLATE_HALF: f32 = 0.35;
 
 /// A press that comes down on the car.
 #[derive(Clone, Copy, Debug)]
@@ -619,9 +619,10 @@ impl Press {
     }
 
     fn after(&mut self, dt: f32) {
-        self.down = (self.down - self.pace() * dt).clamp(0.0, HIGH - LOW);
+        let most = self.from.y - PLATE_HALF - LOW;
+        self.down = (self.down - self.pace() * dt).clamp(0.0, most);
         // Once it is all the way down it goes back up, to show what it did.
-        self.lifts |= self.down >= HIGH - LOW;
+        self.lifts |= self.down >= most;
         if self.lifts && self.down <= 0.0 {
             (self.presses, self.lifts) = (false, false);
         }
@@ -900,7 +901,7 @@ impl Stack {
         let car = &mut cars[which];
         car.carry(at, turn);
         car.asleep = true;
-        self.at = at + Vec3::Y * (SIZE.y + 0.12);
+        self.at = at + Vec3::Y * (car.make.figures().size.y + 0.12);
         if *time >= 1.0 {
             car.wake();
             self.carries = None;
@@ -961,7 +962,11 @@ impl Rush {
             return;
         }
         let fast = SPEEDS[self.power] / 3.6;
-        let seen: Vec<(Vec3, f32)> = cars.iter().map(|car| (car.at, car.speed())).collect();
+        let seen = cars.iter().map(|car| {
+            let half = car.make.figures().size.z;
+            (car.at, car.speed(), half)
+        });
+        let seen: Vec<(Vec3, f32, f32)> = seen.collect();
         for (k, car) in cars.iter_mut().enumerate() {
             let own = seen[k];
             if (car.turn * Vec3::Z).z < 0.98 && own.1 < 1.0 || car.jolt > 12.0 {
@@ -973,7 +978,7 @@ impl Rush {
             });
             let near = ahead.min_by(|a, b| a.1.0.z.total_cmp(&b.1.0.z));
             let alarms = near.is_some_and(|(_, other)| {
-                let gap = other.0.z - own.0.z - 4.4;
+                let gap = other.0.z - own.0.z - own.2 - other.2;
                 other.1 < own.1 - 2.5 && gap < own.1 * 2.2
             });
             if alarms || self.alarm[k] > 0.0 {

@@ -12,7 +12,10 @@ use super::{
         WEIGHT, Winch,
     },
 };
-use crate::scene::{Body, Layer, Recipe, Scene, Shape, UNSEEN, Weld};
+use crate::{
+    crumple::make::Make,
+    scene::{Body, Layer, Recipe, Scene, Shape, UNSEEN, Weld},
+};
 
 /// What there is to do in one level of one of the scenes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,8 +112,7 @@ pub const BACK: f32 = -26.0;
 pub const FAR: f32 = 150.0;
 /// The deck that one drives off: how high it is and where it ends.
 const DECK: (f32, f32) = (8.0, 42.0);
-/// What the press does: how high its plate hangs, and how low it goes.
-pub const HIGH: f32 = 2.6;
+/// How low the plate of the press goes.
 pub const LOW: f32 = 0.4;
 
 /// What a body looks like.
@@ -194,8 +196,8 @@ pub struct Plant {
 pub struct Plan {
     pub recipe: Recipe,
     pub props: Vec<Prop>,
-    /// Where cars stand, and how they are turned. The first is the player's.
-    pub cars: Vec<(Vec3, Quat)>,
+    /// What cars there are, where they stand, and how they are turned. The first is the player's.
+    pub cars: Vec<(Make, Vec3, Quat)>,
     pub toy: Toy,
     pub plants: Vec<Plant>,
 }
@@ -335,11 +337,37 @@ impl Plan {
     }
 
     pub fn car(&mut self, x: f32, y: f32, z: f32, yaw: f32) {
-        self.cars.push((vec3(x, y, z), Quat::from_rotation_y(yaw)));
+        let place = (vec3(x, y, z), Quat::from_rotation_y(yaw));
+        self.cars.push((Make::Suv, place.0, place.1));
     }
 }
 
-pub fn plan(stand: Stand) -> Plan {
+impl Stand {
+    /// What stands or drives there beside the player's car.
+    fn others(self) -> &'static [Make] {
+        use Make::{Sedan, Suv, Van};
+        match self {
+            Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
+            Self::Yard | Self::Street => &[Van, Sedan],
+            Self::Deck => &[Sedan, Van],
+            _ => &[Sedan, Suv],
+        }
+    }
+}
+
+/// `make` is what the player has.
+pub fn plan(stand: Stand, make: Make) -> Plan {
+    let mut plan = lay(stand, make);
+    plan.cars[0].0 = make;
+    let others = stand.others().iter().cycle();
+    for (car, other) in plan.cars.iter_mut().skip(1).zip(others) {
+        car.0 = *other;
+    }
+    plan
+}
+
+fn lay(stand: Stand, make: Make) -> Plan {
+    let size = make.figures().size;
     let mut plan = Plan {
         recipe: Recipe::default(),
         props: Vec::new(),
@@ -404,8 +432,8 @@ pub fn plan(stand: Stand) -> Plan {
         }
         Stand::Press => {
             // It hangs over the car from the start.
-            let half = vec3(1.75, 0.35, 2.9);
-            let at = vec3(0.0, HIGH + half.y, 0.25);
+            let half = vec3(1.75, 0.35, size.z + 0.7);
+            let at = vec3(0.0, size.y + 0.9 + half.y, 0.25);
             let plate = plan.add(Prop::Plate, Shape::Cuboid(half), at, Quat::IDENTITY);
             plan.toy = Toy::Press(Press::new(plate, at));
             for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -422,10 +450,10 @@ pub fn plan(stand: Stand) -> Plan {
             let shape = Shape::Cuboid(vec3(0.45, 0.6, 0.6));
             let stand = plan.add(Prop::Winch, shape, Vec3::Y, Quat::IDENTITY);
             plan.toy = Toy::Winch(Winch::new(stand));
-            for (x, z) in [(1.0, 0.8), (-1.0, 0.8), (1.0, -0.85), (-1.0, -0.85)] {
-                let turn = Quat::from_rotation_y(if x > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 });
+            for sill in make.figures().sills() {
+                let turn = Quat::from_rotation_y(FRAC_PI_2.copysign(sill.x));
                 let half = vec3(0.16, 0.15, 0.2);
-                let at = vec3(x, half.y, z);
+                let at = vec3(sill.x + 0.22 * sill.x.signum(), half.y, sill.z);
                 plan.add(Prop::Clamp, Shape::Cuboid(half), at, turn);
             }
         }
@@ -435,7 +463,8 @@ pub fn plan(stand: Stand) -> Plan {
             }
             // Rails that keep it from sliding apart.
             const HIGH: f32 = 4.6;
-            for (x, z) in [(1.2, 1.5), (1.2, -1.5), (0.7, 2.44), (0.7, -2.44)] {
+            let end = size.z.max(2.3) + 0.14;
+            for (x, z) in [(1.2, 1.5), (1.2, -1.5), (0.7, end), (0.7, -end)] {
                 for x in [x, -x] {
                     let half = vec3(0.07, HIGH, 0.07);
                     plan.add(
@@ -454,8 +483,8 @@ pub fn plan(stand: Stand) -> Plan {
         Stand::Pileup => {
             // Two that came to a halt, a truck's load all over the road, and those who come.
             plan.cars.clear();
-            plan.car(1.5, 0.0, 78.0, 0.9);
-            plan.car(-2.3, 0.0, 84.0, -0.25);
+            plan.car(1.5, 0.0, 77.0, 0.9);
+            plan.car(-2.5, 0.0, 85.0, -0.25);
             for lane in 0..2 {
                 for k in 0..4 {
                     let x = [-1.9, 1.9][lane] + 0.3 * ((k * 7 + lane * 3) as f32).sin();

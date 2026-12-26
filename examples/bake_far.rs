@@ -1,16 +1,28 @@
 //! Thins out the shell that `bake_car.rs` made, for scenes with so many cars that each one is
-//! small: `cargo run --release --example bake_far -- assets/car/far.bin`.
+//! small: `cargo run --release --example bake_far -- assets/car`.
 //!
 //! It keeps corners of the shell and drops the others, so what a corner hangs on stays the same.
 
 use bevy::math::{Vec3, vec3};
-use gpui_android_game_physics_lab::crumple::shell::{Finish, shell, write_far};
-use meshopt::{SimplifyOptions, VertexDataAdapter, simplify};
+use gpui_android_game_physics_lab::crumple::{
+    make::Make,
+    shell::{Finish, shell, write_far},
+};
+use meshopt::{SimplifyOptions, VertexDataAdapter, simplify_with_attributes_and_locks};
 
 fn main() {
-    let out = std::env::args().nth(1).expect("where to write it");
+    let out = std::env::args().nth(1).expect("the folder to write to");
+    for make in Make::ALL {
+        thin(
+            make,
+            &format!("{out}/{}-far.bin", make.name().to_lowercase()),
+        );
+    }
+}
+
+fn thin(make: Make, out: &str) {
     let mut counts = [0, 0];
-    let pieces = shell().iter().map(|piece| {
+    let pieces = shell(make).iter().map(|piece| {
         // Flat metal would lose all corners that a dent needs, so it is simplified as if it had
         // waves. They depend on the place only, or parts that meet would come apart.
         const WAVE: f32 = std::f32::consts::TAU / 0.34;
@@ -41,9 +53,20 @@ fn main() {
             let bytes = meshopt::typed_to_bytes(&points);
             let adapter = VertexDataAdapter::new(bytes, 12, 0).expect("points");
             let mut reached = 0.0;
-            simplify(
+            // How each corner is lit counts too: a normal or a shade that is off by one is as bad
+            // as a corner that is off by this many meters. Less would leave stains on flat sides.
+            const LOOK: f32 = 0.4;
+            let look = piece.normals.iter().zip(&piece.shade);
+            let look: Vec<f32> = look
+                .flat_map(|(normal, &shade)| [normal.x, normal.y, normal.z, shade])
+                .collect();
+            simplify_with_attributes_and_locks(
                 &piece.indices,
                 &adapter,
+                &look,
+                &[LOOK; 4],
+                16,
+                &vec![false; points.len()],
                 0,
                 error,
                 SimplifyOptions::ErrorAbsolute,
@@ -65,5 +88,5 @@ fn main() {
     });
     let bytes = write_far(&pieces.collect::<Vec<_>>());
     std::fs::write(out, bytes).expect("a file to write");
-    println!("{} -> {} triangles", counts[0], counts[1]);
+    println!("{}: {} -> {} triangles", make.name(), counts[0], counts[1]);
 }

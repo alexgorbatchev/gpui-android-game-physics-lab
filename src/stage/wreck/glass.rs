@@ -10,10 +10,7 @@ use bevy::{
 use super::super::sky::smooth;
 use super::skin::Frame;
 use crate::{
-    crumple::{
-        lattice::{Bond, lattice},
-        shell::Piece,
-    },
+    crumple::{lattice::Bond, shell::Piece},
     scene::Dice,
 };
 
@@ -105,7 +102,7 @@ impl Screen {
 
     /// The windshield as it is now. `whole` is where it would be if it were in one piece.
     pub fn fitted(&self, frame: &Frame, whole: (Vec3, Quat), middle: Vec3) -> Mesh {
-        let lattice = lattice();
+        let lattice = frame.lattice;
         let (wear, pose) = (frame.wear, frame.pose);
         let mut points: Vec<[f32; 3]> = Vec::new();
         let mut normals: Vec<[f32; 3]> = Vec::new();

@@ -30,11 +30,12 @@ use super::{
 };
 use crate::{
     crumple::{
-        car::{FLAT, Pose, Shot, pose},
-        lattice::{Class, Kind, lattice},
+        car::{Pose, Shot, pose},
+        lattice::{Class, Kind, Lattice, lattice},
+        make::{Figures, Make},
         shell::{Finish, Owner, Piece, far, shell},
     },
-    games::crash::{Crash, Grain, Link, Matter, Prop, SIZE, Stand, Thing, View},
+    games::crash::{Crash, Grain, Link, Matter, Prop, Stand, Thing, View},
     sim::Sim,
 };
 
@@ -45,6 +46,7 @@ const PAINTS: [u32; 10] = [
     0x1f_5c_9e, 0xd8_da_dc, 0x4a_4e_54, 0xa8_98_7c, 0x9a_1f_1c, 0xb8_bc_c0, 0x24_4a_38, 0xd9_7a_1e,
     0x17_19_1c, 0x5c_7f_96,
 ];
+const VAN: u32 = 0xe4_e5_e3;
 /// With more cars than this, each one gets fewer triangles.
 const MANY: usize = 4;
 
@@ -81,6 +83,7 @@ struct Drawn {
 
 /// One car as it stands on the stage.
 struct Shown {
+    make: Make,
     root: Entity,
     pose: Pose,
     panels: Vec<(Entity, Handle<Mesh>, Fit)>,
@@ -98,13 +101,19 @@ struct Shown {
     drawn: Option<Drawn>,
 }
 
+/// What the wheels of a car look like.
+struct Shoes {
+    /// What one is made of, by owner, and the same for cars far away.
+    parts: [Vec<(Owner, Handle<Mesh>, Finish)>; 2],
+    /// A tire without air.
+    flat: Handle<Mesh>,
+}
+
 pub struct Wreck {
     pub sky: EnvironmentMapLight,
     paints: Paints,
-    /// What a wheel is made of, by owner, and the same for cars far away.
-    wheel: [Vec<(Owner, Handle<Mesh>, Finish)>; 2],
-    /// A tire without air.
-    flat: Handle<Mesh>,
+    /// The wheels of each make that was there so far.
+    shoes: [Option<Shoes>; 3],
     motor: Handle<Mesh>,
     /// What a wheel turns on.
     hub: Handle<Mesh>,
@@ -255,17 +264,9 @@ fn linear(color: u32) -> Vec3 {
     vec3(r, g, b)
 }
 
-impl Wreck {
-    pub fn new(world: &mut World) -> Self {
-        let paints = paints(world);
-        let mut images = world.resource_mut::<Assets<Image>>();
-        let [diffuse_map, specular_map] = maps(daylight, daylight).map(|image| images.add(image));
-        let sky = EnvironmentMapLight {
-            diffuse_map,
-            specular_map,
-            intensity: 900.0,
-            ..Default::default()
-        };
+impl Shoes {
+    fn new(world: &mut World, make: Make) -> Self {
+        let figures = make.figures();
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let mut flat = None;
         let mut made = |piece: &Piece| {
@@ -276,7 +277,7 @@ impl Wreck {
                 Finish::Caliper => linear(0xd0_9a_10),
                 _ => Vec3::splat(0.08),
             };
-            let mut sheet = |put: fn(Vec3) -> Vec3| {
+            let mut sheet = |put: &dyn Fn(Vec3) -> Vec3| {
                 let sheet = Sheet {
                     points: piece.points.iter().map(|&at| put(at).to_array()).collect(),
                     normals: piece.normals.iter().map(Vec3::to_array).collect(),
@@ -290,23 +291,38 @@ impl Wreck {
                 meshes.add(sheet.mesh(PrimitiveTopology::TriangleList))
             };
             if piece.finish == Finish::Rubber {
-                flat = Some(sheet(sag));
+                flat = Some(sheet(&|at| sag(at, figures)));
             }
-            (piece.owner, sheet(|at| at), piece.finish)
+            (piece.owner, sheet(&|at| at), piece.finish)
         };
-        let thin = far().iter().map(|far| &far.piece);
+        let thin = far(make).iter().map(|far| &far.piece);
         let thin = thin.filter(|piece| piece.rolls()).map(&mut made).collect();
-        let whole = shell().iter().filter(|piece| piece.rolls());
-        let wheel = [whole.map(&mut made).collect(), thin];
+        let whole = shell(make).iter().filter(|piece| piece.rolls());
+        let parts = [whole.map(&mut made).collect(), thin];
         let flat = flat.expect("a wheel has a tire");
+        Self { parts, flat }
+    }
+}
+
+impl Wreck {
+    pub fn new(world: &mut World) -> Self {
+        let paints = paints(world);
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let [diffuse_map, specular_map] = maps(daylight, daylight).map(|image| images.add(image));
+        let sky = EnvironmentMapLight {
+            diffuse_map,
+            specular_map,
+            intensity: 900.0,
+            ..Default::default()
+        };
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let motor = meshes.add(machine::motor().mesh());
         let hub = meshes.add(machine::hub().mesh());
         let rod = meshes.add(Cylinder::new(1.0, 1.0));
         Self {
             sky,
             paints,
-            wheel,
-            flat,
+            shoes: [None, None, None],
             motor,
             hub,
             cars: Vec::new(),
@@ -344,7 +360,9 @@ impl Wreck {
             }
             Prop::Wheel => {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-                self.shoe(world, root, Owner::Wheel, false);
+                let from = crash.loose.iter().find(|loose| loose.0 == body);
+                let make = from.map_or(Make::Suv, |&(_, car, _)| crash.cars[car].make);
+                self.shoe(world, make, root, Owner::Wheel, false);
                 root
             }
             _ => {
@@ -413,8 +431,16 @@ impl Wreck {
     }
 
     /// Hangs the parts of a wheel, or of what holds it, on `root`. Gives its tire.
-    fn shoe(&self, world: &mut World, root: Entity, owner: Owner, coarse: bool) -> Option<Entity> {
-        let parts = &self.wheel[usize::from(coarse)];
+    fn shoe(
+        &mut self,
+        world: &mut World,
+        make: Make,
+        root: Entity,
+        owner: Owner,
+        coarse: bool,
+    ) -> Option<Entity> {
+        let shoes = self.shoes[make as usize].get_or_insert_with(|| Shoes::new(world, make));
+        let parts = &shoes.parts[usize::from(coarse)];
         let mut tire = None;
         for (_, mesh, finish) in parts.iter().filter(|part| part.0 == owner) {
             let part = world.spawn((
@@ -430,9 +456,9 @@ impl Wreck {
         tire
     }
 
-    fn park(&self, world: &mut World, coarse: bool) -> Shown {
+    fn park(&mut self, world: &mut World, make: Make, coarse: bool) -> Shown {
         let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-        let shown = panels(coarse).iter().map(|panel| {
+        let shown = panels(make, coarse).iter().map(|panel| {
             let empty = Sheet::default().mesh(PrimitiveTopology::TriangleList);
             let mesh = world.resource_mut::<Assets<Mesh>>().add(empty);
             let finish = match panel.piece.finish {
@@ -457,7 +483,7 @@ impl Wreck {
         let wheels = [0, 1, 2, 3].map(|k| {
             [Owner::Wheel, Owner::Caliper].map(|owner| {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
-                if let Some(tire) = self.shoe(world, root, owner, coarse) {
+                if let Some(tire) = self.shoe(world, make, root, owner, coarse) {
                     tires[k][0] = tire;
                 }
                 if owner == Owner::Caliper {
@@ -467,8 +493,10 @@ impl Wreck {
                         Transform::IDENTITY,
                         ChildOf(root),
                     ));
+                    let shoes = self.shoes[make as usize].as_ref();
+                    let flat = shoes.expect("its tires are on").flat.clone();
                     let flat = world.spawn((
-                        Mesh3d(self.flat.clone()),
+                        Mesh3d(flat),
                         MeshMaterial3d(self.paints.finishes[Finish::Rubber as usize].clone()),
                         Transform::IDENTITY,
                         Visibility::Hidden,
@@ -485,6 +513,7 @@ impl Wreck {
             Transform::IDENTITY,
         ));
         Shown {
+            make,
             root,
             pose: Pose::default(),
             panels,
@@ -503,16 +532,23 @@ impl Wreck {
     /// Brings all of it in line with what the game has now.
     pub fn follow(&mut self, world: &mut World, sim: &Sim, crash: &Crash, eye: (Vec3, Quat)) {
         while self.cars.len() < crash.cars.len() {
-            let car = self.park(world, crash.cars.len() > MANY);
+            let make = crash.cars[self.cars.len()].make;
+            let car = self.park(world, make, crash.cars.len() > MANY);
             self.cars.push(car);
         }
         let view = crash.seen(sim.blend());
         let near = crash.near(&view);
         for (k, shown) in self.cars.iter_mut().enumerate() {
-            let paint = linear(PAINTS[k % PAINTS.len()]);
+            // Vans that belong to nobody are white.
+            let paint = match shown.make {
+                Make::Van if k > 0 => VAN,
+                _ => PAINTS[k % PAINTS.len()],
+            };
+            let paint = linear(paint);
             let shots = [&view.from.cars[k], &view.to.cars[k]];
             let hides = near.is_some_and(|(which, spot, aside)| {
-                let half = vec3(SIZE.x, SIZE.y / 2.0, SIZE.z);
+                let size = crash.cars[k].make.figures().size;
+                let half = size.with_y(size.y / 2.0);
                 let (at, turn) = view.to.cars[k].moment.stood();
                 let middle = at + turn * Vec3::Y * half.y;
                 which != k && between(eye.0, spot, aside, middle, turn, half)
@@ -728,12 +764,12 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
 }
 
 /// Where a point of a tire goes once the air is out: the bottom spreads on the ground.
-fn sag(at: Vec3) -> Vec3 {
-    let deep = (-FLAT - at.y).max(0.0);
+fn sag(at: Vec3, &Figures { flat, tire, .. }: &Figures) -> Vec3 {
+    let deep = (-flat - at.y).max(0.0);
     // It bulges to both sides, but not where the rim holds it.
-    let loose = smooth(0.255, 0.3, at.y.hypot(at.z));
-    let bulge = (smooth(-FLAT + 0.14, -FLAT, at.y) * 0.022 + deep * 0.12) * loose;
-    vec3(at.x + at.x.signum() * bulge, at.y.max(-FLAT), at.z)
+    let loose = smooth(tire - 0.094, tire - 0.049, at.y.hypot(at.z));
+    let bulge = (smooth(-flat + 0.14, -flat, at.y) * 0.022 + deep * 0.12) * loose;
+    vec3(at.x + at.x.signum() * bulge, at.y.max(-flat), at.z)
 }
 
 /// Whether a box is in the way of an eye that looks at a spot, or closer than `aside` to that line.
@@ -820,13 +856,14 @@ impl Shown {
             show(world, self.tires[k][1], flat);
             show(world, self.tires[k][0], !flat && !wear.lost[k]);
         }
-        let panels = panels(self.coarse);
-        let motor = lattice().motor.iter().map(|&k| k as usize);
-        let count = lattice().motor.len() as f32;
+        let lattice = lattice(self.make);
+        let panels = panels(self.make, self.coarse);
+        let motor = lattice.motor.iter().map(|&k| k as usize);
+        let count = lattice.motor.len() as f32;
         let mut middle = motor.clone().map(|k| pose.nodes[k]).sum::<Vec3>() / count;
         // It gives way with the nose, as it cannot bend itself.
         const REACH: f32 = 0.34;
-        let nose = lattice().nodes.iter().zip(&pose.nodes);
+        let nose = lattice.nodes.iter().zip(&pose.nodes);
         let nose = nose.filter(|(node, _)| {
             node.class == Class::Bumper && node.at.z > 0.0 && node.at.x.abs() < 0.4
         });
@@ -862,11 +899,18 @@ impl Shown {
                 }
             }
         }
-        bone(&mut self.bones, world, (&wear.flow, pose), xray, paints);
+        bone(
+            lattice,
+            &mut self.bones,
+            world,
+            (&wear.flow, pose),
+            xray,
+            paints,
+        );
         if xray {
             return;
         }
-        let frame = Frame::new(wear, pose, paint, strain);
+        let frame = Frame::new(self.make, wear, pose, paint, strain);
         let frame = &frame;
         // Bent panels are many corners, so all cores help.
         let bent: Vec<(usize, Mesh)> = ComputeTaskPool::get()
@@ -891,6 +935,7 @@ impl Shown {
 
 /// Shows the beams that hold the car together, the redder the further they gave.
 fn bone(
+    lattice: &Lattice,
     shown: &mut Option<(Entity, Handle<Mesh>)>,
     world: &mut World,
     (flow, pose): (&[u8], &Pose),
@@ -903,7 +948,6 @@ fn bone(
         }
         return;
     }
-    let lattice = lattice();
     let turn = Mat3::from_quat(pose.turn);
     let mut sheet = Sheet {
         points: pose

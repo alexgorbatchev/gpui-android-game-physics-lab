@@ -5,6 +5,7 @@
 use super::{
     car::Shot,
     lattice::{Class, Node, lattice},
+    make::Make,
     shell::Owner,
 };
 
@@ -103,8 +104,8 @@ pub enum Grade {
     Gone,
 }
 
-fn average(bent: &[f32], of: impl Fn(&Node) -> bool) -> f32 {
-    let nodes = lattice().nodes.iter().zip(bent);
+fn average(make: Make, bent: &[f32], of: impl Fn(&Node) -> bool) -> f32 {
+    let nodes = lattice(make).nodes.iter().zip(bent);
     let (sum, count) = nodes
         .filter(|(node, _)| of(node))
         .fold((0.0, 0.0), |(sum, count), (_, bent)| {
@@ -114,9 +115,9 @@ fn average(bent: &[f32], of: impl Fn(&Node) -> bool) -> f32 {
 }
 
 /// How bent the front is where the radiator sits.
-pub fn radiator(bent: &[f32]) -> f32 {
-    average(bent, |node| {
-        node.at.z > 1.75 && node.at.x.abs() < 0.45 && (0.35..0.8).contains(&node.at.y)
+pub fn radiator(make: Make, bent: &[f32]) -> f32 {
+    average(make, bent, |Node { like, .. }| {
+        like.z > 1.75 && like.x.abs() < 0.45 && (0.35..0.8).contains(&like.y)
     })
 }
 
@@ -212,17 +213,21 @@ pub fn works(shot: &Shot) -> Vec<Line> {
 
 /// How each part of the body looks.
 pub fn body(shot: &Shot) -> Vec<Line> {
-    let wear = &shot.wear;
-    let bent = |of: &dyn Fn(&Node) -> bool| average(&wear.bent, |node| of(node));
+    let (wear, make) = (&shot.wear, shot.moment.make());
+    let lattice = lattice(make);
+    let bent = |of: &dyn Fn(&Node) -> bool| average(make, &wear.bent, |node| of(node));
     let own = |owner: Owner| bent(&|node| node.owner == owner && !node.class.glass());
     let mut all = vec![line("Front bumper", word(own(Owner::Front)))];
-    for (gate, held) in lattice().gates.iter().zip(&shot.health.gates) {
+    for (gate, held) in lattice.gates.iter().zip(&shot.health.gates) {
         let name = match gate.owner {
             Owner::FrontLeft => "Door, front left",
             Owner::FrontRight => "Door, front right",
+            Owner::RearLeft if make == Make::Van => "Back door, left",
+            Owner::RearRight if make == Make::Van => "Back door, right",
             Owner::RearLeft => "Door, rear left",
             Owner::RearRight => "Door, rear right",
             Owner::Hood => "Hood",
+            _ if make == Make::Sedan => "Trunk lid",
             _ => "Hatch",
         };
         let state = match *held {
@@ -240,7 +245,7 @@ pub fn body(shot: &Shot) -> Vec<Line> {
     all.push(line(
         "Roof",
         word(bent(&|node| {
-            node.owner == Owner::Frame && node.at.y > 1.5 && !node.class.glass()
+            node.owner == Owner::Frame && node.like.y > 1.5 && !node.class.glass()
         })),
     ));
     let room = shot.health.room * 100.0;
@@ -251,10 +256,10 @@ pub fn body(shot: &Shot) -> Vec<Line> {
         _ => Grade::Gone,
     };
     all.push(line("Cabin", (format!("{room:.0}% of its room"), grade)));
-    let panes = lattice().panes.iter().zip(&wear.gone);
+    let panes = lattice.panes.iter().zip(&wear.gone);
     let gone = panes.clone().filter(|(_, gone)| **gone).count();
     let count = panes.len();
-    let cracked = lattice()
+    let cracked = lattice
         .nodes
         .iter()
         .zip(&wear.cracked)

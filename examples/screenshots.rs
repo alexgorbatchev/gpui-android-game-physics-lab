@@ -2106,6 +2106,9 @@ const TILT: usize = 6;
 const REPORT: usize = 7;
 const WEIGH: usize = 8;
 const POWER: usize = 10;
+/// These choose another vehicle than the SUV in the panel.
+const SEDAN: usize = 101;
+const VAN: usize = 102;
 
 /// Holds the throttle until the car hit something.
 fn floor_it(lab: &mut Lab) {
@@ -2175,8 +2178,12 @@ fn wreck(driver: Hand, level: isize, keys: &[usize]) -> anyhow::Result<()> {
         lab.show_stats = false;
     })?;
     play(driver, 3)?;
+    if let Some(&key) = keys.iter().find(|&&key| key >= SEDAN) {
+        with(driver, |lab| lab.sim.turn(1, (key - SEDAN + 1) as f32))?;
+        play(driver, 3)?;
+    }
     with(driver, |lab| {
-        for &key in keys {
+        for &key in keys.iter().filter(|&&key| key < SEDAN) {
             lab.sim.strike(key);
         }
     })
@@ -2185,8 +2192,12 @@ fn wreck(driver: Hand, level: isize, keys: &[usize]) -> anyhow::Result<()> {
 /// Goes close to the nose of a wrecked car, from the front.
 fn nose(driver: Hand, level: isize) -> anyhow::Result<()> {
     wrecked(driver, level, &[], true, 8.0)?;
+    with(driver, |lab| lab.sim.wind(Wind::To(1000.0)))?;
+    front(driver)
+}
+
+fn front(driver: Hand) -> anyhow::Result<()> {
     with(driver, |lab| {
-        lab.sim.wind(Wind::To(1000.0));
         // Around to the front.
         lab.press(Vec2::new(380.0, 300.0));
         for k in 0..20 {
@@ -2275,6 +2286,18 @@ fn crashes() -> Vec<Shot> {
             whole(driver)
         })
     };
+    let ready = |name, setup, keys: &'static [usize]| {
+        shot(name, PHONE, Rapier3d, setup, move |driver| {
+            wreck(driver, 0, keys)?;
+            play(driver, 40)?;
+            whole(driver)
+        })
+    };
+    let driven = |name, level, keys: &'static [usize]| {
+        shot(name, PHONE, Rapier3d, Setup::Crash, move |driver| {
+            wrecked(driver, level, keys, true, 8.0)
+        })
+    };
     let clip = |name, setup, level, keys: &'static [usize]| {
         shot(name, PHONE, Rapier3d, setup, move |driver| {
             wreck(driver, level, keys)?;
@@ -2288,6 +2311,53 @@ fn crashes() -> Vec<Shot> {
     };
     vec![
         start("punch", Setup::Punch, 0),
+        toy(
+            "sedan-punch",
+            Setup::Punch,
+            0,
+            &[SEDAN, POWER + 2, ACT],
+            5.0,
+        ),
+        toy("van-punch", Setup::Punch, 0, &[VAN, POWER + 2, ACT], 5.0),
+        ready("sedan", Setup::Punch, &[SEDAN]),
+        ready("van", Setup::Punch, &[VAN]),
+        ready("sedan-xray", Setup::Punch, &[SEDAN, XRAY]),
+        ready("van-xray", Setup::Punch, &[VAN, XRAY]),
+        shot("van-winch", PHONE, Rapier3d, Setup::Winch, |driver| {
+            wreck(driver, 0, &[VAN, POWER + 1])?;
+            tapped(driver, Vec3::new(1.0, 1.0, 0.7))?;
+            with(driver, |lab| onward(lab, 5.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        toy("van-hammer", Setup::Hammer, 0, &[VAN, POWER + 2, ACT], 5.0),
+        toy(
+            "van-drop",
+            Setup::Drop,
+            0,
+            &[VAN, POWER + 1, TILT, ACT],
+            5.0,
+        ),
+        toy(
+            "sedan-swing",
+            Setup::Swing,
+            0,
+            &[SEDAN, POWER + 2, ACT],
+            6.0,
+        ),
+        shot("van-crusher", PHONE, Rapier3d, Setup::Crusher, |driver| {
+            wreck(driver, 0, &[VAN, ACT])?;
+            with(driver, |lab| onward(lab, 3.6, false, false))?;
+            play(driver, 2)?;
+            whole(driver)
+        }),
+        ready("van-crush", Setup::Crusher, &[VAN]),
+        ready("van-stack", Setup::Stack, &[VAN]),
+        ready("van-road", Setup::Street, &[VAN]),
+        driven("sedan-wall", 0, &[SEDAN]),
+        driven("van-wall", 0, &[VAN]),
+        driven("van-pole", 1, &[VAN]),
+        driven("sedan-side", 3, &[SEDAN]),
         toy("punch-hit", Setup::Punch, 0, &[POWER + 2, ACT], 0.9),
         toy("punch-after", Setup::Punch, 0, &[POWER + 2, ACT], 5.0),
         toy("hammer-hit", Setup::Hammer, 0, &[POWER + 2, ACT], 1.0),
@@ -2389,6 +2459,19 @@ fn crashes() -> Vec<Shot> {
         shot("pileup-open", OPEN, Rapier3d, Setup::Pileup, |driver| {
             wreck(driver, 0, &[POWER + 1, ACT])?;
             with(driver, |lab| onward(lab, 9.0, false, false))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        shot("crash-vehicle", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[VAN, REPORT])?;
+            with(driver, |lab| lab.sim.turn(panel::TAB, 2.0))?;
+            play(driver, 40)?;
+            whole(driver)
+        }),
+        // The next scene keeps the vehicle.
+        shot("crash-kept", PHONE, Rapier3d, Setup::Punch, |driver| {
+            wreck(driver, 0, &[VAN])?;
+            with(driver, |lab| lab.open(Setup::Pileup))?;
             play(driver, 40)?;
             whole(driver)
         }),

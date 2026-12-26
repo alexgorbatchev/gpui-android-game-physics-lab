@@ -663,7 +663,7 @@ export const entries = [
     code: "S42",
     name: "Crash test",
     description:
-      "A family SUV and four things to drive it into: a wall, a pole, an oncoming car and a parked one. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, doors fly open, windows fall to crumbs, wheels bend and break away. A radiator that leaks lets the engine overheat, a bent wheel pulls to its side, and torn metal cuts tires. Repair starts over. Rapier, Box3D and Avian have it.",
+      "An SUV, a sedan or a van, and four things to drive it into: a wall, a pole, an oncoming car and a parked one. The stick drives. Just before the car hits, time slows down and the eye goes to its side. Panels fold and tear, doors fly open, windows fall to crumbs, wheels bend and break away. A radiator that leaks lets the engine overheat, a bent wheel pulls to its side, and torn metal cuts tires. Repair starts over. Rapier, Box3D and Avian have it.",
     adjustments: [
       ["Strength", "Folds half a meter at 56 km/h into a wall, about as cars do in crash tests; weaker would look more dramatic."],
       ["Slow motion", "A tenth of real speed, until a sixth of a second after the last hard knock."],
@@ -797,7 +797,7 @@ export const entries = [
     code: "S53",
     name: "Pile-up",
     description:
-      "A road with a container across it, two cars that came to a halt, and eight drivers who follow too closely. Go sends them off at 50, 80 or 120 km/h, and each one brakes a little too late. The line at the top counts the wrecks.",
+      "A road with a container across it, two cars that came to a halt, and eight drivers of SUVs, sedans and vans who follow too closely. Go sends them off at 50, 80 or 120 km/h, and each one brakes a little too late. The line at the top counts the wrecks.",
     adjustments: [
       ["Cars", "Ten, all on the light damage model; it has room for twelve."],
       ["Drivers", "React after half a second to more than one; faster ones would stop in time."],
@@ -1013,7 +1013,7 @@ export const entries = [
     code: "M12",
     name: "Open panels",
     description:
-      "In Crash, doors, the hood and the hatch come off their latches when they are hit or pulled hard enough. They swing on their hinges as the car moves, up to a strap, and tear off if that is not the end of it. Wind lifts an open hood.",
+      "In Crash, doors, the hood and the hatch or trunk lid come off their latches when they are hit or pulled hard enough. They swing on their hinges as the car moves, up to a strap, and tear off if that is not the end of it. Wind lifts an open hood.",
     adjustments: [
       ["Latch", "Holds about as much as standards ask of a real one; a weaker one would open doors in every bump."],
       ["Strap", "Lets a door open by 65 to 75 degrees."],
@@ -1083,12 +1083,23 @@ export const entries = [
     code: "P07",
     name: "Damage report",
     description:
-      "The panel behind the button Report in Crash. Mechanics lists the engine, its temperature, the radiator, the steering and the wheels. Body lists the bumpers, doors, hood, hatch, roof and cabin. The worse a part is, the redder its state. Going back in time shows the car as it was then. Model chooses between the full car and the light one, which only dents.",
+      "The panel behind the button Car in Crash. Mechanics lists the engine, its temperature, the radiator, the steering and the wheels. Body lists the bumpers, doors, hood, hatch or trunk lid, roof and cabin. The worse a part is, the redder its state. Going back in time shows the car as it was then. Its third tab is Vehicle (P08).",
     adjustments: [
       ["Height", "About half of the scene, with the car above it; on a wide screen it is beside the car."],
       ["Order", "Always the same; the worst parts could come first."],
     ],
-    keywords: "status list engine coolant radiator leak temperature steering flat tire doors light full model panel tabs",
+    keywords: "status list engine coolant radiator leak temperature steering flat tire doors panel tabs",
+  },
+  {
+    code: "P08",
+    name: "Vehicle tab",
+    description:
+      "The third tab of the panel behind the button Car in Crash. Vehicle picks an SUV, a sedan or a van, which differ in size, mass, engine, driven wheels and doors. How cars crumple picks the full car or the light one, which only dents and suits a slow phone. Either starts over with a whole car, and the next scene keeps both.",
+    adjustments: [
+      ["Place", "Two taps away; a picker over the scene would be one, and would cover more of it."],
+      ["Choices", "Three vehicles in one row; more would need a second one."],
+    ],
+    keywords: "choose car type suv sedan van full light model slow phone selector",
   },
   {
     code: "R01",

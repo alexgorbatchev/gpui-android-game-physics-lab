@@ -361,8 +361,20 @@ impl Lab {
         // Games and the car choose where the eye stands, which suits no other scene.
         let placed = |sim: &Sim| sim.game.is_some() || sim.behind().is_some();
         let left = placed(&self.sim);
+        let crash = |sim: &Sim| {
+            sim.game
+                .as_ref()
+                .and_then(|game| Some(game.crash()?.choice()))
+        };
+        let choice = crash(&self.sim);
         self.sim = Sim::new(engine, scene, self.level(scene), height, &self.tweaks);
         self.sim.feel = feel;
+        // The next scene wrecks the same vehicle.
+        if let Some(choice) = choice.filter(|_| scene.wreck()) {
+            for (dial, value) in choice {
+                self.sim.turn(dial, value);
+            }
+        }
         self.view = self.sim.view(self.tweaks.zoom);
         self.wanted = self.view.0;
         // Another try is seen as the last one was, but a car faces the way it did at first.

@@ -1,12 +1,13 @@
-//! What a car looks like before anything hits it: its panels, by who holds them up and what
-//! they are made of. `examples/bake_car.rs` writes the file this reads.
+//! What cars look like before anything hits them: their panels, by who holds them up and what
+//! they are made of. `examples/bake_car.rs` writes the files this reads.
 //!
-//! The car is made from "Hyundai ix35 (Tucson)" by savelliy07, under CC BY 4.0. See
-//! `assets/car/README.md`.
+//! The cars are made from models by savelliy07, under CC BY 4.0. See `assets/car/README.md`.
 
 use std::sync::OnceLock;
 
 use bevy::math::Vec3;
+
+use super::make::Make;
 
 /// What a part of the shell hangs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,7 +17,7 @@ pub enum Owner {
     /// The bumper with the grille and the headlights.
     Front,
     Hood,
-    /// Doors by side and row.
+    /// Doors by side and row. The rear ones of a van are both at its back.
     FrontLeft,
     FrontRight,
     RearLeft,
@@ -190,18 +191,27 @@ fn read(bytes: &[u8]) -> Vec<Piece> {
 }
 
 /// The car as it left the factory.
-pub fn shell() -> &'static [Piece] {
-    static SHELL: OnceLock<Vec<Piece>> = OnceLock::new();
-    SHELL.get_or_init(|| {
-        let mut all = read(include_bytes!("../../assets/car/car.bin"));
-        all.push(radiator());
+pub fn shell(make: Make) -> &'static [Piece] {
+    static SHELLS: [OnceLock<Vec<Piece>>; 3] = [const { OnceLock::new() }; 3];
+    SHELLS[make as usize].get_or_init(|| {
+        let bytes: &[u8] = match make {
+            Make::Suv => include_bytes!("../../assets/car/suv.bin"),
+            Make::Sedan => include_bytes!("../../assets/car/sedan.bin"),
+            Make::Van => include_bytes!("../../assets/car/van.bin"),
+        };
+        let mut all = read(bytes);
+        all.push(radiator(make));
         all
     })
 }
 
 /// A thin box of fins between two tanks, fine enough to bend.
-fn radiator() -> Piece {
-    const MIDDLE: Vec3 = Vec3::new(0.0, 0.55, 1.83);
+fn radiator(make: Make) -> Piece {
+    let middle = match make {
+        Make::Suv => Vec3::new(0.0, 0.55, 1.83),
+        Make::Sedan => Vec3::new(0.0, 0.5, 2.03),
+        Make::Van => Vec3::new(0.0, 0.72, 2.55),
+    };
     const HALF: Vec3 = Vec3::new(0.35, 0.2, 0.018);
     const ACROSS: usize = 20;
     const UP: usize = 24;
@@ -219,7 +229,7 @@ fn radiator() -> Piece {
             for k in 0..=ACROSS {
                 let x = k as f32 / ACROSS as f32 * 2.0 - 1.0;
                 let y = i as f32 / UP as f32 * 2.0 - 1.0;
-                piece.points.push(MIDDLE + Vec3::new(x, y, side) * HALF);
+                piece.points.push(middle + Vec3::new(x, y, side) * HALF);
                 piece.normals.push(Vec3::Z * side);
                 let tank = x.abs() > 0.89 || y.abs() > 0.95;
                 piece.shade.push(match (tank, i % 2) {
@@ -280,10 +290,14 @@ pub struct Far {
 }
 
 /// The car as it left the factory, from far away.
-pub fn far() -> &'static [Far] {
-    static FAR: OnceLock<Vec<Far>> = OnceLock::new();
-    FAR.get_or_init(|| {
-        let mut rest: &[u8] = include_bytes!("../../assets/car/far.bin");
+pub fn far(make: Make) -> &'static [Far] {
+    static FAR: [OnceLock<Vec<Far>>; 3] = [const { OnceLock::new() }; 3];
+    FAR[make as usize].get_or_init(|| {
+        let mut rest: &[u8] = match make {
+            Make::Suv => include_bytes!("../../assets/car/suv-far.bin"),
+            Make::Sedan => include_bytes!("../../assets/car/sedan-far.bin"),
+            Make::Van => include_bytes!("../../assets/car/van-far.bin"),
+        };
         let thin = |whole: &Piece| {
             let (count, later) = rest.split_at(4);
             let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
@@ -311,6 +325,6 @@ pub fn far() -> &'static [Far] {
             };
             Far { piece, corners }
         };
-        shell().iter().map(thin).collect()
+        shell(make).iter().map(thin).collect()
     })
 }

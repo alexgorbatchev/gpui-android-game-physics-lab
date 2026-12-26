@@ -228,6 +228,7 @@ export default {
         "src/crumple/drive.rs",
         "src/crumple/health.rs",
         "src/crumple/lattice.rs",
+        "src/crumple/make.rs",
         "src/stage/wreck/mod.rs",
         "src/stage/wreck/skin.rs",
         "src/stage/wreck/glass.rs",
@@ -345,6 +346,7 @@ export default {
     P03: { source: [...score("fn card("), ...code("records", "pub fn enter(")], scene: scene("won"), target: box(12, 652, 388, 167), spotlight: true },
     P04: { source: score("pub fn level_picker("), scene: scene("golf"), target: box(10, 840, 170, 44), spotlight: true },
     P07: { source: [...code("games/crash/mod", "fn panel("), "src/crumple/health.rs"], scene: scene("crash-report"), target: box(0, 440, 412, 390), spotlight: true },
+    P08: { source: [...code("games/crash/mod", "fn garage("), "src/crumple/make.rs"], scene: scene("crash-vehicle"), target: box(0, 440, 412, 390), spotlight: true },
     P06: { source: score("fn deck("), scene: scene("span-plan"), target: box(10, 732, 270, 90), spotlight: true },
     P05: {
       source: [...painter("game.trace("), ...code("games/siege", "fn trace("), ...code("games/golf", "fn trace("), ...code("games/flight", "fn trace(")],

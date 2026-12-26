@@ -22,7 +22,6 @@ use plan::{Plan, Plant, Under, plan};
 pub use road::{CROSS, CROSSING, HOMES, ROAD, WALK, YARD};
 pub use tape::View;
 use tape::{Moment, Tape};
-pub use toys::SIZE;
 use toys::{Aim, HEIGHTS, SHOT, TILTS, Tool, Toy};
 
 use super::{Field, Game, Hud, Key, Reach, Reel, Sign, Tip, Touch, Wind};
@@ -31,7 +30,8 @@ use crate::{
     crumple::{
         car::{self, Car},
         health,
-        lattice::{TIRE, TREAD},
+        lattice::lattice,
+        make::Make,
         shell::Finish,
         soft::{Block, Form},
     },
@@ -48,8 +48,9 @@ const BRAKE: usize = 5;
 const TILT: usize = 6;
 const REPORT: usize = 7;
 const WEIGH: usize = 8;
-/// In the panel: which model the cars follow.
+/// In the panel: which model the cars follow, and which one the player has.
 const MODEL: usize = 0;
+const VEHICLE: usize = 1;
 /// The first of three.
 const POWER: usize = 10;
 
@@ -95,6 +96,8 @@ pub struct Crash {
     scene: Scene,
     level: usize,
     pub stand: Stand,
+    /// What the player has.
+    make: Make,
     pub cars: Vec<Car>,
     pub props: Vec<Prop>,
     pub grains: VecDeque<Grain>,
@@ -159,7 +162,8 @@ pub struct Crash {
 
 pub fn build(scene: Scene, level: usize) -> (Recipe, Box<dyn Game>) {
     let stand = Stand::of(scene, level);
-    let (recipe, crash) = Crash::new(scene, level, plan(stand), false);
+    let make = Make::default();
+    let (recipe, crash) = Crash::new(scene, level, make, plan(stand, make), false);
     (recipe, Box::new(crash))
 }
 
@@ -197,13 +201,14 @@ fn mass(body: &Body) -> f32 {
 
 /// The box that a car fills while it is whole.
 fn hull(car: &Car) -> Block {
-    let half = vec3(SIZE.x, SIZE.y / 2.0, SIZE.z);
+    let size = car.make.figures().size;
+    let half = size.with_y(size.y / 2.0);
     let middle = car.at + car.turn * Vec3::Y * half.y;
     Block::new(middle, car.turn, half, Form::Box)
 }
 
 impl Crash {
-    fn new(scene: Scene, level: usize, plan: Plan, light: bool) -> (Recipe, Self) {
+    fn new(scene: Scene, level: usize, make: Make, plan: Plan, light: bool) -> (Recipe, Self) {
         let Plan {
             recipe,
             props,
@@ -212,12 +217,15 @@ impl Crash {
             plants,
         } = plan;
         let stand = Stand::of(scene, level);
-        let make = if stand.crowded() || light && !stand.tears() {
+        let build = if stand.crowded() || light && !stand.tears() {
             Car::light
         } else {
             Car::new
         };
-        let mut cars: Vec<Car> = cars.into_iter().map(|(at, turn)| make(at, turn)).collect();
+        let mut cars: Vec<Car> = cars
+            .into_iter()
+            .map(|(make, at, turn)| build(make, at, turn))
+            .collect();
         toy.begin(&mut cars[0]);
         let mut tape = Tape::default();
         let mut bodies: Vec<(Vec3, Quat)> = recipe
@@ -244,6 +252,7 @@ impl Crash {
             scene,
             level,
             stand,
+            make,
             cars,
             met: vec![false; props.len()],
             props,
@@ -372,7 +381,8 @@ impl Crash {
         let way = car.velocity / speed;
         let long = (car.turn.inverse() * way).abs();
         // From its middle to its end, whichever goes ahead.
-        let reach = (long.x * SIZE.x + long.z * SIZE.z).max(1.0);
+        let size = car.make.figures().size;
+        let reach = (long.x * size.x + long.z * size.z).max(1.0);
         let nose = car.at + car.turn * Vec3::Y * 0.6 + way * (reach - 0.6);
         let to = nose + car.velocity * SOON;
         let floor = match self.stand {
@@ -443,7 +453,7 @@ impl Crash {
             }
             let car = &self.cars[which];
             if !car.runs && !car.asleep && self.dice.spread(0.5) > 0.1 {
-                let motor = car.at + car.turn * vec3(0.0, 0.8, 1.6);
+                let motor = car.at + car.turn * car.make.figures().grow(vec3(0.0, 0.8, 1.6));
                 let drift = self.anywhere(0.35) + Vec3::Y * 0.7;
                 let at = motor + self.anywhere(0.3);
                 self.grain(Matter::Steam, at, drift, 2.4, 0.34);
@@ -485,9 +495,15 @@ impl Crash {
                 self.marks[k] = None;
                 continue;
             };
-            let (_, turn, velocity) = car.hub(k);
+            let (hub, turn, velocity) = car.hub(k);
+            if (hub - foot).normalize_or_zero().y < 0.7 {
+                // It rubs on a wall.
+                self.marks[k] = None;
+                continue;
+            }
             let along = velocity.with_y(0.0).normalize_or(Vec3::Z);
-            let wide = TREAD * 0.8 * (0.5 + 0.5 * (turn * Vec3::Z).dot(along).abs());
+            let wide =
+                car.make.figures().tread * 0.8 * (0.5 + 0.5 * (turn * Vec3::Z).dot(along).abs());
             let side = along.cross(Vec3::Y) * wide;
             let edge = [foot - side, foot + side].map(|at| at + Vec3::Y * 0.014);
             if let Some([a, b]) = self.marks[k] {
@@ -697,9 +713,9 @@ impl Crash {
                     (drum, hook, 0.016, Link::Rope),
                     (hook, hook + way * 0.24, 0.035, Link::Yellow),
                 ];
-                for (x, z) in [(0.8, 0.8), (-0.8, 0.8), (0.8, -0.85), (-0.8, -0.85)] {
-                    let sill = vec3(x, 0.25, z);
-                    all.push((sill, vec3(x * 1.25, 0.24, z), 0.035, Link::Steel));
+                for sill in self.make.figures().sills() {
+                    let clamp = vec3(sill.x + 0.22 * sill.x.signum(), 0.24, sill.z);
+                    all.push((sill, clamp, 0.035, Link::Steel));
                 }
                 all
             }
@@ -754,15 +770,55 @@ impl Crash {
             let along = car.turn * Vec3::NEG_X;
             // A winch pulls at the handle of the door.
             let spot = if matches!(self.toy, Toy::Winch(_)) {
-                vec3(SIZE.x, 0.95, -0.16)
+                vec3(0.93, 0.95, -0.16)
             } else {
-                vec3(SIZE.x, 0.75, 0.25)
+                vec3(0.93, 0.75, 0.25)
             };
-            let side = car.at + car.turn * spot;
+            let side = car.at + car.turn * self.make.figures().grow(spot);
             Aim::new(side, along, car)
         });
         self.toy.strike(aim, car.at);
         self.aim = Some(aim);
+    }
+
+    /// Where the eye looks, and from how far, if the car is as large as the SUV.
+    fn look(&self) -> (Vec3, f32) {
+        if let Some((which, node)) = self.closeup {
+            let shot = &self.seen(1.0).to.cars[which];
+            return (shot.moment.node(node), 0.13);
+        }
+        let (at, _) = self.stage();
+        match &self.toy {
+            Toy::None => {}
+            Toy::Press(_) => return (at + Vec3::Y * 0.9, 0.36),
+            Toy::Arm(_) => return (at + vec3(0.5, 0.6, 0.0), 0.47),
+            Toy::Crane(_) => return (at + Vec3::Y * 1.6, 0.52),
+            Toy::Cannon(_) => return (at + Vec3::Y * 0.7, 0.46),
+            Toy::Winch(_) => return (vec3(3.3, 0.2, 0.4), 0.68),
+            Toy::Stack(stack) => {
+                let high = 3.2 + stack.count as f32 * 0.11;
+                return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
+            }
+            Toy::Rush(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
+            // From below while it hangs, so that one sees how high.
+            Toy::Drop(_) => {
+                return (
+                    (at * vec3(0.0, 0.55, 0.0)) + Vec3::Y * 0.9,
+                    0.42 + at.y * 0.045,
+                );
+            }
+        }
+        let haste = (self.seen(1.0).to.speed * 0.003).min(0.09);
+        if self.watching {
+            // Another car that it hits belongs in the picture as well.
+            let ahead = vec3(self.course.sin(), 0.0, self.course.cos());
+            let far = match self.stand {
+                Stand::Wall | Stand::Pole | Stand::Street => 0.3,
+                _ => 0.9,
+            };
+            return (at + ahead * far + Vec3::Y * 0.8, 0.36 + haste);
+        }
+        (at + Vec3::Y * 0.9, 0.33 + haste)
     }
 
     fn live(&mut self) {
@@ -843,7 +899,8 @@ impl Game for Crash {
         }
         for (which, k) in events.wheels {
             let (at, turn, velocity) = self.cars[which].hub(k);
-            let mut wheel = Body::new(Shape::Wheel(TREAD, TIRE), at);
+            let figures = self.cars[which].make.figures();
+            let mut wheel = Body::new(Shape::Wheel(figures.tread, figures.tire), at);
             wheel.turn = turn;
             wheel.density = 170.0;
             wheel.velocity = velocity;
@@ -872,9 +929,10 @@ impl Game for Crash {
                 let side = self.dice.spread(1.0).signum();
                 let way = vec3(side, 0.0, self.dice.spread(1.0));
                 let car = &self.cars[0];
+                let size = car.make.figures().size;
                 let turn =
                     Quat::from_rotation_y((car.turn * Vec3::Z).x.atan2((car.turn * Vec3::Z).z));
-                let at = car.at + turn * (way * vec3(1.35, 0.0, 2.0));
+                let at = car.at + turn * (way * (size + vec3(0.4, 0.0, -0.2)).with_y(0.0));
                 let drift = turn * way * vec3(1.6, 0.0, 0.6) + Vec3::Y * 0.1;
                 self.grain(Matter::Dust, at.with_y(0.15), drift, 1.4, 0.24);
             }
@@ -1095,7 +1153,7 @@ impl Game for Crash {
             (SLOWLY, "Slow", self.slowly),
             (XRAY, "X-ray", self.xray),
             (STRAIN, "Damage", self.strain),
-            (REPORT, "Report", self.report.is_some()),
+            (REPORT, "Car", self.report.is_some()),
         ] {
             let mut key = Key::new(id, label);
             key.on = on;
@@ -1186,9 +1244,9 @@ impl Game for Crash {
         if !std::mem::take(&mut self.fresh) {
             return None;
         }
-        let mut plan = plan(self.stand);
+        let mut plan = plan(self.stand, self.make);
         plan.toy.keep(&self.toy);
-        let (recipe, next) = Self::new(self.scene, self.level, plan, self.light);
+        let (recipe, next) = Self::new(self.scene, self.level, self.make, plan, self.light);
         let before = std::mem::replace(self, next);
         self.slowly = before.slowly;
         self.report = before.report;
@@ -1199,42 +1257,15 @@ impl Game for Crash {
     }
 
     fn view(&self) -> (Vec3, f32) {
-        if let Some((which, node)) = self.closeup {
-            let shot = &self.seen(1.0).to.cars[which];
-            return (shot.moment.node(node), 0.13);
+        let size = self.make.figures().size;
+        // A larger car takes more of the picture.
+        let more = ((size.z / 2.2 + size.y / 1.7) / 2.0 - 1.0).max(0.0) * 0.8;
+        let up = (size.y - 1.7).max(0.0) * 0.4;
+        let (at, far) = self.look();
+        if self.closeup.is_some() || matches!(self.toy, Toy::Stack(_) | Toy::Rush(_)) {
+            return (at, far);
         }
-        let (at, _) = self.stage();
-        match &self.toy {
-            Toy::None => {}
-            Toy::Press(_) => return (at + Vec3::Y * 0.9, 0.36),
-            Toy::Arm(_) => return (at + vec3(0.5, 0.6, 0.0), 0.47),
-            Toy::Crane(_) => return (at + Vec3::Y * 1.6, 0.52),
-            Toy::Cannon(_) => return (at + Vec3::Y * 0.7, 0.46),
-            Toy::Winch(_) => return (vec3(3.3, 0.2, 0.4), 0.68),
-            Toy::Stack(stack) => {
-                let high = 3.2 + stack.count as f32 * 0.11;
-                return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
-            }
-            Toy::Rush(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
-            // From below while it hangs, so that one sees how high.
-            Toy::Drop(_) => {
-                return (
-                    (at * vec3(0.0, 0.55, 0.0)) + Vec3::Y * 0.9,
-                    0.42 + at.y * 0.045,
-                );
-            }
-        }
-        let haste = (self.seen(1.0).to.speed * 0.003).min(0.09);
-        if self.watching {
-            // Another car that it hits belongs in the picture as well.
-            let ahead = vec3(self.course.sin(), 0.0, self.course.cos());
-            let far = match self.stand {
-                Stand::Wall | Stand::Pole | Stand::Street => 0.3,
-                _ => 0.9,
-            };
-            return (at + ahead * far + Vec3::Y * 0.8, 0.36 + haste);
-        }
-        (at + Vec3::Y * 0.9, 0.33 + haste)
+        (at + Vec3::Y * up, far * (1.0 + more))
     }
 
     fn orbit(&self) -> Orbit {
@@ -1420,34 +1451,10 @@ impl Game for Crash {
         let rows = match tab {
             0 => vec![Row::List(health::works(shot))],
             1 => vec![Row::List(health::body(shot))],
-            _ => {
-                let light = self.cars[0].light.is_some();
-                let mut rows = vec![Row::Pick {
-                    id: MODEL,
-                    label: "How cars crumple",
-                    options: vec!["Full".to_owned(), "Light".to_owned()],
-                    on: usize::from(light),
-                }];
-                let note = if self.stand.crowded() {
-                    "So many cars are always light ones."
-                } else if self.stand.tears() {
-                    "Only full cars come apart, so this one always is."
-                } else if light {
-                    "A stiff body whose shell takes dents. Nothing tears off but its wheels. It takes a \
-                     hundredth of the work, so pick it if the phone is slow."
-                } else {
-                    "2,200 points of mass on 21,000 beams. Doors swing open, panels tear off, and \
-                     everything bends where the forces are."
-                };
-                rows.push(Row::Note(note.to_owned()));
-                rows.push(Row::Note(
-                    "Changing it starts over with a whole car.".to_owned(),
-                ));
-                rows
-            }
+            _ => self.garage(),
         };
         Some(Panel {
-            tabs: vec!["Mechanics", "Body", "Model"],
+            tabs: vec!["Mechanics", "Body", "Vehicle"],
             tab,
             rows,
         })
@@ -1457,12 +1464,17 @@ impl Game for Crash {
         match dial {
             panel::TAB => self.report = Some(value as usize),
             panel::CLOSE => self.report = None,
-            MODEL if !self.stand.crowded() && !self.stand.tears() => {
+            VEHICLE => {
+                let make = Make::ALL[(value as usize).min(Make::ALL.len() - 1)];
+                self.fresh |= make != self.make;
+                self.make = make;
+            }
+            MODEL => {
+                // Where only one of the two will do, it is kept for the next scene.
                 let light = value > 0.5;
-                if light != self.light {
-                    self.light = light;
-                    self.fresh = true;
-                }
+                let free = !self.stand.crowded() && !self.stand.tears();
+                self.fresh |= free && light != self.light;
+                self.light = light;
             }
             _ => {}
         }
@@ -1474,6 +1486,60 @@ impl Game for Crash {
 }
 
 impl Crash {
+    /// What the player chose, as `turn` takes it, so that the next scene starts with it.
+    pub fn choice(&self) -> [(usize, f32); 2] {
+        let light = f32::from(u8::from(self.light));
+        [(VEHICLE, self.make as usize as f32), (MODEL, light)]
+    }
+
+    /// The rows that choose the car and how it is worked out.
+    fn garage(&self) -> Vec<Row> {
+        let about = match self.make {
+            Make::Suv => "1.6 t, 2.5 liters, drive on all four wheels when the front ones slip.",
+            Make::Sedan => "1.5 t, 2.4 liters, front-wheel drive. Low, long and quick.",
+            Make::Van => "2.5 t, a 2.1 liter diesel, rear-wheel drive. Tall and slow.",
+        };
+        let mut rows = vec![
+            Row::Pick {
+                id: VEHICLE,
+                label: "Vehicle",
+                options: Make::ALL.map(|make| make.name().to_owned()).into(),
+                on: self.make as usize,
+            },
+            Row::Note(about.to_owned()),
+        ];
+        let light = self.cars[0].light.is_some();
+        rows.push(Row::Pick {
+            id: MODEL,
+            label: "How cars crumple",
+            options: vec!["Full".to_owned(), "Light".to_owned()],
+            on: usize::from(light),
+        });
+        let note = if self.stand.crowded() {
+            "So many cars are always light ones.".to_owned()
+        } else if self.stand.tears() {
+            "Only full cars come apart, so this one always is.".to_owned()
+        } else if light {
+            "A stiff body whose shell takes dents. Nothing tears off but its wheels. It takes a \
+             hundredth of the work, so pick it if the phone is slow."
+                .to_owned()
+        } else {
+            let lattice = lattice(self.make);
+            let (nodes, beams) = (lattice.nodes.len(), lattice.kinds.len());
+            format!(
+                "{:.1} thousand points of mass on {:.0} thousand beams. Doors swing open, panels \
+                 tear off, and everything bends where the forces are.",
+                nodes as f32 / 1_000.0,
+                beams as f32 / 1_000.0
+            )
+        };
+        rows.push(Row::Note(note));
+        rows.push(Row::Note(
+            "Changing either starts over with a whole car.".to_owned(),
+        ));
+        rows
+    }
+
     /// How many things along the street the player ran over.
     fn bowled(&self) -> usize {
         let props = self.props.iter().zip(&self.met).enumerate();

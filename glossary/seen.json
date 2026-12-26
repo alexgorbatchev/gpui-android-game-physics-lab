@@ -124,10 +124,10 @@
     "src/stage/wreck/skin.rs#if frame.strain {": "c99bdc243aa7"
   },
   "M11": {
-    "src/stage/wreck/mod.rs#fn bone(": "0caa49342331"
+    "src/stage/wreck/mod.rs#fn bone(": "534e0a386389"
   },
   "M12": {
-    "src/crumple/lattice.rs#fn hinge(": "7aa025fd4bb6"
+    "src/crumple/lattice.rs#fn hinge(": "314ac27f2df6"
   },
   "N01": {
     "src/ui.rs#fn nerd_stats(": "122a320af1eb",
@@ -171,8 +171,12 @@
     "src/score.rs#fn deck(": "bd632575ad5d"
   },
   "P07": {
-    "src/games/crash/mod.rs#fn panel(": "26c1ce9cd103",
-    "src/crumple/health.rs": "f0026ff715c6"
+    "src/games/crash/mod.rs#fn panel(": "ff4025f29130",
+    "src/crumple/health.rs": "ddcdaf6abf1e"
+  },
+  "P08": {
+    "src/games/crash/mod.rs#fn garage(": "0cc4ddfc22bd",
+    "src/crumple/make.rs": "1e6d5b3f217f"
   },
   "R01": {
     "src/ui.rs#Tape::Off => bar.child(": "6d66af27685c"
@@ -383,15 +387,16 @@
     "src/stage/highrise/mod.rs": "4affa2e5acbf"
   },
   "S42": {
-    "src/games/crash/mod.rs": "7942d950f912",
-    "src/games/crash/plan.rs": "2728995401a8",
-    "src/crumple/car.rs": "55d39551be32",
-    "src/crumple/drive.rs": "d479af3270bc",
-    "src/crumple/health.rs": "f0026ff715c6",
-    "src/crumple/lattice.rs": "0b7223ea61cf",
-    "src/stage/wreck/mod.rs": "cbacfe24ba8d",
-    "src/stage/wreck/skin.rs": "32b87970a30c",
-    "src/stage/wreck/glass.rs": "332133b760cf",
+    "src/games/crash/mod.rs": "5d70009cc02b",
+    "src/games/crash/plan.rs": "7833789e1c8c",
+    "src/crumple/car.rs": "9b1bfab6d53e",
+    "src/crumple/drive.rs": "a62a5a24e74a",
+    "src/crumple/health.rs": "ddcdaf6abf1e",
+    "src/crumple/lattice.rs": "7e0aa7b1fcc6",
+    "src/crumple/make.rs": "1e6d5b3f217f",
+    "src/stage/wreck/mod.rs": "1f7d42e8de22",
+    "src/stage/wreck/skin.rs": "10b1ace9a001",
+    "src/stage/wreck/glass.rs": "13187a381e8d",
     "src/stage/wreck/props.rs": "65dfd2331ed9"
   },
   "S43": {
@@ -414,12 +419,12 @@
     "src/stage/wreck/machine.rs#fn cannon(": "614a266350ec"
   },
   "S47": {
-    "src/games/crash/toys.rs#impl Drop {": "0511a94efbbb",
+    "src/games/crash/toys.rs#impl Drop {": "573083172ddf",
     "src/games/crash/toys.rs#pub const HEIGHTS: ": "a60b89d70488",
     "src/stage/wreck/machine.rs#fn magnet(": "2f5bb8ba49d3"
   },
   "S48": {
-    "src/games/crash/toys.rs#impl Press {": "a6d30ccf8d61",
+    "src/games/crash/toys.rs#impl Press {": "da20d3d622f4",
     "src/stage/wreck/machine.rs#pub fn part(": "41ce0f1e1d80"
   },
   "S49": {
@@ -427,7 +432,7 @@
     "src/stage/wreck/street.rs": "e0c7e0aa848d"
   },
   "S50": {
-    "src/games/crash/plan.rs": "2728995401a8",
+    "src/games/crash/plan.rs": "7833789e1c8c",
     "src/stage/wreck/props.rs": "65dfd2331ed9"
   },
   "S51": {
@@ -437,14 +442,14 @@
     "src/stage/wreck/machine.rs#fn clamp(": "589095e05daa"
   },
   "S52": {
-    "src/games/crash/toys.rs#impl Stack {": "98bde9d0d086",
+    "src/games/crash/toys.rs#impl Stack {": "71faeed06dee",
     "src/stage/wreck/machine.rs#fn weight(": "a760f9cad94d",
-    "src/crumple/light.rs": "da97e9d18cce"
+    "src/crumple/light.rs": "a8e8e4d90281"
   },
   "S53": {
-    "src/games/crash/toys.rs#impl Rush {": "9b1a0fd0c1a7",
+    "src/games/crash/toys.rs#impl Rush {": "e00b5070c188",
     "src/games/crash/toys.rs#pub const SPEEDS: ": "f133948091dd",
-    "src/crumple/light.rs": "da97e9d18cce"
+    "src/crumple/light.rs": "a8e8e4d90281"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "333eb755cd9f"
