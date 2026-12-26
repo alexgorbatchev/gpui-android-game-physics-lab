@@ -5,13 +5,13 @@ mod box2d;
 mod box3d;
 mod rapier2d;
 mod rapier3d;
-mod rig;
+pub(crate) mod rig;
 mod tape;
 
 use bevy::math::{Quat, Vec2, Vec3};
 
 use crate::{
-    scene::{Blob, Body, Joint, Rig, Sheet},
+    scene::{Blob, Body, Joint, Rig, Sheet, truck::Truck},
     settings::{Engine, Tweaks},
     sim::Ray,
 };
@@ -82,6 +82,10 @@ pub trait World {
     /// fast as it is long, up to 1. A car takes `to` as its driver sees it: z is the throttle, or
     /// reverse below 0, and x turns the wheel to the left. An arm reaches for the point `to`.
     fn steer(&mut self, _to: Vec3) {}
+    /// Makes another truck to race the one of the rig, which must be there already.
+    fn rival(&mut self, _truck: &Truck, _bodies: &[Body]) {}
+    /// Does what `steer` does for the rival numbered `rival`, in the order they came.
+    fn urge(&mut self, _rival: usize, _to: Vec3) {}
     fn step(&mut self, dt: f32, tweaks: &Tweaks);
     fn pose(&self, body: usize) -> (Vec3, Quat);
     fn velocity(&self, body: usize) -> Vec3;

@@ -38,7 +38,7 @@ impl Lab {
         let muted = theme.colors.fg_muted;
         let mut facts = hud.facts;
         if let Some(best) = self.records.best(self.sim.scene, self.sim.level) {
-            facts.push(("Best", best.to_string()));
+            facts.push(("Best", games::figure(self.sim.scene, best)));
         }
         let names = games::levels(self.sim.scene);
         let mut all = Vec::new();

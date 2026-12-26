@@ -10,7 +10,10 @@ use super::{
     rig::{self, Gait},
 };
 use crate::{
-    scene::{Body, Joint, Rig, Shape, Sheet, truck::Shock},
+    scene::{
+        Body, Joint, Rig, Shape, Sheet,
+        truck::{Shock, Truck},
+    },
     settings::Tweaks,
     sim::Ray,
 };
@@ -37,7 +40,8 @@ const LUNGE: f32 = 1.2;
 
 /// A machine, and what it was last told.
 enum Machine {
-    Car(rig::Motors),
+    /// The player's, and any that race it.
+    Cars(Vec<rig::Motors>),
     Walker(Gait),
     Arm {
         hand: MultibodyJointHandle,
@@ -124,39 +128,83 @@ impl Rapier {
 }
 
 impl Rapier {
+    /// Fits a truck with its springs, and gives its motors.
+    fn car(&mut self, truck: &Truck) -> rig::Motors {
+        // The frame spans the wheel wells. Let the arms and tires move through
+        // that space while all parts still strike the track, the crates and other trucks.
+        let own = Group::from_bits_retain(Group::GROUP_2.bits() << truck.order);
+        let group = InteractionGroups::new(own, !own, InteractionTestMode::And);
+        for k in truck.wheels {
+            let wheel = &mut self.world.bodies[self.bodies[k]];
+            wheel.set_allow_fast_rotation(true);
+            wheel.set_soft_ccd_prediction(0.25);
+        }
+        for k in truck.bodies() {
+            let handle = self.body(k).colliders()[0];
+            self.world.colliders[handle].set_collision_groups(if truck.feels(k) {
+                group
+            } else {
+                InteractionGroups::none()
+            });
+        }
+        for shock in truck.shocks {
+            let a = self.bodies[truck.chassis];
+            let b = self.bodies[shock.arm];
+            let spring = SpringJointBuilder::new(shock.free_length(), 1000.0, 140.0)
+                .local_anchor1(shock.top)
+                .local_anchor2(shock.foot)
+                .contacts_enabled(false);
+            self.world.insert_impulse_joint(a, b, spring);
+            // Bump stop and droop strap measure vertical travel in the frame.
+            let height = shock.span.y;
+            let stops = GenericJointBuilder::new(JointAxesMask::empty())
+                .local_anchor1(shock.top)
+                .local_anchor2(shock.foot)
+                .limits(
+                    JointAxis::LinY,
+                    [height - Shock::DROOP, height + Shock::BUMP],
+                )
+                .contacts_enabled(false);
+            self.world.insert_impulse_joint(a, b, stops);
+        }
+        rig::Motors::new(truck)
+    }
+
     /// Moves the machine on before a step.
     fn work(&mut self, dt: f32) {
         let gravity = self.tweaks.gravity;
         let world = &mut self.world;
         match &mut self.machine {
             None => {}
-            Some(Machine::Car(car)) => {
-                let chassis = &mut world.bodies[self.bodies[car.chassis]];
-                if car.to != Vec3::ZERO {
-                    chassis.wake_up(true);
-                }
-                let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
-                let targets = car.targets(dt, speed);
-                let torque = if targets.braking {
-                    46.0
-                } else {
-                    32.0 + targets.extra_torque
-                };
-                for (k, rate) in car.spin.into_iter().zip(targets.rates) {
-                    if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
-                        hinge
-                            .data
-                            .set_motor_velocity(JointAxis::AngX, rate, 1e3)
-                            .set_motor_max_force(JointAxis::AngX, torque);
+            Some(Machine::Cars(cars)) => {
+                for car in cars {
+                    let chassis = &mut world.bodies[self.bodies[car.chassis]];
+                    if car.to != Vec3::ZERO {
+                        chassis.wake_up(true);
                     }
-                }
-                for (k, angle) in car.steer.into_iter().zip(targets.angles) {
-                    if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
-                        hinge
-                            .data
-                            .set_motor_model(JointAxis::AngX, MotorModel::ForceBased)
-                            .set_motor_position(JointAxis::AngX, angle, 700.0, 17.0)
-                            .set_motor_max_force(JointAxis::AngX, 180.0);
+                    let speed = chassis.linvel().dot(chassis.position().rotation * Vec3::Z);
+                    let targets = car.targets(dt, speed);
+                    let torque = if targets.braking {
+                        46.0
+                    } else {
+                        32.0 + targets.extra_torque
+                    };
+                    for (k, rate) in car.spin.into_iter().zip(targets.rates) {
+                        if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
+                            hinge
+                                .data
+                                .set_motor_velocity(JointAxis::AngX, rate, 1e3)
+                                .set_motor_max_force(JointAxis::AngX, torque);
+                        }
+                    }
+                    for (k, angle) in car.steer.into_iter().zip(targets.angles) {
+                        if let Some(hinge) = world.impulse_joints.get_mut(self.joints[k], false) {
+                            hinge
+                                .data
+                                .set_motor_model(JointAxis::AngX, MotorModel::ForceBased)
+                                .set_motor_position(JointAxis::AngX, angle, 700.0, 17.0)
+                                .set_motor_max_force(JointAxis::AngX, 180.0);
+                        }
                     }
                 }
             }
@@ -253,6 +301,16 @@ impl World for Rapier {
             }
             Shape::Cuboid(half) => ColliderBuilder::cuboid(half.x, half.y, half.z),
             Shape::Die(half) => ColliderBuilder::cuboid(half, half, half),
+            Shape::Land(land) if body.fixed => {
+                let (points, triangles) = (land.points.clone(), land.triangles.clone());
+                // A tire must not trip over the edges between triangles.
+                let smooth = TriMeshFlags::FIX_INTERNAL_EDGES;
+                ColliderBuilder::trimesh_with_flags(points, triangles, smooth)
+                    .expect("a land has triangles")
+            }
+            Shape::Land(land) => {
+                ColliderBuilder::convex_hull(&land.points).expect("a prop has volume")
+            }
             Shape::Capsule(half, r) => ColliderBuilder::capsule_y(half, r),
             Shape::Wheel(half, r) => {
                 ColliderBuilder::cylinder(half, r).rotation(Vec3::Z * std::f32::consts::FRAC_PI_2)
@@ -416,13 +474,6 @@ impl World for Rapier {
     fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
         self.machine = match rig {
             Rig::Car(truck) => {
-                // The frame spans the wheel wells. Let the arms and tires move through
-                // that space while all parts still strike the track and the crates.
-                let group = InteractionGroups::new(
-                    Group::GROUP_2,
-                    !Group::GROUP_2,
-                    InteractionTestMode::And,
-                );
                 // Hard CCD can stop a single tire mid-step while its bearing travels on.
                 // Predict wheel contacts instead, so the solver reacts through the joints.
                 self.world.integration_parameters.max_ccd_substeps = 0;
@@ -433,36 +484,7 @@ impl World for Rapier {
                         self.world.bodies[handle].set_soft_ccd_prediction(height);
                     }
                 }
-                for k in truck.wheels {
-                    let wheel = &mut self.world.bodies[self.bodies[k]];
-                    wheel.set_allow_fast_rotation(true);
-                    wheel.set_soft_ccd_prediction(0.25);
-                }
-                for k in truck.bodies() {
-                    let handle = self.body(k).colliders()[0];
-                    self.world.colliders[handle].set_collision_groups(group);
-                }
-                for shock in truck.shocks {
-                    let a = self.bodies[truck.chassis];
-                    let b = self.bodies[shock.arm];
-                    let spring = SpringJointBuilder::new(shock.free_length(), 1000.0, 140.0)
-                        .local_anchor1(shock.top)
-                        .local_anchor2(shock.foot)
-                        .contacts_enabled(false);
-                    self.world.insert_impulse_joint(a, b, spring);
-                    // Bump stop and droop strap measure vertical travel in the frame.
-                    let height = shock.span.y;
-                    let stops = GenericJointBuilder::new(JointAxesMask::empty())
-                        .local_anchor1(shock.top)
-                        .local_anchor2(shock.foot)
-                        .limits(
-                            JointAxis::LinY,
-                            [height - Shock::DROOP, height + Shock::BUMP],
-                        )
-                        .contacts_enabled(false);
-                    self.world.insert_impulse_joint(a, b, stops);
-                }
-                Some(Machine::Car(rig::Motors::new(truck)))
+                Some(Machine::Cars(vec![self.car(truck)]))
             }
             Rig::Walker(body) => {
                 self.world.bodies[self.bodies[*body]]
@@ -496,10 +518,23 @@ impl World for Rapier {
 
     fn steer(&mut self, to: Vec3) {
         match &mut self.machine {
-            Some(Machine::Car(car)) => car.to = to,
+            Some(Machine::Cars(cars)) => cars[0].to = to,
             Some(Machine::Walker(gait)) => gait.to = to,
             Some(Machine::Arm { to: told, .. }) => *told = Some(to),
             None => {}
+        }
+    }
+
+    fn rival(&mut self, truck: &Truck, _bodies: &[Body]) {
+        let motors = self.car(truck);
+        if let Some(Machine::Cars(cars)) = &mut self.machine {
+            cars.push(motors);
+        }
+    }
+
+    fn urge(&mut self, rival: usize, to: Vec3) {
+        if let Some(Machine::Cars(cars)) = &mut self.machine {
+            cars[rival + 1].to = to;
         }
     }
 
@@ -507,13 +542,15 @@ impl World for Rapier {
         self.work(dt);
         self.world.integration_parameters.dt = dt;
         let mut passes = tweaks.substeps as usize;
-        if let Some(Machine::Car(car)) = &self.machine {
+        if let Some(Machine::Cars(cars)) = &self.machine {
             // The small crates need enough passes to support a stack at low step
             // rates. The closed suspension loops need more still.
             let truck = passes + (dt * 360.0).round() as usize;
             passes = passes.max((dt * 180.0).round() as usize);
-            self.world.bodies[self.bodies[car.chassis]]
-                .set_additional_solver_iterations(truck - passes);
+            for car in cars {
+                self.world.bodies[self.bodies[car.chassis]]
+                    .set_additional_solver_iterations(truck - passes);
+            }
         } else {
             self.jerks = self.joints.iter().map(|&joint| self.jerk(joint)).collect();
         }

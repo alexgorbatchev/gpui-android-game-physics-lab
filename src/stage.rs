@@ -52,7 +52,7 @@ use crate::{
     camera::{self, FIELD_OF_VIEW},
     gpu::Gpu,
     palette,
-    scene::{Body, GLASS, GLOW, LAMP, PALE, Prism, Scene, Shape, UNSEEN},
+    scene::{Body, GLASS, GLOW, LAMP, PALE, Prism, Scene, Shape, UNSEEN, land::Land},
     settings::{Paint, Tweaks},
     sim::Sim,
     worlds::Cloth,
@@ -543,8 +543,12 @@ impl Stage {
         self.light_up(sim, eye, turn);
         let space = self.heavens.is_some();
         let world = self.app.world_mut();
-        if let (Some(truck), Some(car)) = (&self.truck, sim.car()) {
-            truck.suspend(world, sim, car, tweaks.shadows);
+        if let Some(truck) = &self.truck {
+            // The soft spots under the tires lie flat, so they need a flat floor.
+            let shades = tweaks.shadows && sim.scene != Scene::Race;
+            for car in sim.cars() {
+                truck.suspend(world, sim, car, shades);
+            }
         }
         for (body, (prop, worn)) in self.props.iter_mut().enumerate() {
             let (at, mut turn) = sim.shown(body);
@@ -561,15 +565,17 @@ impl Stage {
                 transform.rotation = turn;
             }
             let slot = palette::slot(sim, body, tweaks);
-            if slot != *worn && !globe {
+            // These have colors of their own.
+            let painted = matches!(sim.bodies[body].shape, Shape::Globe(..) | Shape::Land(_));
+            if slot != *worn && !painted {
                 *worn = slot;
                 let paint = match (&mut self.dice, sim.bodies[body].shape) {
                     (Some(dice), Shape::Die(_)) => dice.paint(world, slot),
                     _ if slot == sim.bodies[body].color as usize
-                        && let (Some(truck), Some(mount)) =
+                        && let (Some(truck), Some((order, mount))) =
                             (&self.truck, truck::Mount::for_body(sim, body)) =>
                     {
-                        truck.finish(mount)
+                        truck.finish(order, mount)
                     }
                     _ => self.materials[slot].clone(),
                 };
@@ -629,7 +635,7 @@ impl Stage {
         };
         let bright = match sim.scene {
             Scene::Dice => ROOMLIGHT,
-            Scene::Car => 4_500.0,
+            Scene::Car | Scene::Race => 4_500.0,
             _ => FULL_LIGHT,
         };
         let mut suns = world.query::<(
@@ -709,10 +715,10 @@ impl Stage {
             color,
             ..
         } = sim.bodies[body];
-        if let Some(mount) = truck::Mount::for_body(sim, body) {
+        if let Some((order, mount)) = truck::Mount::for_body(sim, body) {
             let world = self.app.world_mut();
             let truck = self.truck.get_or_insert_with(|| truck::Truck::new(world));
-            let part = truck.spawn(world, mount);
+            let part = truck.spawn(world, order, mount);
             self.props.push((part, color as usize));
             return;
         }
@@ -732,7 +738,7 @@ impl Stage {
             Shape::Ball(r) | Shape::Polygon(_, r) | Shape::Cup(r, _) => {
                 (self.sphere.clone(), Vec3::splat(r))
             }
-            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..)) => {
+            shape @ (Shape::Gear(..) | Shape::Rock(..) | Shape::Tile(..) | Shape::Land(_)) => {
                 (self.clump(shape), Vec3::ONE)
             }
             Shape::Globe(kind, r) => (self.globe(kind), Vec3::splat(r)),
@@ -751,7 +757,7 @@ impl Stage {
                 Transform::from_scale(scale),
             ))
             .id();
-        if let Shape::Globe(..) = sim.bodies[body].shape {
+        if let Shape::Globe(..) | Shape::Land(_) = sim.bodies[body].shape {
             let paint = MeshMaterial3d(self.planets.clone());
             self.app.world_mut().entity_mut(prop).insert(paint);
         }
@@ -798,7 +804,7 @@ impl Stage {
         let world = self.app.world_mut();
         let light = match sim.scene {
             Scene::Dice => self.dice.as_ref().map(|dice| &dice.room),
-            Scene::Car => self.truck.as_ref().map(|truck| &truck.sky),
+            Scene::Car | Scene::Race => self.truck.as_ref().map(|truck| &truck.sky),
             _ => None,
         };
         let mut eyes = world.query_filtered::<(Entity, Option<&EnvironmentMapLight>), With<Eye>>();
@@ -829,12 +835,32 @@ impl Stage {
         if let Some((_, mesh)) = self.clumps.iter().find(|(known, _)| *known == shape) {
             return mesh.clone();
         }
-        let mesh = solid(&shape.prisms());
+        let mesh = match shape {
+            Shape::Land(land) => ground(land),
+            _ => solid(&shape.prisms()),
+        };
         let mut meshes = self.app.world_mut().resource_mut::<Assets<Mesh>>();
         let mesh = meshes.add(mesh);
         self.clumps.push((shape, mesh.clone()));
         mesh
     }
+}
+
+/// A land in its own colors.
+fn ground(land: &Land) -> Mesh {
+    let list = |all: &[Vec3]| all.iter().map(Vec3::to_array).collect::<Vec<_>>();
+    let colors = land.colors.iter();
+    let colors: Vec<[f32; 4]> = colors
+        .map(|&color| LinearRgba::from(rgb(color)).to_f32_array())
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, list(&land.points))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, list(&land.normals))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(land.triangles.concat()))
 }
 
 /// One mesh with flat faces from several prisms.

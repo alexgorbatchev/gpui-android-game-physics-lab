@@ -11,7 +11,7 @@ mod hourglass;
 mod labyrinth;
 mod parking;
 mod pinball;
-mod race;
+pub mod race;
 mod siege;
 mod space;
 mod span;
@@ -223,6 +223,11 @@ pub trait Game {
     fn remake(&mut self) -> Option<Recipe> {
         None
     }
+    /// What the machine of the scene gets of the stick that the player pushes to `stick`, as
+    /// `World::steer` takes it.
+    fn drives(&mut self, stick: Vec3) -> Vec3 {
+        stick
+    }
     /// Which halves of the screen have a finger on them, left and right.
     fn thumbs(&mut self, _down: [bool; 2]) {}
     /// The system took it away, which plays nothing.
@@ -302,6 +307,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
+        Scene::Race => &race::NAMES,
         _ => &[],
     }
 }
@@ -311,6 +317,14 @@ pub fn unit(scene: Scene) -> &'static str {
     match scene {
         Scene::Golf => "Hole",
         _ => "Level",
+    }
+}
+
+/// How a record reads.
+pub fn figure(scene: Scene, score: u32) -> String {
+    match scene {
+        Scene::Race => race::clock(score as f32 / 100.0),
+        _ => score.to_string(),
     }
 }
 

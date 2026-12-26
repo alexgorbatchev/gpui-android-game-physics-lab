@@ -13,6 +13,7 @@ use crate::{
 };
 
 mod contraption;
+pub mod land;
 mod machine;
 pub mod truck;
 
@@ -80,6 +81,8 @@ pub enum Shape {
     Tile(Vec3, f32),
     /// A die, by half its size. Bodies meet it as a cube. 3D scenes only.
     Die(f32),
+    /// Triangles in colors of their own. 3D scenes only.
+    Land(&'static land::Land),
 }
 
 /// A piece of a shape made of several, from its middle.
@@ -226,6 +229,7 @@ impl Shape {
                 Vec3::new(r, r, 0.01)
             }
             Self::Cup(x, y) => Vec3::new(x, y, 0.1),
+            Self::Land(land) => land.half_extents(),
         }
     }
 
@@ -551,6 +555,8 @@ pub struct Recipe {
     pub sheets: Vec<Sheet>,
     pub trims: Vec<Trim>,
     pub rig: Option<Rig>,
+    /// Trucks that race the one the player drives.
+    pub rivals: Vec<truck::Truck>,
     pub works: Option<Works>,
 }
 

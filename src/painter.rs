@@ -163,6 +163,7 @@ impl Painter<'_> {
                         spokes.line(center, corner(r * 0.9, 0.0), 1.5);
                     }
                 }
+                Shape::Land(_) => {}
                 Shape::Cuboid(half) => batches[slot].convex(&[
                     corner(-half.x, -half.y),
                     corner(half.x, -half.y),

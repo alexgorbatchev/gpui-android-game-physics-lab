@@ -234,6 +234,10 @@ impl World for Avian {
             Shape::Cuboid(half) => Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0),
             Shape::Die(half) => Collider::cuboid(half * 2.0, half * 2.0, half * 2.0),
             Shape::Capsule(half, r) => Collider::capsule(r, half * 2.0),
+            Shape::Land(land) if body.fixed => {
+                Collider::trimesh(land.points.clone(), land.triangles.clone())
+            }
+            Shape::Land(land) => Collider::convex_hull(&land.points).expect("a prop has volume"),
         };
         let mut entity = self.app.world_mut().spawn((
             kind,

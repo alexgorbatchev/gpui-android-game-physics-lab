@@ -18,16 +18,27 @@ const LED: u32 = 0xfffbd9;
 const SILL: f32 = HALF_BASE - 0.575;
 const END: f32 = HALF_BASE + 0.653;
 
+/// The numbers of the others in a race: 14, 63 and 88. Each digit lists its strokes in bits,
+/// clockwise from the top one, with the middle one last.
+const RIVALS: [[u8; 2]; 3] = [[0x06, 0x66], [0x7d, 0x4f], [0x7f, 0x7f]];
+
 #[derive(Default)]
 pub(super) struct Bodywork {
     pub paint: Skin,
     pub trim: Skin,
     pub glass: Skin,
     pub lamps: Skin,
+    /// The start number, which tells trucks in a race apart.
+    pub digits: Skin,
+    order: usize,
 }
 
-pub(super) fn body() -> Bodywork {
-    let mut shell = Bodywork::default();
+/// The shell of the truck numbered `order` in a race, from 0. Only the digits differ.
+pub(super) fn body(order: usize) -> Bodywork {
+    let mut shell = Bodywork {
+        order,
+        ..Bodywork::default()
+    };
     let frame = &mut shell.trim;
     // The belly pan stops ahead of the rear suspension. The twin rails continue
     // high over the axle, leaving the prop shaft and upper links free to move.
@@ -254,7 +265,8 @@ fn door(shell: &mut Bodywork, side: f32) {
     trim.face(stripe(-0.348, 0.326), x, INK);
     trim.face(stripe(0.339, 0.379), x, GOLD);
     number(
-        trim,
+        &mut shell.digits,
+        shell.order,
         x * 0.833 + z * 0.071 + y * 0.112,
         -z * side * 0.240,
         y * 0.159,
@@ -302,11 +314,33 @@ fn door(shell: &mut Bodywork, side: f32) {
 }
 
 /// A pair of raked, solid racing numerals, with u to the viewer's right and v up.
-fn number(trim: &mut Skin, center: Vec3, u: Vec3, v: Vec3, out: Vec3) {
+fn number(trim: &mut Skin, order: usize, center: Vec3, u: Vec3, v: Vec3, out: Vec3) {
     let at = |x: f32, y: f32| center + u * (x + 0.129 * y) + v * y;
     let mut stroke = |a, b, c, d, lo, hi| {
         trim.face([at(a, lo), at(b, lo), at(d, hi), at(c, hi)], out, IVORY);
     };
+    if let Some(&pair) = RIVALS.get(order.wrapping_sub(1)) {
+        for (digit, left) in pair.into_iter().zip([-0.93, 0.066]) {
+            let (right, bar, middle) = (left + 0.864, 0.34, 0.17);
+            for (part, [a, b, lo, hi]) in [
+                [left, right, 1.0 - bar, 1.0],
+                [right - 0.342, right, 0.0, 1.0],
+                [right - 0.342, right, -1.0, 0.0],
+                [left, right, -1.0, bar - 1.0],
+                [left, left + 0.342, -1.0, 0.0],
+                [left, left + 0.342, 0.0, 1.0],
+                [left, right, -middle, middle],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if digit >> part & 1 == 1 {
+                    stroke(a, b, a, b, lo, hi);
+                }
+            }
+        }
+        return;
+    }
     stroke(-0.93, -0.066, -0.87, -0.125, 0.65, 1.0);
     stroke(-0.408, -0.066, -0.408, -0.066, 0.16, 0.65);
     stroke(-0.93, -0.122, -0.87, -0.066, -0.18, 0.16);
@@ -422,7 +456,14 @@ fn cab(shell: &mut Bodywork) {
     let roof = vec3(0.0, 0.985, -0.1425);
     shell.paint.panel(roof, x * 0.552, z * 0.4535, y, WHITE);
     trim.panel(roof + y * 0.004, x * 0.405, z * 0.4535, y, INK);
-    number(trim, roof + y * 0.010, -x * 0.325, z * 0.306, y);
+    number(
+        &mut shell.digits,
+        shell.order,
+        roof + y * 0.010,
+        -x * 0.325,
+        z * 0.306,
+        y,
+    );
     for s in [-1.0, 1.0] {
         trim.panel(
             roof + y * 0.004 + x * (s * 0.456),
@@ -821,7 +862,14 @@ fn bed(shell: &mut Bodywork) {
     );
     let board = tail - z * 0.113 - y * 0.044;
     trim.block(board, vec3(0.175, 0.105, 0.012), DARK);
-    number(trim, board - z * 0.016, -x * 0.125, y * 0.081, -z);
+    number(
+        &mut shell.digits,
+        shell.order,
+        board - z * 0.016,
+        -x * 0.125,
+        y * 0.081,
+        -z,
+    );
 }
 
 /// The two bucket seats, harnesses, roll cage and wheel are visible through the glazing.

@@ -1,9 +1,9 @@
 use bevy::math::{Quat, Vec3};
 use boxddd::{
     BodyId, BodyType, BoxHull, Capsule, CollisionPlane, DistanceJointDef, ExplosionDef, Filter,
-    Foundation, Hull, JointId, JointTuning, MotionLockJointDef, PrismaticJointDef, QueryFilter,
-    RevoluteJointDef, ShapeId, Sphere, SphericalJointDef, Transform, WorldTransform, clip_vector,
-    solve_planes,
+    Foundation, Hull, JointId, JointTuning, MeshDataBuilder, MotionLockJointDef, PrismaticJointDef,
+    QueryFilter, RevoluteJointDef, ShapeId, Sphere, SphericalJointDef, Transform, WorldTransform,
+    clip_vector, solve_planes,
 };
 
 use super::{
@@ -14,7 +14,7 @@ use super::{
 use crate::{
     scene::{
         Body, Joint, Rig, Shape, Water,
-        truck::{RADIUS, Shock},
+        truck::{RADIUS, Shock, Truck},
     },
     settings::Tweaks,
 };
@@ -35,7 +35,8 @@ const NOWHERE: Vec3 = Vec3::new(0.0, -1000.0, 0.0);
 
 /// A machine, and what it was last told.
 enum Machine {
-    Car(rig::Motors),
+    /// The player's, and any that race it.
+    Cars(Vec<rig::Motors>),
     Walker(Gait, Capsule),
     Water(Water),
     Wind,
@@ -116,36 +117,106 @@ impl Box3d {
         self.world.create_joint(lock).expect("the joint is valid");
     }
 
+    /// Fits a truck with its springs and motors.
+    fn car(&mut self, truck: &Truck, bodies: &[Body]) -> rig::Motors {
+        // The first of the bits that tell trucks apart.
+        const TRUCK: u64 = 4;
+        let own = TRUCK << truck.order;
+        // An individual CCD sweep can stop a link or tire part way through a step
+        // while its pivots keep going. Base fast motion on the wheel diameter,
+        // not on the thickness of a link. A rolling tread travels twice as far.
+        for k in truck.bodies() {
+            let filter = Filter {
+                category_bits: own,
+                mask_bits: if truck.feels(k) { !own } else { 0 },
+                ..Default::default()
+            };
+            self.world
+                .set_shape_filter(self.shapes[k], filter, true)
+                .expect(ALIVE);
+            let extent = bodies[k].shape.half_extents().min_element();
+            let rolling = truck.wheels.contains(&k);
+            let sweep = if rolling { 4.0 } else { 2.0 } * RADIUS;
+            self.world
+                .set_body_safety_factor(self.bodies[k], sweep / extent)
+                .expect(ALIVE);
+            if rolling {
+                self.world
+                    .set_body_fast_rotation_allowed(self.bodies[k], true)
+                    .expect(ALIVE);
+            }
+        }
+        for &joint in &self.joints {
+            self.world
+                .set_joint_constraint_tuning(joint, JointTuning::new(105.0, 1.2))
+                .expect(ALIVE);
+        }
+        for shock in truck.shocks {
+            let pin = |at| Transform::new(vector(at), rotation(Quat::IDENTITY));
+            let length = shock.span.length();
+            let spring = DistanceJointDef::new(self.bodies[truck.chassis], self.bodies[shock.arm])
+                .local_frame_a(pin(shock.top))
+                .local_frame_b(pin(shock.foot))
+                .length(shock.free_length())
+                .spring(true, 7.5, 2.5)
+                .limit(true, length - Shock::BUMP, length + Shock::DROOP);
+            self.world.create_joint(spring).expect("the shock fits");
+        }
+        for k in truck.spin {
+            self.world
+                .enable_revolute_joint_motor(self.joints[k], true)
+                .expect(ALIVE);
+        }
+        for hub in truck.front {
+            let joint = self.joints[hub.steer];
+            self.world
+                .enable_revolute_joint_spring(joint, true)
+                .expect(ALIVE);
+            self.world
+                .set_revolute_joint_spring_hertz(joint, 52.0)
+                .expect(ALIVE);
+            self.world
+                .set_revolute_joint_spring_damping_ratio(joint, 1.0)
+                .expect(ALIVE);
+            self.world
+                .set_revolute_joint_max_spring_torque(joint, 180.0)
+                .expect(ALIVE);
+        }
+        rig::Motors::new(truck)
+    }
+
     /// Moves the machine on before a step.
     fn work(&mut self, dt: f32) -> boxddd::Result<()> {
         self.time += dt;
         match &mut self.machine {
             None => {}
-            Some(Machine::Car(car)) => {
-                let id = self.bodies[car.chassis];
-                let turn = self.world.body_rotation(id)?;
-                let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
-                let speed = self.world.body_linear_velocity(id)?;
-                let speed = Vec3::new(speed.x, speed.y, speed.z).dot(turn * Vec3::Z);
-                let targets = car.targets(dt, speed);
-                if car.to != Vec3::ZERO {
-                    self.world.set_body_awake(id, true)?;
-                }
-                let torque = if targets.braking {
-                    BRAKE
-                } else {
-                    TORQUE + targets.extra_torque + DRAG * speed.abs()
-                };
-                for (k, rate) in car.spin.into_iter().zip(targets.rates) {
-                    let wheel = self.joints[k];
-                    self.world
-                        .set_revolute_joint_motor_speed(wheel, rate * CHASE)?;
-                    self.world
-                        .set_revolute_joint_max_motor_torque(wheel, torque)?;
-                }
-                for (k, angle) in car.steer.into_iter().zip(targets.angles) {
-                    self.world
-                        .set_revolute_joint_target_angle(self.joints[k], angle)?;
+            Some(Machine::Cars(cars)) => {
+                for car in cars {
+                    let id = self.bodies[car.chassis];
+                    let turn = self.world.body_rotation(id)?;
+                    let turn = Quat::from_xyzw(turn.v.x, turn.v.y, turn.v.z, turn.s);
+                    let speed = self.world.body_linear_velocity(id)?;
+                    let speed = Vec3::new(speed.x, speed.y, speed.z).dot(turn * Vec3::Z);
+                    let targets = car.targets(dt, speed);
+                    if car.to != Vec3::ZERO {
+                        self.world.set_body_awake(id, true)?;
+                    }
+                    let torque = if targets.braking {
+                        BRAKE
+                    } else {
+                        TORQUE + targets.extra_torque + DRAG * speed.abs()
+                    };
+                    for (k, rate) in car.spin.into_iter().zip(targets.rates) {
+                        let wheel = self.joints[k];
+                        self.world
+                            .set_revolute_joint_motor_speed(wheel, rate * CHASE)?;
+                        self.world
+                            .set_revolute_joint_max_motor_torque(wheel, torque)?;
+                    }
+                    for (k, angle) in car.steer.into_iter().zip(targets.angles) {
+                        self.world
+                            .set_revolute_joint_target_angle(self.joints[k], angle)?;
+                    }
                 }
             }
             Some(Machine::Walker(gait, capsule)) => {
@@ -252,6 +323,25 @@ impl World for Box3d {
                 let half = body.shape.half_extents();
                 let hull = BoxHull::new(half.x, half.y, half.z).expect("a box has size");
                 self.world.create_hull_shape(id, &surface, &hull)
+            }
+            Shape::Land(land) if body.fixed => {
+                let points: Vec<_> = land.points.iter().copied().map(vector).collect();
+                let corners: Vec<i32> =
+                    land.triangles.iter().flatten().map(|&k| k as i32).collect();
+                // A tire must not trip over the edges between triangles.
+                let mesh = MeshDataBuilder::new(points, corners)
+                    .weld_vertices(true)
+                    .weld_tolerance(0.001)
+                    .identify_edges(true)
+                    .build()
+                    .expect("a land has triangles");
+                self.world
+                    .create_mesh_shape(id, &surface, mesh, vector(Vec3::ONE))
+            }
+            Shape::Land(land) => {
+                let points: Vec<_> = land.points.iter().copied().map(vector).collect();
+                let hull = Hull::from_points(points, 32).expect("a prop has volume");
+                self.world.create_created_hull_shape(id, &surface, &hull)
             }
             Shape::Capsule(half, r) => {
                 let capsule = Capsule::new(
@@ -406,71 +496,7 @@ impl World for Box3d {
 
     fn rig(&mut self, rig: &Rig, bodies: &[Body]) {
         self.machine = match rig {
-            Rig::Car(truck) => {
-                const TRUCK: u64 = 4;
-                let filter = Filter {
-                    category_bits: TRUCK,
-                    mask_bits: !TRUCK,
-                    ..Default::default()
-                };
-                // An individual CCD sweep can stop a link or tire part way through a step
-                // while its pivots keep going. Base fast motion on the wheel diameter,
-                // not on the thickness of a link. A rolling tread travels twice as far.
-                for k in truck.bodies() {
-                    self.world
-                        .set_shape_filter(self.shapes[k], filter, true)
-                        .expect(ALIVE);
-                    let extent = bodies[k].shape.half_extents().min_element();
-                    let rolling = truck.wheels.contains(&k);
-                    let sweep = if rolling { 4.0 } else { 2.0 } * RADIUS;
-                    self.world
-                        .set_body_safety_factor(self.bodies[k], sweep / extent)
-                        .expect(ALIVE);
-                    if rolling {
-                        self.world
-                            .set_body_fast_rotation_allowed(self.bodies[k], true)
-                            .expect(ALIVE);
-                    }
-                }
-                for &joint in &self.joints {
-                    self.world
-                        .set_joint_constraint_tuning(joint, JointTuning::new(105.0, 1.2))
-                        .expect(ALIVE);
-                }
-                for shock in truck.shocks {
-                    let pin = |at| Transform::new(vector(at), rotation(Quat::IDENTITY));
-                    let length = shock.span.length();
-                    let spring =
-                        DistanceJointDef::new(self.bodies[truck.chassis], self.bodies[shock.arm])
-                            .local_frame_a(pin(shock.top))
-                            .local_frame_b(pin(shock.foot))
-                            .length(shock.free_length())
-                            .spring(true, 7.5, 2.5)
-                            .limit(true, length - Shock::BUMP, length + Shock::DROOP);
-                    self.world.create_joint(spring).expect("the shock fits");
-                }
-                for k in truck.spin {
-                    self.world
-                        .enable_revolute_joint_motor(self.joints[k], true)
-                        .expect(ALIVE);
-                }
-                for hub in truck.front {
-                    let joint = self.joints[hub.steer];
-                    self.world
-                        .enable_revolute_joint_spring(joint, true)
-                        .expect(ALIVE);
-                    self.world
-                        .set_revolute_joint_spring_hertz(joint, 52.0)
-                        .expect(ALIVE);
-                    self.world
-                        .set_revolute_joint_spring_damping_ratio(joint, 1.0)
-                        .expect(ALIVE);
-                    self.world
-                        .set_revolute_joint_max_spring_torque(joint, 180.0)
-                        .expect(ALIVE);
-                }
-                Some(Machine::Car(rig::Motors::new(truck)))
-            }
+            Rig::Car(truck) => Some(Machine::Cars(vec![self.car(truck, bodies)])),
             Rig::Walker(body) => {
                 self.world
                     .set_body_type(self.bodies[*body], BodyType::Kinematic)
@@ -492,9 +518,22 @@ impl World for Box3d {
 
     fn steer(&mut self, to: Vec3) {
         match &mut self.machine {
-            Some(Machine::Car(car)) => car.to = to,
+            Some(Machine::Cars(cars)) => cars[0].to = to,
             Some(Machine::Walker(gait, _)) => gait.to = to,
             _ => {}
+        }
+    }
+
+    fn rival(&mut self, truck: &Truck, bodies: &[Body]) {
+        let motors = self.car(truck, bodies);
+        if let Some(Machine::Cars(cars)) = &mut self.machine {
+            cars.push(motors);
+        }
+    }
+
+    fn urge(&mut self, rival: usize, to: Vec3) {
+        if let Some(Machine::Cars(cars)) = &mut self.machine {
+            cars[rival + 1].to = to;
         }
     }
 
@@ -527,7 +566,7 @@ impl World for Box3d {
         }
         // A closed linkage needs several passes through all the joints, even on the
         // slowest step rate. The substep control adds accuracy on top of those passes.
-        let extra = if matches!(self.machine, Some(Machine::Car(_))) {
+        let extra = if matches!(self.machine, Some(Machine::Cars(_))) {
             (dt * 240.0).round() as i32
         } else {
             0
