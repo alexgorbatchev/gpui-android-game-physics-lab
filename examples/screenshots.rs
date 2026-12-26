@@ -9,6 +9,7 @@ use std::{cell::Cell, time::Duration};
 use bevy::math::{Quat, Vec2, Vec3};
 use gpui::{AppContext as _, PlatformInput, ScrollDelta, ScrollEvent, point, px};
 use gpui_android_game_physics_lab::{
+    camera::Camera,
     feel::{EARTH, Feel},
     lab::{Lab, Reach, Tool},
     scene::{Scene as Setup, Shape},
@@ -26,6 +27,8 @@ type Hand<'a, 'b> = &'a mut Driver<'b, Lab>;
 
 /// The size of a phone's screen in points, which the desktop window opens at as well.
 const PHONE: Vec2 = Vec2::new(412.0, 892.0);
+/// An unfolded phone.
+const OPEN: Vec2 = Vec2::new(850.0, 880.0);
 /// Low enough to show a whole flat scene in a landscape picture.
 const SHORT: Vec2 = Vec2::new(412.0, 560.0);
 /// Lower still, for scenes the camera fits to the window.
@@ -46,6 +49,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(marks())
         .scenes(updates())
         .scenes(toys())
+        .scenes(bridges())
         .scenes(clips())
         .scenes(toy_clips())
         .exit_after_capture(true)
@@ -788,6 +792,204 @@ fn updates() -> Vec<Shot> {
     ]
 }
 
+/// A bridge that holds for each level of Bridge builder, with how many cells the level is wide.
+/// A stroke is the first letter of a material and the two joints it runs between.
+const BRIDGES: [(i8, &str); 9] = [
+    (3, "R0,0 3,0; W0,-1 1,0; W3,-1 2,0"),
+    (5, "R0,0 5,0; W0,-1 1,0; W0,-1 2,0; W5,-1 4,0; W5,-1 3,0"),
+    (
+        5,
+        "R0,0 5,0; S0,0 1,1; S1,1 2,1; S2,1 3,1; S3,1 4,1; S5,0 4,1; W1,0 1,1; W2,0 2,1; \
+         W3,0 3,1; W4,0 4,1; W1,1 2,0; W2,1 3,0; W4,1 3,0",
+    ),
+    (
+        8,
+        "R0,0 8,0; W0,-1 1,0; W0,-1 2,0; W4,-1 3,0; W4,-1 2,0; W4,-1 4,0; W4,-1 5,0; \
+         W4,-1 6,0; W8,-1 7,0; W8,-1 6,0",
+    ),
+    (
+        7,
+        "R0,0 7,0; W0,-1 1,0; S0,-1 2,0; W7,-1 6,0; S7,-1 5,0; W2,0 3,1; W3,1 4,1; \
+         W5,0 4,1; W3,0 3,1; W4,0 4,1; W3,1 4,0",
+    ),
+    (
+        8,
+        "R0,0 2,0; R2,0 4,1; R4,1 8,1; W0,-1 1,0; W0,-1 2,0; S4,-2 2,0; S4,-2 4,1; \
+         S4,-2 5,1; W8,0 6,1; W8,0 7,1",
+    ),
+    (
+        8,
+        "R0,0 8,0; C0,3 1,0; C0,3 2,0; C0,3 3,0; C0,3 4,0; C8,3 5,0; C8,3 6,0; C8,3 7,0",
+    ),
+    (
+        6,
+        "R0,0 6,0; S0,-1 1,0; S0,-2 2,0; S6,-1 5,0; S6,-2 4,0; S0,-1 3,0; S6,-1 3,0",
+    ),
+    (
+        10,
+        "R0,0 10,0; S0,-1 1,0; S10,-1 9,0; C0,3 2,0; C0,3 3,0; C0,3 4,0; C0,3 5,0; \
+         C10,3 5,0; C10,3 6,0; C10,3 7,0; C10,3 8,0",
+    ),
+];
+/// It stands by itself, and a truck is too much for it.
+const FLIMSY: &str = "R0,0 7,0; W0,-1 1,0; W0,-1 2,0; W7,-1 6,0; W7,-1 5,0";
+
+/// A stroke across a bridge: the button of its material, and where it begins and ends.
+fn strokes(plan: &str) -> Vec<(usize, [Vec2; 2])> {
+    let spot = |text: &str| {
+        let (x, y) = text.split_once(',').expect("a joint has two numbers");
+        Vec2::new(x.parse().expect("a number"), y.parse().expect("a number"))
+    };
+    let stroke = |text: &str| {
+        let kind = "RWSC".find(&text[..1]).expect("a known material");
+        let (from, to) = text[1..].split_once(' ').expect("two joints");
+        (kind, [from, to].map(spot))
+    };
+    plan.split("; ").map(stroke).collect()
+}
+
+/// Where a joint of the grid is on the screen, in a window of this size.
+fn joint(lab: &Lab, window: Vec2, wide: i8, at: Vec2) -> Vec2 {
+    let area = window - Vec2::Y * BARS;
+    let sight = lab.sim.game.as_ref().and_then(|game| game.sight());
+    let camera = Camera::free(area, sight.expect("seen from the side"), 1.0);
+    let at = (at - Vec2::X * f32::from(wide) / 2.0) * 2.0;
+    camera.project(at.extend(1.75)).unwrap_or_default()
+}
+
+/// Draws a plan with a finger, `share` of the way.
+fn draw(lab: &mut Lab, window: Vec2, wide: i8, plan: &str, share: f32) {
+    let all = strokes(plan);
+    let done = all.len() as f32 * share;
+    for (k, (kind, ends)) in all.into_iter().enumerate() {
+        let far = (done - k as f32).clamp(0.0, 1.0);
+        if far == 0.0 {
+            break;
+        }
+        lab.sim.strike(kind);
+        let [from, to] = ends.map(|at| joint(lab, window, wide, at));
+        lab.press(from);
+        for k in 1..=30 {
+            lab.drag(from.lerp(to, far * k as f32 / 30.0));
+        }
+        if far == 1.0 {
+            lab.release();
+        }
+    }
+}
+
+/// Opens a level of Bridge builder with an empty plan.
+fn canyon(driver: Hand, level: usize) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        lab.show_stats = false;
+        lab.turn_to(level as isize);
+        lab.sim.strike(6);
+    })?;
+    // The buttons say how much of the scene is left.
+    play(driver, 3)
+}
+
+/// Draws a plan, lets the truck go and stops `seconds` later.
+fn cross(driver: Hand, window: Vec2, wide: i8, plan: &str, seconds: f32) -> anyhow::Result<()> {
+    with(driver, |lab| {
+        draw(lab, window, wide, plan, 1.0);
+        lab.sim.strike(8);
+    })?;
+    play(driver, 1)?;
+    with(driver, |lab| {
+        for _ in 0..(seconds * 60.0) as u32 {
+            lab.sim.step(1.0 / 60.0, &lab.tweaks);
+        }
+        // No time passed for them to fade.
+        lab.sim.bangs.clear();
+    })?;
+    play(driver, 2)?;
+    whole(driver)
+}
+
+/// Bridge builder: drawing, watching, winning and losing.
+fn bridges() -> Vec<Shot> {
+    let crossed = |name: &str, level: usize, size: Vec2, seconds: f32| {
+        shot(name, size, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, level)?;
+            let (wide, plan) = BRIDGES[level];
+            cross(driver, size, wide, plan, seconds)
+        })
+    };
+    let drawn = |name: &str, level: usize, share: f32, look: bool| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, level)?;
+            let (wide, plan) = BRIDGES[level];
+            with(driver, |lab| {
+                draw(lab, PHONE, wide, plan, share);
+                if look {
+                    lab.sim.strike(7);
+                }
+            })?;
+            play(driver, 3)?;
+            whole(driver)
+        })
+    };
+    let failed = |name: &str, edit: bool| {
+        shot(name, PHONE, Engine::Rapier3d, Setup::Span, move |driver| {
+            canyon(driver, 4)?;
+            cross(driver, PHONE, BRIDGES[4].0, FLIMSY, 5.6)?;
+            if edit {
+                with(driver, |lab| lab.sim.strike(9))?;
+                play(driver, 3)?;
+            }
+            whole(driver)
+        })
+    };
+    vec![
+        drawn("span", 0, 0.0, false),
+        drawn("span-props", 0, 0.9, false),
+        drawn("span-plan", 4, 0.72, false),
+        drawn("span-wide", 8, 0.6, false),
+        drawn("span-look", 4, 1.0, true),
+        crossed("span-test", 4, PHONE, 3.6),
+        crossed("span-won", 4, PHONE, 9.0),
+        failed("span-lost", false),
+        failed("span-edit", true),
+        crossed("span-unfolded", 8, OPEN, 5.0),
+    ]
+}
+
+/// Draws the last strokes of a bridge and sends the truck over it.
+fn built(driver: Hand) -> anyhow::Result<()> {
+    const EACH: f32 = 0.8;
+    let (wide, plan) = BRIDGES[4];
+    canyon(driver, 4)?;
+    let mut all = strokes(plan);
+    let last = all.split_off(all.len() - 6);
+    let first = plan.split("; ").count() - last.len();
+    let first = plan.split("; ").take(first).collect::<Vec<_>>().join("; ");
+    with(driver, |lab| draw(lab, PHONE, wide, &first, 1.0))?;
+    play(driver, 2)?;
+    whole(driver)?;
+    let end = 0.6 + EACH * last.len() as f32;
+    let (begun, tested) = (Cell::new(usize::MAX), Cell::new(false));
+    film(driver, "crossing", 15.0, move |lab, t| {
+        if t > end + 0.5 {
+            if !tested.replace(true) {
+                lab.sim.strike(8);
+            }
+            return;
+        }
+        let along = ((t - 0.6) / EACH).max(0.0);
+        let next = along as usize;
+        let Some((kind, ends)) = last.get(next).filter(|_| t > 0.6) else {
+            return lab.release();
+        };
+        if begun.replace(next) != next {
+            lab.release();
+            lab.sim.strike(*kind);
+        }
+        let [from, to] = ends.map(|at| joint(lab, PHONE, wide, at));
+        hold(lab, from, from.lerp(to, (along.fract() / 0.75).min(1.0)));
+    })
+}
+
 /// Scenes in motion. They save their own frames when `GLOSSARY_FRAMES` names a directory.
 fn clips() -> Vec<Shot> {
     vec![
@@ -912,6 +1114,7 @@ fn clips() -> Vec<Shot> {
                 _ => lab.release(),
             })
         }),
+        shot("crossing", PHONE, Engine::Rapier3d, Setup::Span, built),
         shot("voyage", PHONE, Engine::Rapier3d, Setup::Space, |driver| {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;

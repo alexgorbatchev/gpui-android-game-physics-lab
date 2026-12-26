@@ -301,6 +301,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
     match scene {
         Scene::Siege => &siege::NAMES,
         Scene::Golf => &golf::NAMES,
+        Scene::Span => &span::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
         _ => &[],
     }

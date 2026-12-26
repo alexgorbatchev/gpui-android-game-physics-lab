@@ -560,6 +560,20 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S36",
+    name: "Bridge builder",
+    description:
+      "A game with nine levels. A finger draws road, wood, steel and cables from joint to joint, seen from the side, and one drawing makes both sides of the bridge. Test lets go of everything and sends a truck across. Every part shows its load from green to red, and a joint that bears too much breaks. Edit returns to the drawing. The cheaper the bridge, the more stars. Rapier, Box3D and Avian have it.",
+    adjustments: [
+      ["Strength", "Steel bears three times as much as wood; a smaller gap would make wood more useful."],
+      ["Budget", "Leaves about a third to spare over a sound bridge; less would be harder."],
+      ["Truck", "Drives by itself; a button could hold the throttle."],
+      ["Water", "What falls in sinks; it could float or splash."],
+    ],
+    keywords: "game build truss beam road wood steel cable truck lorry river budget cost stress load break pier pylon boat 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

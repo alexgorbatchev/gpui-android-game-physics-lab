@@ -622,10 +622,12 @@ impl Stage {
             }
         }
         // Shadows are the sharper the less they have to cover, and a tray is all in one place.
-        let reach = if sim.scene == Scene::Dice {
-            [(eye.z - 7.0).max(0.1), eye.z + 3.0]
-        } else {
-            [0.1, 60.0]
+        let still = sim.game.as_ref().is_some_and(|game| game.sight().is_some());
+        let reach = match sim.scene {
+            Scene::Dice => [(eye.z - 7.0).max(0.1), eye.z + 3.0],
+            // From the side, a wide river is seen from far away.
+            Scene::Span if still => [(eye.z - 25.0).max(0.1), eye.z + 25.0],
+            _ => [0.1, 60.0],
         };
         let bright = match sim.scene {
             Scene::Dice => ROOMLIGHT,
