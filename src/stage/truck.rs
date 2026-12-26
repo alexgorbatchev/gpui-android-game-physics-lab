@@ -263,10 +263,11 @@ impl Truck {
         frame
     }
 
-    pub fn suspend(&self, world: &mut World, sim: &Sim, car: &rig::Truck, shadows: bool) {
+    pub fn suspend(&self, world: &mut World, sim: &Sim, car: &rig::Truck, shadows: bool) -> bool {
         let Some(ride) = self.rides.get(car.order) else {
-            return;
+            return false;
         };
+        let mut changed = false;
         let (at, turn) = sim.shown(car.chassis);
         let inverse = turn.inverse();
         let span = |a: Vec3, b: Vec3| {
@@ -280,10 +281,10 @@ impl Truck {
             inverse * (center - at + rotation * pin)
         };
         let input = local(car.axle, Vec3::Z * 0.195);
-        place(world, ride.drive, span(vec3(0.0, -0.18, 0.27), input));
+        changed |= place(world, ride.drive, span(vec3(0.0, -0.18, 0.27), input));
         for (k, corner) in ride.corners.iter().enumerate() {
             let shock = car.shocks[k];
-            place(
+            changed |= place(
                 world,
                 corner.shock,
                 span(local(shock.arm, shock.foot), shock.top),
@@ -301,7 +302,7 @@ impl Truck {
                 let pose = Transform::from_translation(spot)
                     .with_rotation(inverse * yaw)
                     .with_scale(vec3(0.412 * contact, 1.0, 0.47 * contact));
-                place(world, corner.shade, pose);
+                changed |= place(world, corner.shade, pose);
                 Visibility::Inherited
             } else {
                 Visibility::Hidden
@@ -310,17 +311,21 @@ impl Truck {
                 && *shown != visibility
             {
                 *shown = visibility;
+                changed = true;
             }
         }
+        changed
     }
 }
 
-fn place(world: &mut World, part: Entity, pose: Transform) {
+fn place(world: &mut World, part: Entity, pose: Transform) -> bool {
     if let Some(mut now) = world.get_mut::<Transform>(part)
         && *now != pose
     {
         *now = pose;
+        return true;
     }
+    false
 }
 
 /// A pale sky over the gray track and a dark band where its walls meet the horizon.

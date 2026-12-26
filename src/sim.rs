@@ -799,6 +799,21 @@ impl Sim {
         self.world.retune(tweaks);
     }
 
+    /// Whether the simulation has come completely to rest and needs no further physics steps until
+    /// user input arrives.
+    pub fn settled(&self, awake: usize) -> bool {
+        if self.tape != Tape::Off || self.works.is_some() || self.scene.toy() || self.soft > 0 {
+            return false;
+        }
+        if let Some(game) = &self.game {
+            if let Some(crash) = game.crash() {
+                return awake == 0 && crash.is_idle();
+            }
+            return false;
+        }
+        self.rig.is_none() && awake == 0
+    }
+
     /// The nearest moving body `ray` meets, and how far away. `slack` fattens each one,
     /// for fingers.
     fn hit(&self, ray: Ray, slack: f32) -> Option<(usize, f32)> {

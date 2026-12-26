@@ -36,6 +36,7 @@ pub(crate) struct UnderlayPipeline {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    cached: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 impl UnderlayPipeline {
@@ -101,6 +102,7 @@ impl UnderlayPipeline {
             pipeline,
             layout,
             sampler,
+            cached: None,
         }
     }
 
@@ -124,23 +126,31 @@ impl UnderlayPipeline {
             return;
         }
         let this = slot.get_or_insert_with(|| Self::new(device, format));
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("underlay_group"),
-            layout: &this.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&underlay.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&this.sampler),
-                },
-            ],
-        });
+        let hit = this
+            .cached
+            .as_ref()
+            .is_some_and(|(view, _)| *view == underlay.view);
+        if !hit {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("underlay_group"),
+                layout: &this.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&underlay.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&this.sampler),
+                    },
+                ],
+            });
+            this.cached = Some((underlay.view, group));
+        }
+        let (_, group) = this.cached.as_ref().expect("cached just set");
         pass.set_viewport(x, y, w, h, 0.0, 1.0);
         pass.set_pipeline(&this.pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
         DRAWN.set(DRAWN.get() + 1);

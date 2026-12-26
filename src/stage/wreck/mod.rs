@@ -101,10 +101,22 @@ struct Shown {
     drawn: Option<Drawn>,
 }
 
+type ShoePart = (Owner, Handle<Mesh>, Finish);
+type PropCacheKey = (Prop, [u32; 3], u8);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GrainsState {
+    clock: u32,
+    count: usize,
+    eye: [u32; 3],
+    turn: [u32; 4],
+    visible: bool,
+}
+
 /// What the wheels of a car look like.
 struct Shoes {
-    /// What one is made of, by owner, and the same for cars far away.
-    parts: [Vec<(Owner, Handle<Mesh>, Finish)>; 2],
+    /// What one is made of, by owner: `[full, coarse]`, built lazily on demand.
+    parts: [Option<Vec<ShoePart>>; 2],
     /// A tire without air.
     flat: Handle<Mesh>,
 }
@@ -120,10 +132,13 @@ pub struct Wreck {
     cars: Vec<Shown>,
     extra: Vec<Entity>,
     grains: Option<(Entity, Handle<Mesh>)>,
+    grains_state: Option<GrainsState>,
     marks: Option<(Entity, Handle<Mesh>, usize)>,
     /// Ropes, arms and beams, all of one mesh.
     rod: Handle<Mesh>,
     links: Vec<Entity>,
+    /// Cached meshes for seed-independent props, keyed by `(prop, half_extents_bits, variant)`.
+    prop_meshes: Vec<(PropCacheKey, Handle<Mesh>)>,
 }
 
 fn paints(world: &mut World) -> Paints {
@@ -265,7 +280,11 @@ fn linear(color: u32) -> Vec3 {
 }
 
 impl Shoes {
-    fn new(world: &mut World, make: Make) -> Self {
+    fn build_parts(
+        world: &mut World,
+        make: Make,
+        coarse: bool,
+    ) -> (Vec<ShoePart>, Option<Handle<Mesh>>) {
         let figures = make.figures();
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let mut flat = None;
@@ -290,17 +309,45 @@ impl Shoes {
                 };
                 meshes.add(sheet.mesh(PrimitiveTopology::TriangleList))
             };
-            if piece.finish == Finish::Rubber {
+            if piece.finish == Finish::Rubber && flat.is_none() {
                 flat = Some(sheet(&|at| sag(at, figures)));
             }
             (piece.owner, sheet(&|at| at), piece.finish)
         };
-        let thin = far(make).iter().map(|far| &far.piece);
-        let thin = thin.filter(|piece| piece.rolls()).map(&mut made).collect();
-        let whole = shell(make).iter().filter(|piece| piece.rolls());
-        let parts = [whole.map(&mut made).collect(), thin];
-        let flat = flat.expect("a wheel has a tire");
-        Self { parts, flat }
+        let parts = if coarse {
+            far(make)
+                .iter()
+                .map(|far| &far.piece)
+                .filter(|piece| piece.rolls())
+                .map(&mut made)
+                .collect()
+        } else {
+            shell(make)
+                .iter()
+                .filter(|piece| piece.rolls())
+                .map(&mut made)
+                .collect()
+        };
+        (parts, flat)
+    }
+
+    fn new(world: &mut World, make: Make, coarse: bool) -> Self {
+        let (built, flat) = Self::build_parts(world, make, coarse);
+        let mut parts = [None, None];
+        parts[usize::from(coarse)] = Some(built);
+        Self {
+            parts,
+            flat: flat.expect("a wheel has a tire"),
+        }
+    }
+
+    fn parts(&mut self, world: &mut World, make: Make, coarse: bool) -> &[ShoePart] {
+        let slot = usize::from(coarse);
+        if self.parts[slot].is_none() {
+            let (built, _) = Self::build_parts(world, make, coarse);
+            self.parts[slot] = Some(built);
+        }
+        self.parts[slot].as_deref().unwrap()
     }
 }
 
@@ -328,9 +375,11 @@ impl Wreck {
             cars: Vec::new(),
             extra: Vec::new(),
             grains: None,
+            grains_state: None,
             marks: None,
             rod,
             links: Vec::new(),
+            prop_meshes: Vec::new(),
         }
     }
 
@@ -342,6 +391,7 @@ impl Wreck {
             wheels.chain([car.root, car.motor]).chain(bones)
         });
         let grains = self.grains.take().map(|(grains, _)| grains);
+        self.grains_state = None;
         let marks = self.marks.take().map(|(marks, ..)| marks);
         let all = cars.chain(self.extra.drain(..)).chain(self.links.drain(..));
         let all = all.chain(grains).chain(marks);
@@ -367,8 +417,20 @@ impl Wreck {
             }
             _ => {
                 let own = &sim.bodies[body];
-                let skin = props::prop(prop, own.shape, own.at, body);
-                let mesh = world.resource_mut::<Assets<Mesh>>().add(skin.mesh());
+                let half = own.shape.half_extents();
+                let key = prop_cache_key(prop, half, own.at, body);
+                let mesh = if let Some(key) = key
+                    && let Some((_, cached)) = self.prop_meshes.iter().find(|(k, _)| *k == key)
+                {
+                    cached.clone()
+                } else {
+                    let skin = props::prop(prop, own.shape, own.at, body);
+                    let mesh = world.resource_mut::<Assets<Mesh>>().add(skin.mesh());
+                    if let Some(key) = key {
+                        self.prop_meshes.push((key, mesh.clone()));
+                    }
+                    mesh
+                };
                 let paint = match prop {
                     Prop::Barrel | Prop::Pole | Prop::Plate | Prop::Post | Prop::Crown => {
                         &self.paints.metal
@@ -442,17 +504,23 @@ impl Wreck {
         owner: Owner,
         coarse: bool,
     ) -> Option<Entity> {
-        let shoes = self.shoes[make as usize].get_or_insert_with(|| Shoes::new(world, make));
-        let parts = &shoes.parts[usize::from(coarse)];
+        let shoes =
+            self.shoes[make as usize].get_or_insert_with(|| Shoes::new(world, make, coarse));
+        let parts: Vec<_> = shoes
+            .parts(world, make, coarse)
+            .iter()
+            .filter(|part| part.0 == owner)
+            .cloned()
+            .collect();
         let mut tire = None;
-        for (_, mesh, finish) in parts.iter().filter(|part| part.0 == owner) {
+        for (_, mesh, finish) in parts {
             let part = world.spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(self.paints.finishes[*finish as usize].clone()),
+                Mesh3d(mesh),
+                MeshMaterial3d(self.paints.finishes[finish as usize].clone()),
                 Transform::IDENTITY,
                 ChildOf(root),
             ));
-            if *finish == Finish::Rubber {
+            if finish == Finish::Rubber {
                 tire = Some(part.id());
             }
         }
@@ -532,12 +600,20 @@ impl Wreck {
         }
     }
 
-    /// Brings all of it in line with what the game has now.
-    pub fn follow(&mut self, world: &mut World, sim: &Sim, crash: &Crash, eye: (Vec3, Quat)) {
+    /// Brings all of it in line with what the game has now. Returns whether anything changed.
+    pub fn follow(
+        &mut self,
+        world: &mut World,
+        sim: &Sim,
+        crash: &Crash,
+        eye: (Vec3, Quat),
+    ) -> bool {
+        let mut changed = false;
         while self.cars.len() < crash.cars.len() {
             let make = crash.cars[self.cars.len()].make;
             let car = self.park(world, make, crash.cars.len() > MANY);
             self.cars.push(car);
+            changed = true;
         }
         let view = crash.seen(sim.blend());
         let near = crash.near(&view);
@@ -556,7 +632,7 @@ impl Wreck {
                 let middle = at + turn * Vec3::Y * half.y;
                 which != k && between(eye.0, spot, aside, middle, turn, half)
             });
-            shown.follow(
+            changed |= shown.follow(
                 world,
                 shots,
                 view.part,
@@ -565,14 +641,16 @@ impl Wreck {
                 &self.paints,
             );
         }
-        self.link(world, crash, &view);
-        self.scatter(world, crash, view.clock(), eye);
-        self.mark(world, crash, view.to.laid);
+        changed |= self.link(world, crash, &view);
+        changed |= self.scatter(world, crash, view.clock(), eye);
+        changed |= self.mark(world, crash, view.to.laid);
+        changed
     }
 
     /// Shows what joins two bodies.
-    fn link(&mut self, world: &mut World, crash: &Crash, view: &View) {
+    fn link(&mut self, world: &mut World, crash: &Crash, view: &View) -> bool {
         let links = crash.links(view);
+        let mut changed = false;
         for (k, &(from, to, r, link)) in links.iter().enumerate() {
             let long = from.distance(to).max(1e-3);
             let place = Transform::from_translation((from + to) / 2.0)
@@ -583,6 +661,7 @@ impl Wreck {
                     && *now != place
                 {
                     *now = place;
+                    changed = true;
                 }
                 continue;
             }
@@ -597,6 +676,7 @@ impl Wreck {
                 place,
             ));
             self.links.push(rod.id());
+            changed = true;
         }
         // Rods that nothing needs now.
         for &spare in self.links.iter().skip(links.len()) {
@@ -604,11 +684,47 @@ impl Wreck {
                 && now.scale != Vec3::ZERO
             {
                 now.scale = Vec3::ZERO;
+                changed = true;
             }
         }
+        changed
     }
 
-    fn scatter(&mut self, world: &mut World, crash: &Crash, now: f32, (eye, turn): (Vec3, Quat)) {
+    fn scatter(
+        &mut self,
+        world: &mut World,
+        crash: &Crash,
+        now: f32,
+        (eye, turn): (Vec3, Quat),
+    ) -> bool {
+        let eye_bits = [eye.x.to_bits(), eye.y.to_bits(), eye.z.to_bits()];
+        let turn_bits = [
+            turn.x.to_bits(),
+            turn.y.to_bits(),
+            turn.z.to_bits(),
+            turn.w.to_bits(),
+        ];
+        let state = |visible| GrainsState {
+            clock: now.to_bits(),
+            count: crash.grains.len(),
+            eye: eye_bits,
+            turn: turn_bits,
+            visible,
+        };
+        if crash.grains.is_empty() {
+            if self.grains.is_none() {
+                return false;
+            }
+            if matches!(self.grains_state, Some(GrainsState { visible: false, .. })) {
+                return false;
+            }
+        } else if let Some(was) = self.grains_state
+            && was.clock == now.to_bits()
+            && was.count == crash.grains.len()
+            && (!was.visible || (was.eye == eye_bits && was.turn == turn_bits))
+        {
+            return false;
+        }
         let mut sheet = Sheet::default();
         let mut all: Vec<(f32, &Grain)> = crash
             .grains
@@ -616,18 +732,26 @@ impl Wreck {
             .filter(|grain| grain.born <= now && now < grain.born + grain.life)
             .map(|grain| (grain.place(now).distance_squared(eye), grain))
             .collect();
+        let visible = !all.is_empty();
+        if !visible && self.grains.is_none() {
+            self.grains_state = Some(state(false));
+            return false;
+        }
+        if !visible && matches!(self.grains_state, Some(GrainsState { visible: false, .. })) {
+            self.grains_state = Some(state(false));
+            return false;
+        }
         // The farthest first, for they show through each other.
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, grain) in all {
             draw(&mut sheet, grain, now, turn);
         }
+        self.grains_state = Some(state(visible));
         let mesh = sheet.mesh(PrimitiveTopology::TriangleList);
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         if let Some((_, old)) = &self.grains {
-            if let Some(mut old) = meshes.get_mut(old) {
-                *old = mesh;
-            }
-            return;
+            let _ = meshes.insert(old, mesh);
+            return true;
         }
         let mesh = meshes.add(mesh);
         let grains = world.spawn((
@@ -638,12 +762,13 @@ impl Wreck {
             NoFrustumCulling,
         ));
         self.grains = Some((grains.id(), mesh));
+        true
     }
 
     /// Shows tire marks.
-    fn mark(&mut self, world: &mut World, crash: &Crash, laid: usize) {
+    fn mark(&mut self, world: &mut World, crash: &Crash, laid: usize) -> bool {
         if self.marks.as_ref().is_some_and(|marks| marks.2 == laid) {
-            return;
+            return false;
         }
         let mut sheet = Sheet::default();
         // The last of them is number `crash.laid`.
@@ -655,10 +780,8 @@ impl Wreck {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         if let Some((_, old, shown)) = &mut self.marks {
             *shown = laid;
-            if let Some(mut old) = meshes.get_mut(&*old) {
-                *old = mesh;
-            }
-            return;
+            let _ = meshes.insert(&*old, mesh);
+            return true;
         }
         let mesh = meshes.add(mesh);
         let marks = world.spawn((
@@ -669,7 +792,43 @@ impl Wreck {
             NoFrustumCulling,
         ));
         self.marks = Some((marks.id(), mesh, laid));
+        true
     }
+}
+
+/// Cache key for props whose mesh depends only on `(prop, shape, variant)` and not arbitrary
+/// per-instance seeds or world coordinates.
+fn prop_cache_key(prop: Prop, half: Vec3, at: Vec3, seed: usize) -> Option<PropCacheKey> {
+    let variant = match prop {
+        Prop::Container => (seed % 2) as u8,
+        Prop::Barrel => (seed % 3) as u8,
+        Prop::Street(Thing::Lamp) => u8::from(at.x < 0.0),
+        Prop::Street(Thing::Bagel) => (seed % 3) as u8,
+        Prop::Street(
+            Thing::Post
+            | Thing::Stop
+            | Thing::Limit
+            | Thing::Plate
+            | Thing::MailPost
+            | Thing::Cone
+            | Thing::Barricade
+            | Thing::Hydrant
+            | Thing::LampPost
+            | Thing::Fence
+            | Thing::Cart
+            | Thing::News
+            | Thing::Bench
+            | Thing::Gnome
+            | Thing::Pumpkin,
+        ) => 0,
+        Prop::Street(_) | Prop::Ground | Prop::Wheel => return None,
+        _ => 0,
+    };
+    Some((
+        prop,
+        [half.x.to_bits(), half.y.to_bits(), half.z.to_bits()],
+        variant,
+    ))
 }
 
 /// Draws a puff facing the eye, or a bit that tumbles.
@@ -797,7 +956,7 @@ pub fn between(eye: Vec3, spot: Vec3, aside: f32, at: Vec3, turn: Quat, half: Ve
     enters.max(0.0) < leaves.min(1.0) && way.length() * enters.max(0.0) < way.length() - CLOSE
 }
 
-pub fn show(world: &mut World, entity: Entity, seen: bool) {
+pub fn show(world: &mut World, entity: Entity, seen: bool) -> bool {
     let seen = if seen {
         Visibility::Visible
     } else {
@@ -807,7 +966,9 @@ pub fn show(world: &mut World, entity: Entity, seen: bool) {
         && *now != seen
     {
         *now = seen;
+        return true;
     }
+    false
 }
 
 fn place(world: &mut World, entity: Entity, at: Vec3, turn: Quat) {
@@ -828,7 +989,7 @@ impl Shown {
         paint: Vec3,
         (xray, strain, hidden): (bool, bool, bool),
         paints: &Paints,
-    ) {
+    ) -> bool {
         let address = |of: &Shot| std::sync::Arc::as_ptr(&of.moment).addr();
         let still = address(from) == address(to);
         let drawn = Drawn {
@@ -844,7 +1005,7 @@ impl Shown {
             hidden,
         };
         if self.drawn.as_ref() == Some(&drawn) && self.braking == to.braking {
-            return;
+            return false;
         }
         self.drawn = Some(drawn);
         self.shots = Some([from.clone(), to.clone()]);
@@ -919,7 +1080,7 @@ impl Shown {
             paints,
         );
         if xray {
-            return;
+            return true;
         }
         let frame = Frame::new(self.make, wear, pose, paint, strain);
         let frame = &frame;
@@ -937,10 +1098,9 @@ impl Shown {
             .collect();
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         for (k, mesh) in bent {
-            if let Some(mut old) = meshes.get_mut(&self.panels[k].1) {
-                *old = mesh;
-            }
+            let _ = meshes.insert(&self.panels[k].1, mesh);
         }
+        true
     }
 }
 
@@ -970,11 +1130,21 @@ fn bone(
     };
     // Each beam has corners of its own, for its color.
     let nodes = std::mem::take(&mut sheet.points);
-    for ((beam, kind), &flow) in lattice.soft.beams.iter().zip(&lattice.kinds).zip(flow) {
-        if flow == 255 || *kind == Kind::Bend {
+    let computed_flow = flow.is_empty();
+    for (idx, (beam, kind)) in lattice.soft.beams.iter().zip(&lattice.kinds).enumerate() {
+        if *kind == Kind::Bend {
             continue;
         }
         let (a, b) = (beam.a as usize, beam.b as usize);
+        let flow = if computed_flow {
+            let off = pose.nodes[a].distance(pose.nodes[b]) / beam.first - 1.0;
+            (off.abs() * 254.0).min(254.0) as u8
+        } else {
+            flow[idx]
+        };
+        if flow == 255 {
+            continue;
+        }
         let strong = matches!(lattice.nodes[a].class, Class::Rail | Class::Motor)
             && matches!(lattice.nodes[b].class, Class::Rail | Class::Motor);
         let calm = match kind {
@@ -997,9 +1167,7 @@ fn bone(
     let mesh = sheet.mesh(PrimitiveTopology::LineList);
     let mut meshes = world.resource_mut::<Assets<Mesh>>();
     if let Some((_, old)) = &*shown {
-        if let Some(mut old) = meshes.get_mut(old) {
-            *old = mesh;
-        }
+        let _ = meshes.insert(old, mesh);
         return;
     }
     let mesh = meshes.add(mesh);

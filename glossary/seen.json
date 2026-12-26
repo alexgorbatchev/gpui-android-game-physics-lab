@@ -127,7 +127,7 @@
     "src/stage/wreck/skin.rs#if frame.strain {": "c99bdc243aa7"
   },
   "M11": {
-    "src/stage/wreck/mod.rs#fn bone(": "534e0a386389"
+    "src/stage/wreck/mod.rs#fn bone(": "885aeb3cbf4e"
   },
   "M12": {
     "src/crumple/lattice.rs#fn hinge(": "314ac27f2df6"
@@ -175,7 +175,7 @@
   },
   "P07": {
     "src/games/crash/mod.rs#fn panel(": "ff4025f29130",
-    "src/crumple/health.rs": "ddcdaf6abf1e"
+    "src/crumple/health.rs": "96b4dc65b65e"
   },
   "P08": {
     "src/games/crash/mod.rs#fn garage(": "0cc4ddfc22bd",
@@ -189,10 +189,10 @@
     "src/sim.rs#const TAPE": "4dbbecd90207"
   },
   "R03": {
-    "src/ui.rs#Tape::Playing { at, steps, dt } => {": "d18eea85bf3e"
+    "src/ui.rs#Tape::Playing { at, steps, dt } => {": "5070d16fcd60"
   },
   "R04": {
-    "src/ui.rs#fn reeler(": "7d8cb5a9eb98",
+    "src/ui.rs#fn reeler(": "74af6a9d661e",
     "src/games/crash/tape.rs#const LONG": "31b02d79377a"
   },
   "S01": {
@@ -202,7 +202,7 @@
     "src/palette.rs#const BACKDROP": "5ed9e93b9945"
   },
   "S02": {
-    "src/stage.rs#pub fn new(gpu": "ef511c28cfc8",
+    "src/stage.rs#pub fn new(gpu": "f1569e34ef50",
     "src/camera.rs#impl Default for Orbit": "aa9274160526",
     "src/camera.rs#pub fn new(": "ef3cbb912752",
     "src/sim.rs#pub fn view(": "37dec09f9253",
@@ -247,7 +247,7 @@
   "S14": {
     "src/scene.rs#fn cloth(": "211e745186fe",
     "src/worlds/rapier3d.rs#fn hang(": "1a8f64c63d1c",
-    "src/stage.rs#fn fabric(": "7441689631f3"
+    "src/stage.rs#fn fabric(": "1c63bebdf70f"
   },
   "S15": {
     "src/scene.rs#fn tank(": "d90b62006ce4",
@@ -271,7 +271,7 @@
     "src/worlds/rig.rs#pub fn targets(": "f5db6818c2fe",
     "src/scene/truck.rs": "e76340310314",
     "src/stage/truck/suspension.rs": "b831e30d68c7",
-    "src/stage/truck.rs": "efde1b79ce2b",
+    "src/stage/truck.rs": "d0ad9049634d",
     "src/stage/truck/body.rs": "5cf384903ff2",
     "src/stage/truck/mesh.rs": "0749de5f3cb0",
     "src/stage/truck/wheel.rs": "7acaa843a7cc",
@@ -287,7 +287,7 @@
   },
   "S20": {
     "src/scene.rs#fn pool(": "d735ab2ba3f4",
-    "src/stage.rs#fn furnish(": "460c28ca47e6",
+    "src/stage.rs#fn furnish(": "6021b0c958ac",
     "src/worlds/box3d.rs#fn work(": "84b170699c58"
   },
   "S21": {
@@ -308,7 +308,7 @@
   "S24": {
     "src/scene/contraption.rs": "d5065544a6d6",
     "src/works.rs": "204584698c6b",
-    "src/stage.rs#fn furnish(": "460c28ca47e6",
+    "src/stage.rs#fn furnish(": "6021b0c958ac",
     "src/stage.rs#fn clump(": "81d593788e59",
     "src/lab.rs#fn stow(": "9e81f9709213"
   },
@@ -323,11 +323,11 @@
   },
   "S28": {
     "src/games/space.rs": "72ea0668c143",
-    "src/stage/sky.rs": "8c0ad477f5e4"
+    "src/stage/sky.rs": "0c2bcafa6a5d"
   },
   "S29": {
     "src/games/flight.rs": "4beaee55b84e",
-    "src/stage/sky.rs": "8c0ad477f5e4"
+    "src/stage/sky.rs": "0c2bcafa6a5d"
   },
   "S30": {
     "src/games/labyrinth.rs": "3fafe584216b",
@@ -336,7 +336,7 @@
   "S31": {
     "src/games/dice.rs": "bc00ce3d92d8",
     "src/games/tray.rs": "f745a59cb6e3",
-    "src/stage/die.rs": "b1adf04fa90a",
+    "src/stage/die.rs": "6e806c61d970",
     "src/stage/light.rs": "9fa390a9fde2"
   },
   "S32": {
@@ -373,33 +373,33 @@
     "src/games/gadgets/levels.rs": "47810f316e2e",
     "src/games/gadgets/parts.rs": "e88d09514f82",
     "src/games/gadgets/run.rs": "638bfc260fe8",
-    "src/stage/models.rs": "ac2dfd255238"
+    "src/stage/models.rs": "e41e48fcfda3"
   },
   "S40": {
     "src/games/parking/mod.rs": "2af0f2be8ef9",
     "src/games/parking/cab.rs": "5438b7730ee3",
     "src/games/parking/drive.rs": "d85e16ef6742",
     "src/games/parking/lots.rs": "7402d7379a8e",
-    "src/stage/semi/mod.rs": "fbddb0015fc0",
-    "src/painter/cab.rs": "af2d890a8e66"
+    "src/stage/semi/mod.rs": "afe4d8bf9e02",
+    "src/painter/cab.rs": "f9e364371ada"
   },
   "S41": {
     "src/games/elevators/mod.rs": "5a4c5dd794ee",
     "src/games/elevators/desk.rs": "c15b7ddbdede",
-    "src/panel.rs": "20d3a90f6b0a",
-    "src/stage/highrise/mod.rs": "4affa2e5acbf"
+    "src/panel.rs": "2d6887813e61",
+    "src/stage/highrise/mod.rs": "7632c3bce8f8"
   },
   "S42": {
-    "src/games/crash/mod.rs": "a4db6b7be3f9",
+    "src/games/crash/mod.rs": "25af8674fbda",
     "src/games/crash/plan.rs": "176d744ef38e",
-    "src/crumple/car.rs": "0152d0929e75",
+    "src/crumple/car.rs": "00fa3b91bf8d",
     "src/crumple/drive.rs": "a62a5a24e74a",
-    "src/crumple/health.rs": "ddcdaf6abf1e",
+    "src/crumple/health.rs": "96b4dc65b65e",
     "src/crumple/lattice.rs": "7e0aa7b1fcc6",
     "src/crumple/make.rs": "1e6d5b3f217f",
-    "src/stage/wreck/mod.rs": "7c83e13cb68b",
-    "src/stage/wreck/skin.rs": "8b93d76eca50",
-    "src/stage/wreck/glass.rs": "13187a381e8d",
+    "src/stage/wreck/mod.rs": "1938e1c67834",
+    "src/stage/wreck/skin.rs": "4d52b30fd61c",
+    "src/stage/wreck/glass.rs": "e9b96d23dd78",
     "src/stage/wreck/props.rs": "4ec8da36bdd7"
   },
   "S43": {
@@ -448,21 +448,21 @@
   "S52": {
     "src/games/crash/toys.rs#impl Stack {": "71faeed06dee",
     "src/stage/wreck/machine.rs#fn weight(": "a760f9cad94d",
-    "src/crumple/light.rs": "a8e8e4d90281"
+    "src/crumple/light.rs": "44f9ba553545"
   },
   "S53": {
     "src/games/crash/toys.rs#impl Rush {": "df5c243e9cbe",
     "src/games/crash/toys.rs#pub const SPEEDS: ": "f133948091dd",
-    "src/crumple/light.rs": "a8e8e4d90281"
+    "src/crumple/light.rs": "44f9ba553545"
   },
   "T01": {
-    "src/ui.rs#fn tweak_sheet(": "333eb755cd9f"
+    "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"
   },
   "T02": {
-    "src/ui.rs#fn slider_row(": "8fd28cdd7c93"
+    "src/ui.rs#fn slider_row(": "f24aeda61e3b"
   },
   "T03": {
-    "src/ui.rs#let flip =": "d7d1dccf74d7"
+    "src/ui.rs#let flip =": "0a55ad01cc0e"
   },
   "T04": {
     "src/ui.rs#fn row(": "ecd31ffa0195",

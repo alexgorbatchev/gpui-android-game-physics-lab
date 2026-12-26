@@ -177,6 +177,13 @@ pub struct Lab {
     /// screenshot can put them at any moment.
     drawn: Instant,
     image: Option<Arc<RenderImage>>,
+    readback: gpu::Readback,
+    /// Consecutive frames where the unpaused simulation was completely at rest.
+    still_frames: u8,
+    /// Whether the previous frame stopped requesting vsync animation frames.
+    idle: bool,
+    /// Periodic 1 Hz wake timer while idle with nerd stats visible.
+    idle_timer: Option<gpui::Task<()>>,
 }
 
 fn vec(at: Point<Pixels>) -> Vec2 {
@@ -235,6 +242,10 @@ impl Lab {
             listening: false,
             drawn: now,
             image: None,
+            readback: gpu::Readback::default(),
+            still_frames: 0,
+            idle: false,
+            idle_timer: None,
             tweaks,
         }
     }
@@ -385,6 +396,9 @@ impl Lab {
         self.hold = Hold::Nothing;
         self.blasts.clear();
         self.stats.restart();
+        self.still_frames = 0;
+        self.idle = false;
+        self.idle_timer = None;
         if let Some(stage) = &mut self.stage {
             stage.clear();
         }
@@ -667,14 +681,75 @@ impl Lab {
         Some((center, (held.as_secs_f32() / CHARGE).min(1.0)))
     }
 
+    /// Marks the lab active again after user input so animation resumes on the next frame.
+    pub fn wake(&mut self) {
+        self.still_frames = 0;
+        self.idle_timer = None;
+    }
+
+    /// Whether the app needs continuous animation frames right now.
+    pub fn animates(&self) -> bool {
+        if self.space() == Space::Solid && !self.complete() {
+            return true;
+        }
+        if self.warming > 0 || self.single || self.holding() || !self.blasts.is_empty() {
+            return true;
+        }
+        let (target_view, target_near) = self.sim.view(self.tweaks.zoom);
+        if self.view.0.distance_squared(target_view) > 1e-6
+            || (self.view.1 - target_near).abs() > 1e-4
+        {
+            return true;
+        }
+        let game = self.sim.game.as_ref();
+        let covers = game.is_some_and(|game| game.sight().is_none() && game.panel().is_some());
+        let target_covered = if covers {
+            crate::panel::cover(self.camera.size)
+        } else {
+            Vec2::ZERO
+        };
+        if self.covered.distance_squared(target_covered) > 0.25 {
+            return true;
+        }
+        if self.paused {
+            return false;
+        }
+        self.still_frames < 4
+    }
+
+    /// Schedules a low-frequency 1 Hz stats refresh while idle, or clears it when active.
+    pub fn schedule_idle_refresh(&mut self, cx: &mut Context<Self>) {
+        if self.animates() || !self.show_stats {
+            self.idle_timer = None;
+            return;
+        }
+        if self.idle_timer.is_some() {
+            return;
+        }
+        self.idle_timer = Some(cx.spawn(async move |lab, cx| {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let _ = lab.update(cx, |lab, cx| {
+                lab.idle_timer = None;
+                cx.notify();
+            });
+        }));
+    }
+
     /// Advances the scene and draws it into `bounds`.
     pub fn frame(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
-        let interval = now.duration_since(self.drawn);
+        let raw_interval = now.duration_since(self.drawn);
         self.drawn = now;
+        let interval = if self.idle {
+            raw_interval.min(Duration::from_nanos(16_666_667))
+        } else {
+            raw_interval
+        };
         let area = vec(point(bounds.size.width, bounds.size.height)).max(Vec2::ONE);
         self.fit(area);
         if self.sim.remake(&self.tweaks) {
+            self.still_frames = 0;
+            self.idle = false;
             if let Some(stage) = &mut self.stage {
                 stage.clear();
             }
@@ -690,6 +765,7 @@ impl Lab {
         let tick = if self.paused {
             if std::mem::take(&mut self.single) {
                 self.sim.step(1.0 / self.tweaks.hertz as f32, &self.tweaks);
+                self.still_frames = 0;
             }
             Tick::default()
         } else {
@@ -714,6 +790,9 @@ impl Lab {
             Vec2::ZERO
         };
         self.covered += (covers - self.covered) * (1.0 - (-interval.as_secs_f32() * 7.0).exp());
+        if (covers - self.covered).length_squared() < 0.01 {
+            self.covered = covers;
+        }
         let front = game.and_then(|game| game.frame());
         let sight = game.and_then(|game| game.sight());
         self.camera = match (front, sight) {
@@ -763,6 +842,10 @@ impl Lab {
             Space::Flat => {
                 set_underlay(None);
                 self.drop_image(window);
+                if let Some(stage) = &mut self.stage {
+                    stage.release_scene();
+                }
+                self.readback = gpu::Readback::default();
                 self.rendered = None;
                 self.waiting = 0;
             }
@@ -798,13 +881,32 @@ impl Lab {
             }
         }
         costs.paint = milliseconds(start);
-        if self
+        let refreshed = self
             .stats
-            .record(now, interval.as_secs_f32() * 1000.0, tick, costs)
-        {
+            .record(now, interval.as_secs_f32() * 1000.0, tick, costs);
+        if refreshed {
             self.counts = self.sim.counts();
         }
-        if interval > Duration::from_secs(1) {
+        if self.paused {
+            self.still_frames = 4;
+        } else if self.sim.settled(self.counts.awake) {
+            // Confirm directly against the physics world before going idle so we never sleep on
+            // stale `self.counts` from up to a second ago.
+            let awake = if refreshed {
+                self.counts.awake
+            } else {
+                self.counts = self.sim.counts();
+                self.counts.awake
+            };
+            if self.sim.settled(awake) {
+                self.still_frames = self.still_frames.saturating_add(1).min(4);
+            } else {
+                self.still_frames = 0;
+            }
+        } else {
+            self.still_frames = 0;
+        }
+        if raw_interval > Duration::from_secs(1) && !self.idle {
             // The app was away, which is no frame.
             self.warming = self.warming.max(1);
         }
@@ -812,7 +914,14 @@ impl Lab {
             self.warming -= 1;
             self.stats.restart();
         }
-        cx.notify();
+        let animates = self.animates();
+        self.idle = !animates;
+        if animates {
+            self.idle_timer = None;
+            cx.notify();
+        } else {
+            self.schedule_idle_refresh(cx);
+        }
     }
 
     /// Passes on what the phone feels, while a toy plays with it.
@@ -908,6 +1017,7 @@ impl Lab {
         {
             set_underlay(None);
             self.stage = None;
+            self.readback = gpu::Readback::default();
         }
         if self.stage.is_none() {
             // Starting Bevy blocks, so show the frame that says so first.
@@ -927,7 +1037,7 @@ impl Lab {
             .clamp(Vec2::splat(16.0), Vec2::splat(most))
             .as_uvec2();
         let start = Instant::now();
-        let (texture, view) = stage.draw(&self.sim, &self.tweaks, &self.camera, pixels);
+        let (texture, view, redrawn) = stage.draw(&self.sim, &self.tweaks, &self.camera, pixels);
         costs.stage = milliseconds(start);
         self.rendered = Some(pixels);
         if self.tweaks.route == Route::Shared && cfg!(target_os = "android") {
@@ -940,8 +1050,16 @@ impl Lab {
             return;
         }
         set_underlay(None);
+        if !redrawn && let Some(image) = &self.image {
+            if let Err(error) =
+                window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false)
+            {
+                log::error!("the 3D frame was not painted: {error}");
+            }
+            return;
+        }
         let start = Instant::now();
-        let image = gpu::read_back(&gpu, texture);
+        let image = self.readback.copy(&gpu, texture);
         costs.copy = milliseconds(start);
         match image {
             Ok(image) => {

@@ -73,6 +73,8 @@ pub struct Dice {
     gloom: Handle<StandardMaterial>,
     /// While there are dice.
     shadow: Option<Entity>,
+    /// Last dice poses that `shade` was built for, to avoid rebuilding every still frame.
+    last_dice: Vec<((Vec3, Quat), f32)>,
 }
 
 impl Dice {
@@ -130,6 +132,7 @@ impl Dice {
             shade,
             gloom,
             shadow: None,
+            last_dice: Vec::new(),
         }
     }
 
@@ -181,12 +184,18 @@ impl Dice {
         Some((mesh, paint))
     }
 
-    /// Darkens the floor around dice, by where they are and half their size.
-    pub fn ground(&mut self, world: &mut World, dice: &[((Vec3, Quat), f32)]) {
-        let mesh = shade(dice);
-        if let Some(mut worn) = world.resource_mut::<Assets<Mesh>>().get_mut(&self.shade) {
-            *worn = mesh;
+    /// Darkens the floor around dice, by where they are and half their size. Returns whether the
+    /// shadow mesh or entity changed.
+    pub fn ground(&mut self, world: &mut World, dice: &[((Vec3, Quat), f32)]) -> bool {
+        if self.shadow.is_some() && self.last_dice == dice {
+            return false;
         }
+        self.last_dice.clear();
+        self.last_dice.extend_from_slice(dice);
+        let mesh = shade(dice);
+        let _ = world
+            .resource_mut::<Assets<Mesh>>()
+            .insert(&self.shade, mesh);
         if self.shadow.is_none() {
             let shadow = world.spawn((
                 Mesh3d(self.shade.clone()),
@@ -198,11 +207,13 @@ impl Dice {
             ));
             self.shadow = Some(shadow.id());
         }
+        true
     }
 
     /// Forgets the dice of the scene before.
     pub fn clear(&mut self, world: &mut World) {
         self.slabs.clear();
+        self.last_dice.clear();
         if let Some(shadow) = self.shadow.take() {
             world.despawn(shadow);
         }
@@ -354,7 +365,7 @@ impl Grid {
     fn mesh(self) -> Mesh {
         Mesh::new(
             PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
+            RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
@@ -402,7 +413,7 @@ fn slab(half: Vec3, sheet: Vec2, rail: bool) -> Mesh {
     }
     Mesh::new(
         PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
+        RenderAssetUsages::RENDER_WORLD,
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
@@ -580,7 +591,7 @@ fn shade(dice: &[((Vec3, Quat), f32)]) -> Mesh {
     }
     Mesh::new(
         PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
+        RenderAssetUsages::RENDER_WORLD,
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)

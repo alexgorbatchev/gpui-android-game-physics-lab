@@ -209,6 +209,7 @@ fn draw(lab: &Entity<Lab>, k: usize, row: Row, cx: &App) -> AnyElement {
             let lab = lab.clone();
             let change = move |value: f64, _: &mut gpui::Window, cx: &mut App| {
                 lab.update(cx, |lab, cx| {
+                    lab.wake();
                     lab.sim.turn(id, value as f32);
                     cx.notify();
                 });
@@ -283,6 +284,7 @@ fn draw(lab: &Entity<Lab>, k: usize, row: Row, cx: &App) -> AnyElement {
                 .label(label)
                 .on_change(move |on, _, cx| {
                     lab.update(cx, |lab, cx| {
+                        lab.wake();
                         lab.sim.turn(id, f32::from(on));
                         cx.notify();
                     });

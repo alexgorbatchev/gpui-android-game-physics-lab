@@ -104,18 +104,18 @@ pub enum Grade {
     Gone,
 }
 
-fn average(make: Make, bent: &[f32], of: impl Fn(&Node) -> bool) -> f32 {
+fn average(make: Make, bent: &[u8], of: impl Fn(&Node) -> bool) -> f32 {
     let nodes = lattice(make).nodes.iter().zip(bent);
     let (sum, count) = nodes
         .filter(|(node, _)| of(node))
-        .fold((0.0, 0.0), |(sum, count), (_, bent)| {
-            (sum + bent, count + 1.0)
+        .fold((0.0, 0.0), |(sum, count), (_, &bent)| {
+            (sum + f32::from(bent) * (1.0 / 255.0), count + 1.0)
         });
     sum / f32::max(count, 1.0)
 }
 
 /// How bent the front is where the radiator sits.
-pub fn radiator(make: Make, bent: &[f32]) -> f32 {
+pub fn radiator(make: Make, bent: &[u8]) -> f32 {
     average(make, bent, |Node { like, .. }| {
         like.z > 1.75 && like.x.abs() < 0.45 && (0.35..0.8).contains(&like.y)
     })
@@ -215,7 +215,7 @@ pub fn works(shot: &Shot) -> Vec<Line> {
 pub fn body(shot: &Shot) -> Vec<Line> {
     let (wear, make) = (&shot.wear, shot.moment.make());
     let lattice = lattice(make);
-    let bent = |of: &dyn Fn(&Node) -> bool| average(make, &wear.bent, |node| of(node));
+    let bent = |of: &dyn Fn(&Node) -> bool| average(make, wear.bent_bytes(), |node| of(node));
     let own = |owner: Owner| bent(&|node| node.owner == owner && !node.class.glass());
     let mut all = vec![line("Front bumper", word(own(Owner::Front)))];
     for (gate, held) in lattice.gates.iter().zip(&shot.health.gates) {
@@ -262,8 +262,8 @@ pub fn body(shot: &Shot) -> Vec<Line> {
     let cracked = lattice
         .nodes
         .iter()
-        .zip(&wear.cracked)
-        .any(|(node, cracked)| node.class == Class::Screen && *cracked > 0.0);
+        .zip(wear.cracked_bytes())
+        .any(|(node, &cracked)| node.class == Class::Screen && cracked > 0);
     all.push(line(
         "Windows",
         match (gone, cracked) {

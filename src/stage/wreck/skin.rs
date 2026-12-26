@@ -36,19 +36,21 @@ pub struct Panel {
     bonds: &'static [Bond],
     /// Which of the car's panes it is.
     pane: Option<usize>,
-    screen: Option<Screen>,
-    /// How far each corner stands out once it is dented, from -1 to 1.
+    /// Computed lazily the first time a windshield actually cracks.
+    screen: OnceLock<Screen>,
+    /// How far each corner stands out once it is dented, from -1 to 1. Empty for non-metal panels.
     ridge: Vec<f32>,
-    /// The same for folds across each axis.
+    /// The same for folds across each axis. Empty for non-metal panels.
     folds: Vec<Vec3>,
     /// Which spot each corner is at. Corners of parts that meet share one.
     spots: Vec<u32>,
-    /// The spots next to each spot, from `starts[spot]` to `starts[spot + 1]`.
+    /// The spots next to each spot, from `starts[spot]` to `starts[spot + 1]`. Empty for non-metal.
     starts: Vec<u32>,
     next: Vec<u32>,
-    /// From 0 at the edge of a sheet to 1 well within it. Edges are flanged and stay straighter.
+    /// From 0 at the edge of a sheet to 1 well within it. Empty for non-metal.
     inner: Vec<f32>,
-    /// Where each spot was when the car was new.
+    /// Number of unique welded spots, and rest positions (rest empty for non-metal).
+    spot_count: usize,
     rest: Vec<Vec3>,
     /// The longest edge of each triangle, squared.
     long: Vec<f32>,
@@ -58,75 +60,130 @@ pub struct Panel {
 
 impl Panel {
     fn new(make: Make, panel: usize, piece: &'static Piece, bonds: &'static [Bond]) -> Self {
-        let ridge = piece.points.iter().map(|&at| {
-            let crease = noise(at * Vec3::new(5.1, 6.3, 4.7) + 3.1) * 2.0 - 1.0;
-            1.0 - crease.abs() * 2.0
-        });
-        // No fold is quite straight, or as wide as the next.
-        let folds = piece.points.iter().map(|&at| {
-            let astray = |k: f32| (noise(at * 2.7 + k) * 2.0 - 1.0) * 0.16;
-            let at = at + Vec3::new(astray(5.0), astray(21.0), astray(43.0));
-            (at * (std::f32::consts::TAU / FOLD)).map(f32::sin)
-        });
-        let (spots, rest) = welded(&piece.points);
-        let mut pairs: Vec<(u32, u32)> = piece
-            .indices
-            .as_chunks::<3>()
-            .0
+        let metal = matches!(piece.finish, Finish::Paint | Finish::Trim);
+        let pane = lattice(make)
+            .panes
             .iter()
-            .flat_map(|t| {
-                let [a, b, c] = t.map(|k| spots[k as usize]);
-                [(a, b), (b, c), (c, a), (b, a), (c, b), (a, c)]
-            })
-            .filter(|(a, b)| a != b)
-            .collect();
-        pairs.sort_unstable();
-        pairs.dedup();
-        // An edge of the sheet has a triangle on one side only.
-        let mut inner = vec![3.0_f32; rest.len()];
-        let mut sides: HashMap<(u32, u32), u32> = HashMap::new();
-        for t in piece.indices.as_chunks::<3>().0 {
-            let [a, b, c] = t.map(|k| spots[k as usize]);
-            for (a, b) in [(a, b), (b, c), (c, a)] {
-                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            .position(|pane| pane.panel == panel);
+        let (spots, spot_count, rest, ridge, folds, starts, next, inner) = if pane.is_some() {
+            (
+                Vec::new(),
+                0,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            )
+        } else {
+            let (spots, rest_vec) = welded(&piece.points);
+            let spot_count = rest_vec.len();
+            if metal {
+                let ridge = piece
+                    .points
+                    .iter()
+                    .map(|&at| {
+                        let crease = noise(at * Vec3::new(5.1, 6.3, 4.7) + 3.1) * 2.0 - 1.0;
+                        1.0 - crease.abs() * 2.0
+                    })
+                    .collect();
+                // No fold is quite straight, or as wide as the next.
+                let folds = piece
+                    .points
+                    .iter()
+                    .map(|&at| {
+                        let astray = |k: f32| (noise(at * 2.7 + k) * 2.0 - 1.0) * 0.16;
+                        let at = at + Vec3::new(astray(5.0), astray(21.0), astray(43.0));
+                        (at * (std::f32::consts::TAU / FOLD)).map(f32::sin)
+                    })
+                    .collect();
+                let mut pairs: Vec<(u32, u32)> = piece
+                    .indices
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .flat_map(|t| {
+                        let [a, b, c] = t.map(|k| spots[k as usize]);
+                        [(a, b), (b, c), (c, a), (b, a), (c, b), (a, c)]
+                    })
+                    .filter(|(a, b)| a != b)
+                    .collect();
+                pairs.sort_unstable();
+                pairs.dedup();
+                // An edge of the sheet has a triangle on one side only.
+                let mut inner = vec![3.0_f32; spot_count];
+                let mut sides: HashMap<(u32, u32), u32> = HashMap::new();
+                for t in piece.indices.as_chunks::<3>().0 {
+                    let [a, b, c] = t.map(|k| spots[k as usize]);
+                    for (a, b) in [(a, b), (b, c), (c, a)] {
+                        *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+                    }
+                }
+                for ((a, b), _) in sides.into_iter().filter(|(_, count)| *count == 1) {
+                    (inner[a as usize], inner[b as usize]) = (0.0, 0.0);
+                }
+                for _ in 0..3 {
+                    for &(a, b) in &pairs {
+                        inner[b as usize] = inner[b as usize].min(inner[a as usize] + 1.0);
+                    }
+                }
+                let inner = inner
+                    .into_iter()
+                    .map(|rings| (rings / 3.0).powf(1.5))
+                    .collect();
+                let starts = (0..=spot_count as u32)
+                    .map(|spot| pairs.partition_point(|&(a, _)| a < spot) as u32)
+                    .collect();
+                let next = pairs.into_iter().map(|(_, b)| b).collect();
+                (
+                    spots, spot_count, rest_vec, ridge, folds, starts, next, inner,
+                )
+            } else {
+                (
+                    spots,
+                    spot_count,
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                )
             }
-        }
-        for ((a, b), _) in sides.into_iter().filter(|(_, count)| *count == 1) {
-            (inner[a as usize], inner[b as usize]) = (0.0, 0.0);
-        }
-        for _ in 0..3 {
-            for &(a, b) in &pairs {
-                inner[b as usize] = inner[b as usize].min(inner[a as usize] + 1.0);
-            }
-        }
-        let inner = inner.into_iter().map(|rings| (rings / 3.0).powf(1.5));
-        let starts = (0..=rest.len() as u32)
-            .map(|spot| pairs.partition_point(|&(a, _)| a < spot) as u32)
-            .collect();
-        let long = piece.indices.as_chunks::<3>().0.iter().map(|t| {
-            let [a, b, c] = [0, 1, 2].map(|k| piece.points[t[k] as usize]);
-            let long = a.distance_squared(b).max(b.distance_squared(c));
-            long.max(c.distance_squared(a))
-        });
+        };
+        let long = if pane.is_some() {
+            Vec::new()
+        } else {
+            piece
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| {
+                    let [a, b, c] = [0, 1, 2].map(|k| piece.points[t[k] as usize]);
+                    let long = a.distance_squared(b).max(b.distance_squared(c));
+                    long.max(c.distance_squared(a))
+                })
+                .collect()
+        };
         let mut nodes: Vec<u16> = bonds.iter().flat_map(|bond| bond.nodes).collect();
         nodes.sort_unstable();
         nodes.dedup();
         Self {
             piece,
             bonds,
-            pane: lattice(make)
-                .panes
-                .iter()
-                .position(|pane| pane.panel == panel),
-            screen: (piece.finish == Finish::Windshield).then(|| Screen::cut(piece, bonds)),
-            ridge: ridge.collect(),
-            folds: folds.collect(),
-            inner: inner.collect(),
+            pane,
+            screen: OnceLock::new(),
+            ridge,
+            folds,
+            inner,
             starts,
-            next: pairs.into_iter().map(|(_, b)| b).collect(),
+            next,
             spots,
+            spot_count,
             rest,
-            long: long.collect(),
+            long,
             nodes,
         }
     }
@@ -268,7 +325,7 @@ impl Panel {
         /// Nobody sees less, and panels tremble as a car drives.
         const SEEN: f32 = 0.006;
         let nodes = || self.nodes.iter().map(|&k| usize::from(k));
-        let wear = nodes().map(|k| frame.wear.bent[k] + frame.wear.cracked[k]);
+        let wear = nodes().map(|k| frame.wear.bent(k) + frame.wear.cracked(k));
         let wear: f32 = wear.sum();
         let gone = self.pane.is_some_and(|pane| frame.wear.gone[pane]);
         let same = fit.nodes.len() == self.nodes.len()
@@ -313,7 +370,7 @@ impl Panel {
                 let node = &frame.moves[k];
                 turn += node.matrix3 * share;
                 from += node.translation * share;
-                worn += hurt.bent[k] * share;
+                worn += hurt.bent(k) * share;
             }
             let out = (turn * Vec3A::from(normal)).normalize_or(Vec3A::Y);
             worst = worst.max(worn);
@@ -333,7 +390,7 @@ impl Panel {
         let mut indices = Vec::with_capacity(piece.indices.len());
         let bends = worst > 0.02;
         let mut smoothed = if bends {
-            vec![Vec3::ZERO; self.rest.len()]
+            vec![Vec3::ZERO; self.spot_count]
         } else {
             Vec::new()
         };
@@ -481,10 +538,9 @@ impl Panel {
     fn glazed(&self, frame: &Frame, pane: usize) -> Mesh {
         let (piece, place) = (self.piece, frame.pose.panes[pane]);
         let middle = frame.lattice.panes[pane].middle;
-        let cracked = |k: &u16| frame.wear.cracked[usize::from(*k)] > 0.0;
-        if let Some(screen) = &self.screen
-            && self.nodes.iter().any(cracked)
-        {
+        let cracked = |k: &u16| frame.wear.cracked(usize::from(*k)) > 0.0;
+        if piece.finish == Finish::Windshield && self.nodes.iter().any(cracked) {
+            let screen = self.screen.get_or_init(|| Screen::cut(piece, self.bonds));
             return screen.fitted(frame, place, middle);
         }
         let put = |at: &Vec3| (place.0 + place.1 * (*at - middle)).to_array();

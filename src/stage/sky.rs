@@ -124,7 +124,7 @@ impl Sheet {
     fn mesh(self) -> Mesh {
         Mesh::new(
             PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
+            RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)

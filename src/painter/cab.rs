@@ -78,23 +78,53 @@ impl Painter<'_> {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let mut face = font("IBM Plex Sans");
-        face.family = window.text_style().font_family;
-        face.weight = FontWeight::SEMIBOLD;
-        let run = TextRun {
-            len: text.len(),
-            font: face,
-            color: Hsla::from(color),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let system = window.text_system().clone();
-        let line = system.shape_line(text.to_string().into(), px(high), &[run], None);
+        use std::cell::RefCell;
+        type Key = (String, u32, [u32; 4], gpui::SharedString);
+        thread_local! {
+            static LINES: RefCell<Vec<(Key, gpui::ShapedLine)>> = const { RefCell::new(Vec::new()) };
+        }
+        let family = window.text_style().font_family;
+        let color_bits = [
+            color.r.to_bits(),
+            color.g.to_bits(),
+            color.b.to_bits(),
+            color.a.to_bits(),
+        ];
+        let high_bits = high.to_bits();
         let tall = high * 1.3;
-        let corner = self.on(middle) - point(line.width / 2.0, px(tall / 2.0));
-        // Without its glyphs a label is only missing.
-        let _ = line.paint(corner, px(tall), TextAlign::Left, None, window, cx);
+        LINES.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let pos = cache.iter().position(|((t, h, c, f), _)| {
+                t == text && *h == high_bits && *c == color_bits && *f == family
+            });
+            let idx = match pos {
+                Some(idx) => idx,
+                None => {
+                    if cache.len() >= 32 {
+                        cache.remove(0);
+                    }
+                    let mut face = font("IBM Plex Sans");
+                    face.family = family.clone();
+                    face.weight = FontWeight::SEMIBOLD;
+                    let run = TextRun {
+                        len: text.len(),
+                        font: face,
+                        color: Hsla::from(color),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let system = window.text_system().clone();
+                    let line = system.shape_line(text.to_string().into(), px(high), &[run], None);
+                    cache.push(((text.to_string(), high_bits, color_bits, family), line));
+                    cache.len() - 1
+                }
+            };
+            let line = &cache[idx].1;
+            let corner = self.on(middle) - point(line.width / 2.0, px(tall / 2.0));
+            // Without its glyphs a label is only missing.
+            let _ = line.paint(corner, px(tall), TextAlign::Left, None, window, cx);
+        });
     }
 
     fn pedal(

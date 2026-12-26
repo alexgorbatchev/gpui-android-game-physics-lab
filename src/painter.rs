@@ -36,14 +36,25 @@ impl Batch {
     }
 
     fn round(&mut self, at: Point<Pixels>, radius: f32, corners: u8) {
-        let corners: Vec<_> = (0..corners)
-            .map(|k| {
-                let turn = f32::from(k) / f32::from(corners) * std::f32::consts::TAU;
+        let mut buf = [Point::default(); 40];
+        let count = usize::from(corners);
+        if count <= buf.len() {
+            for (k, slot) in buf[..count].iter_mut().enumerate() {
+                let turn = k as f32 / count as f32 * std::f32::consts::TAU;
                 let (y, x) = turn.sin_cos();
-                at + point(px(x * radius), px(y * radius))
-            })
-            .collect();
-        self.convex(&corners);
+                *slot = at + point(px(x * radius), px(y * radius));
+            }
+            self.convex(&buf[..count]);
+        } else {
+            let ring: Vec<_> = (0..count)
+                .map(|k| {
+                    let turn = k as f32 / count as f32 * std::f32::consts::TAU;
+                    let (y, x) = turn.sin_cos();
+                    at + point(px(x * radius), px(y * radius))
+                })
+                .collect();
+            self.convex(&ring);
+        }
     }
 
     fn line(&mut self, a: Point<Pixels>, b: Point<Pixels>, width: f32) {
@@ -175,41 +186,51 @@ impl Painter<'_> {
                     corner(-half.x, half.y),
                 ]),
                 Shape::Capsule(half, r) => {
-                    let ring: Vec<_> = (0..16)
-                        .map(|k| {
-                            let end = if k < 8 { half } else { -half };
-                            // Eight points on each cap, both ends of it included.
-                            let step = (k % 8) as f32 / 7.0 + (k / 8) as f32;
-                            let out = Vec2::from_angle(step * std::f32::consts::PI) * r;
-                            corner(out.x, out.y + end)
-                        })
-                        .collect();
+                    let ring: [Point<Pixels>; 16] = std::array::from_fn(|k| {
+                        let end = if k < 8 { half } else { -half };
+                        // Eight points on each cap, both ends of it included.
+                        let step = (k % 8) as f32 / 7.0 + (k / 8) as f32;
+                        let out = Vec2::from_angle(step * std::f32::consts::PI) * r;
+                        corner(out.x, out.y + end)
+                    });
                     batches[slot].convex(&ring);
                 }
                 Shape::Polygon(sides, r) => {
-                    let ring: Vec<_> = Shape::corners(sides, r)
-                        .iter()
-                        .map(|at| corner(at.x, at.y))
-                        .collect();
-                    batches[slot].convex(&ring);
+                    let mut buf = [Point::default(); 16];
+                    let pts = Shape::corners(sides, r);
+                    if pts.len() <= buf.len() {
+                        for (dst, at) in buf.iter_mut().zip(&pts) {
+                            *dst = corner(at.x, at.y);
+                        }
+                        batches[slot].convex(&buf[..pts.len()]);
+                    } else {
+                        let ring: Vec<_> = pts.iter().map(|at| corner(at.x, at.y)).collect();
+                        batches[slot].convex(&ring);
+                    }
                 }
                 Shape::Gear(..) | Shape::Cup(..) | Shape::Semi(_) => {
                     for (piece, layer) in body.shape.pieces() {
                         if !layers.contains(&layer) {
                             continue;
                         }
-                        let ring: Vec<_> = match piece {
-                            Piece::Disk(r) => (0..32)
-                                .map(|k| Vec2::from_angle(k as f32 / 32.0 * std::f32::consts::TAU))
-                                .map(|out| corner(out.x * r, out.y * r))
-                                .collect(),
-                            Piece::Hull(corners) => {
-                                corners.iter().map(|at| corner(at.x, at.y)).collect()
-                            }
-                        };
                         // Paddles of wood stand out from a wheel of steel.
                         let bar = layer == Layer::Front && slot == STEEL as usize;
-                        batches[if bar { WOOD as usize } else { slot }].convex(&ring);
+                        let target = &mut batches[if bar { WOOD as usize } else { slot }];
+                        match piece {
+                            Piece::Disk(r) => {
+                                let ring: [Point<Pixels>; 32] = std::array::from_fn(|k| {
+                                    let out =
+                                        Vec2::from_angle(k as f32 / 32.0 * std::f32::consts::TAU);
+                                    corner(out.x * r, out.y * r)
+                                });
+                                target.convex(&ring);
+                            }
+                            Piece::Hull(corners) => {
+                                let ring: Vec<_> =
+                                    corners.iter().map(|at| corner(at.x, at.y)).collect();
+                                target.convex(&ring);
+                            }
+                        }
                     }
                 }
             }

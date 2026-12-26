@@ -105,6 +105,10 @@ pub struct Highrise {
     /// The hour that the sky was made for, and how bright the lamps were.
     hour: f32,
     lamps: [f32; 2],
+    /// Last fog parameters applied to the camera.
+    fog: Option<([u32; 3], u32)>,
+    /// Last moving-crowd state built into `crowds[0]`.
+    crowd_state: Option<(u32, [u32; 3], usize, usize)>,
 }
 
 fn smooth(from: f32, to: f32, at: f32) -> f32 {
@@ -226,6 +230,8 @@ impl Highrise {
             heaven: None,
             hour: -1.0,
             lamps: [-1.0; 2],
+            fog: None,
+            crowd_state: None,
         }
     }
 
@@ -259,6 +265,8 @@ impl Highrise {
         }
         self.built = None;
         self.hour = -1.0;
+        self.fog = None;
+        self.crowd_state = None;
     }
 
     fn spawn(
@@ -366,36 +374,53 @@ impl Highrise {
         self.built = Some((plan.clone(), places));
     }
 
-    /// Shows the building as it is now, for an eye at `eye`, and says how light it is outside.
-    pub fn show(&mut self, world: &mut World, tower: &Elevators, eye: Vec3, eyes: Entity) -> Air {
+    /// Shows the building as it is now, for an eye at `eye`, and says how light it is outside
+    /// and whether anything changed on the stage.
+    pub fn show(
+        &mut self,
+        world: &mut World,
+        tower: &Elevators,
+        eye: Vec3,
+        eyes: Entity,
+    ) -> (Air, bool) {
         let house = &tower.house;
         let plan = &house.plan;
         let places = house.dials.places;
+        let mut changed = false;
         if self
             .built
             .as_ref()
             .is_none_or(|(old, held)| old != plan || *held != places)
         {
             self.build(world, plan, places);
+            changed = true;
         }
         let hour = (house.clock / 3600.0) as f32 % 24.0;
-        self.weather(world, hour, eye);
+        changed |= self.weather(world, hour, eye);
         let mist = sky(Vec3::new(0.0, 0.03, -1.0), hour) * 0.92;
         let clear = tower.distance().0 + 60.0;
-        world.entity_mut(eyes).insert(DistanceFog {
-            color: Color::linear_rgb(mist.x, mist.y, mist.z),
-            // The building itself stays clear, from however far away.
-            falloff: FogFalloff::Linear {
-                start: clear,
-                end: clear + 520.0,
-            },
-            ..Default::default()
-        });
-        self.light(world, tower, hour);
-        self.haul(world, tower);
-        self.open(world, tower);
-        self.signal(world, tower, eye);
-        self.populate(world, tower, eye, hour);
+        let fog_key = (
+            [mist.x.to_bits(), mist.y.to_bits(), mist.z.to_bits()],
+            clear.to_bits(),
+        );
+        if self.fog != Some(fog_key) {
+            self.fog = Some(fog_key);
+            world.entity_mut(eyes).insert(DistanceFog {
+                color: Color::linear_rgb(mist.x, mist.y, mist.z),
+                // The building itself stays clear, from however far away.
+                falloff: FogFalloff::Linear {
+                    start: clear,
+                    end: clear + 520.0,
+                },
+                ..Default::default()
+            });
+            changed = true;
+        }
+        changed |= self.light(world, tower, hour);
+        changed |= self.haul(world, tower);
+        changed |= self.open(world, tower);
+        changed |= self.signal(world, tower, eye);
+        changed |= self.populate(world, tower, eye, hour);
         if self.painted != self.paints.len() {
             // A color that nothing had before.
             self.painted = self.paints.len();
@@ -410,6 +435,7 @@ impl Highrise {
             for paint in self.materials() {
                 let _ = all.get_mut(&paint);
             }
+            changed = true;
         }
         let (far, inside) = tower.distance();
         let from = sun(hour);
@@ -420,7 +446,7 @@ impl Highrise {
             Some(_) => [0.1, 60.0],
             None => [(far - 24.0).max(0.1), far + 34.0],
         };
-        if high > 0.0 {
+        let air = if high > 0.0 {
             let color = Vec3::new(1.0, 0.95, 0.88).lerp(Vec3::new(1.0, 0.5, 0.24), warm);
             Air {
                 sun: from,
@@ -435,7 +461,8 @@ impl Highrise {
                 lux: 130.0 + 200.0 * smooth(0.0, -0.3, high),
                 reach,
             }
-        }
+        };
+        (air, changed)
     }
 
     fn materials(&self) -> Vec<Handle<StandardMaterial>> {
@@ -452,29 +479,35 @@ impl Highrise {
     }
 
     /// The sky and how bright lamps look against the light outside.
-    fn weather(&mut self, world: &mut World, hour: f32, eye: Vec3) {
+    fn weather(&mut self, world: &mut World, hour: f32, eye: Vec3) -> bool {
+        let mut changed = false;
         if let Some(heaven) = &self.heaven
             && let Some(mut place) = world.get_mut::<Transform>(heaven.entity)
         {
-            place.translation = eye.with_y(0.0);
+            let target = eye.with_y(0.0);
+            if place.translation != target {
+                place.translation = target;
+                changed = true;
+            }
         }
         let off = (hour - self.hour + 12.0).rem_euclid(24.0) - 12.0;
         if off.abs() < 0.03 {
-            return;
+            return changed;
         }
         self.hour = hour;
         let (day, _) = daylight(hour);
         if let Some(heaven) = &self.heaven {
-            let mut meshes = world.resource_mut::<Assets<Mesh>>();
-            if let Some(mut mesh) = meshes.get_mut(&heaven.mesh) {
-                *mesh = dome(hour);
-            }
+            let _ = world
+                .resource_mut::<Assets<Mesh>>()
+                .insert(&heaven.mesh, dome(hour));
         }
         self.sky.intensity = 30.0 + 700.0 * day;
+        true
     }
 
     /// Switches the lamps, in rooms with somebody in them who needs light.
-    fn light(&mut self, world: &mut World, tower: &Elevators, hour: f32) {
+    fn light(&mut self, world: &mut World, tower: &Elevators, hour: f32) -> bool {
+        let mut changed = false;
         let house = &tower.house;
         let (day, _) = daylight(hour);
         let night = 1.0 - day;
@@ -486,6 +519,7 @@ impl Highrise {
         let bright = 0.34 + 0.66 * night;
         if (self.lamps[0] - bright).abs() > 0.01 || self.lamps[1] != power {
             self.lamps = [bright, power];
+            changed = true;
             let mut all = world.resource_mut::<Assets<StandardMaterial>>();
             let mut set = |paint: &Handle<StandardMaterial>, color: [f32; 3], share: f32| {
                 if let Some(mut paint) = all.get_mut(paint) {
@@ -547,23 +581,27 @@ impl Highrise {
                     *glow = next;
                     let paint = MeshMaterial3d(self.rooms[next as usize].clone());
                     world.entity_mut(*entity).insert(paint);
+                    changed = true;
                 }
             }
         }
+        changed
     }
 
     /// Moves cars, weights, ropes and pulleys.
-    fn haul(&mut self, world: &mut World, tower: &Elevators) {
+    fn haul(&mut self, world: &mut World, tower: &Elevators) -> bool {
         let house = &tower.house;
         let plan = &house.plan;
         let places = house.dials.places;
         let z = middle(places);
         let roof = plan.roof();
+        let mut changed = false;
         let mut put = |entity: Entity, place: Transform| {
             if let Some(mut now) = world.get_mut::<Transform>(entity)
                 && *now != place
             {
                 *now = place;
+                changed = true;
             }
         };
         for (k, car) in self.cars.iter().enumerate() {
@@ -613,9 +651,10 @@ impl Highrise {
                 );
             }
         }
+        changed
     }
 
-    fn open(&mut self, world: &mut World, tower: &Elevators) {
+    fn open(&mut self, world: &mut World, tower: &Elevators) -> bool {
         let house = &tower.house;
         let plan = &house.plan;
         let places = house.dials.places;
@@ -625,10 +664,10 @@ impl Highrise {
         }
         let hash = hash.finish() | 1;
         let Some([frames, panes]) = &self.doors else {
-            return;
+            return false;
         };
         if hash == self.seen[0] {
-            return;
+            return false;
         }
         self.seen[0] = hash;
         let [own, hall] = shell::tracks(places);
@@ -654,14 +693,13 @@ impl Highrise {
         }
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         for (part, skin) in [(frames, skin), (panes, glass)] {
-            if let Some(mut mesh) = meshes.get_mut(&part.mesh) {
-                *mesh = skin.mesh();
-            }
+            let _ = meshes.insert(&part.mesh, skin.mesh());
         }
+        true
     }
 
     /// Call buttons, lanterns, and where every car is.
-    fn signal(&mut self, world: &mut World, tower: &Elevators, eye: Vec3) {
+    fn signal(&mut self, world: &mut World, tower: &Elevators, eye: Vec3) -> bool {
         let house = &tower.house;
         let plan = &house.plan;
         let (far, inside) = tower.distance();
@@ -692,9 +730,11 @@ impl Highrise {
             pair.map(|call| call.is_some()).hash(&mut hash);
         }
         let hash = hash.finish() | 1;
-        let Some(part) = &self.signals else { return };
+        let Some(part) = &self.signals else {
+            return false;
+        };
         if hash == self.seen[1] {
-            return;
+            return false;
         }
         self.seen[1] = hash;
         const DIM: u32 = 0x4a5058;
@@ -785,17 +825,29 @@ impl Highrise {
                 skin.number(&label(floor), spot - Vec3::Z * 0.004, size * 1.2, ink, -1.0);
             }
         }
-        if let Some(mut mesh) = world.resource_mut::<Assets<Mesh>>().get_mut(&part.mesh) {
-            *mesh = if skin.is_empty() {
-                nothing()
-            } else {
-                skin.mesh()
-            };
-        }
+        let mesh = if skin.is_empty() {
+            nothing()
+        } else {
+            skin.mesh()
+        };
+        let _ = world
+            .resource_mut::<Assets<Mesh>>()
+            .insert(&part.mesh, mesh);
+        true
     }
 
-    fn populate(&mut self, world: &mut World, tower: &Elevators, eye: Vec3, hour: f32) {
+    fn populate(&mut self, world: &mut World, tower: &Elevators, eye: Vec3, hour: f32) -> bool {
         let house = &tower.house;
+        let key = (
+            tower.time.to_bits(),
+            [eye.x.to_bits(), eye.y.to_bits(), eye.z.to_bits()],
+            house.people.len(),
+            tower.bags().len(),
+        );
+        if self.crowd_state == Some(key) {
+            return false;
+        }
+        self.crowd_state = Some(key);
         let plan = &house.plan;
         let night = !(6.0..22.5).contains(&hour);
         let lit = |floor: usize, side: usize| {
@@ -857,7 +909,7 @@ impl Highrise {
             }
         }
         let Some([busy, idle]) = &self.crowds else {
-            return;
+            return false;
         };
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let mut fill = |part: &Part, all: &[Figure], paints: &mut Paints, bags: bool| {
@@ -871,13 +923,12 @@ impl Highrise {
                     people::suitcase(&mut skin, at, axes, who, Some(0.6));
                 }
             }
-            if let Some(mut mesh) = meshes.get_mut(&part.mesh) {
-                *mesh = if skin.is_empty() {
-                    nothing()
-                } else {
-                    skin.mesh()
-                };
-            }
+            let mesh = if skin.is_empty() {
+                nothing()
+            } else {
+                skin.mesh()
+            };
+            let _ = meshes.insert(&part.mesh, mesh);
         };
         fill(busy, &moving, &mut self.paints, true);
         let hash = hash.finish() | 1;
@@ -886,6 +937,7 @@ impl Highrise {
             self.settled = tower.time;
             fill(idle, &still, &mut self.paints, false);
         }
+        true
     }
 }
 

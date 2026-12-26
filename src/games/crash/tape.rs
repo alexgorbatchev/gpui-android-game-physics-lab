@@ -1,6 +1,6 @@
 //! Everything that happened of late, moment by moment, to go back to and look at.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::Arc};
 
 use bevy::math::{Quat, Vec3};
 
@@ -15,8 +15,8 @@ pub struct Moment {
     pub clock: f32,
     pub seen: f32,
     pub cars: Vec<Shot>,
-    /// Where every body was.
-    pub bodies: Vec<(Vec3, Quat)>,
+    /// Where every body was. Shared across moments while rigid bodies do not move.
+    pub bodies: Arc<Vec<(Vec3, Quat)>>,
     /// Where the hook of a winch was.
     pub hook: Vec3,
     /// How many tire marks there were.

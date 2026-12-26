@@ -199,16 +199,44 @@ impl Moment {
 /// What is broken on a car. Shared by all moments between which it does not change.
 #[derive(Clone, Debug, Default)]
 pub struct Wear {
-    /// Bent for good, from 0 to 1, for each node.
-    pub bent: Vec<f32>,
-    /// How much of the windshield around each node is cracked.
-    pub cracked: Vec<f32>,
+    /// Bent for good, quantized 0..=255 for 0..=1, for each node.
+    bent: Vec<u8>,
+    /// How much of the windshield around each node is cracked (integer crack count).
+    cracked: Vec<u8>,
     /// Which panes are gone.
     pub gone: Vec<bool>,
     /// Which wheels are.
     pub lost: [bool; 4],
-    /// How far each beam gave, from 0 to 254, and 255 for one that broke.
+    /// How far each beam gave, from 0 to 254, and 255 for one that broke. Empty for light cars,
+    /// where X-Ray computes beam stretch directly from node positions on demand.
     pub flow: Vec<u8>,
+}
+
+impl Wear {
+    #[inline]
+    pub fn bent(&self, k: usize) -> f32 {
+        f32::from(self.bent[k]) * (1.0 / 255.0)
+    }
+
+    #[inline]
+    pub fn cracked(&self, k: usize) -> f32 {
+        f32::from(self.cracked[k])
+    }
+
+    #[inline]
+    pub fn bent_bytes(&self) -> &[u8] {
+        &self.bent
+    }
+
+    #[inline]
+    pub fn cracked_bytes(&self) -> &[u8] {
+        &self.cracked
+    }
+
+    #[inline]
+    fn pack_bent(v: f32) -> u8 {
+        (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+    }
 }
 
 /// A car at one moment, with all that it takes to draw it.
@@ -224,7 +252,8 @@ pub struct Shot {
 impl Shot {
     /// Whether it is more than scratched.
     pub fn hurt(&self) -> bool {
-        self.wear.bent.iter().any(|bent| *bent > 0.12)
+        const THRESH: u8 = 31; // > 0.12 * 255 = 30.6
+        self.wear.bent.iter().any(|&bent| bent >= THRESH)
     }
 }
 
@@ -340,12 +369,25 @@ const FLEX: f32 = 0.02;
 
 impl Car {
     pub fn new(make: Make, at: Vec3, turn: Quat) -> Self {
+        Self::build(make, at, turn, false)
+    }
+
+    /// One that is stiff but for its dents, which takes a small part of the work.
+    pub fn light(make: Make, at: Vec3, turn: Quat) -> Self {
+        Self::build(make, at, turn, true)
+    }
+
+    fn build(make: Make, at: Vec3, turn: Quat, is_light: bool) -> Self {
         let (lattice, figures) = (lattice(make), make.figures());
         let count = lattice.nodes.len();
         let mut car = Self {
             make,
-            soft: lattice.soft.clone(),
-            light: None,
+            soft: if is_light {
+                Soft::default()
+            } else {
+                lattice.soft.clone()
+            },
+            light: is_light.then(|| Box::new(Light::new(make))),
             wheels: [Wheel {
                 rate: 0.0,
                 roll: 0.0,
@@ -368,11 +410,15 @@ impl Car {
             runs: true,
             drive: Drive::new(make),
             wear: Arc::new(Wear {
-                bent: vec![0.0; count],
-                cracked: vec![0.0; count],
+                bent: vec![0; count],
+                cracked: vec![0; count],
                 gone: vec![false; lattice.panes.len()],
                 lost: [false; 4],
-                flow: vec![0; lattice.kinds.len()],
+                flow: if is_light {
+                    Vec::new()
+                } else {
+                    vec![0; lattice.kinds.len()]
+                },
             }),
             health: Health::default(),
             asleep: false,
@@ -395,7 +441,7 @@ impl Car {
             .nodes
             .iter()
             .enumerate()
-            .map(|(k, node)| node.at.z / car.soft.light(k))
+            .map(|(k, node)| node.at.z / lattice.soft.light(k))
             .sum::<f32>()
             / lattice.mass;
         let front = (middle - figures.hubs[2].z) / figures.long();
@@ -407,18 +453,11 @@ impl Car {
 
             wheel.load = sprung * 9.81 * share / ((top.y - low.y) / wheel.first);
         }
-        for (k, node) in lattice.nodes.iter().enumerate() {
-            car.soft.put(k, at + turn * node.at);
+        if !is_light {
+            for (k, node) in lattice.nodes.iter().enumerate() {
+                car.soft.put(k, at + turn * node.at);
+            }
         }
-        car.moment = Arc::new(car.now());
-        car
-    }
-
-    /// One that is stiff but for its dents, which takes a small part of the work.
-    pub fn light(make: Make, at: Vec3, turn: Quat) -> Self {
-        let mut car = Self::new(make, at, turn);
-        car.soft = Soft::default();
-        car.light = Some(Box::new(Light::new(make)));
         car.moment = Arc::new(car.now());
         car
     }
@@ -872,7 +911,7 @@ impl Car {
             let cuts = lattice.arches[k].iter().any(|&node| {
                 let node = usize::from(node);
                 let off = back * (self.node(node) - hub);
-                self.wear.bent[node] > 0.08
+                self.wear.bent(node) > 0.08
                     && (self.light.is_some() || self.soft.light(node) > 0.0)
                     && off.x.abs() < tread * 0.9
                     && off.y.hypot(off.z) < tire - 0.015
@@ -938,7 +977,7 @@ impl Car {
             let beam = self.soft.beams[k as usize];
             if beam.laminated {
                 for end in [beam.a, beam.b] {
-                    wear.cracked[end as usize] += 1.0;
+                    wear.cracked[end as usize] = wear.cracked[end as usize].saturating_add(1);
                     let (at, velocity) =
                         (self.soft.at(end as usize), self.soft.velocity(end as usize));
                     if self.bits.len() < 40 {
@@ -965,13 +1004,13 @@ impl Car {
             let bent = (flow * 0.32).min(1.0);
             // A lamp breaks once what is around it is bent this much.
             let lamp = Lattice::LAMPS;
-            if lattice.lamps[k] != Finish::Paint && wear.bent[k] < lamp && bent >= lamp {
+            if lattice.lamps[k] != Finish::Paint && wear.bent(k) < lamp && bent >= lamp {
                 let (at, velocity) = (self.soft.at(k), self.soft.velocity(k));
                 self.bits.extend([(at, velocity, lattice.lamps[k]); 14]);
             }
-            wear.bent[k] = bent;
+            wear.bent[k] = Wear::pack_bent(bent);
         }
-        self.leaks = health::radiator(self.make, &wear.bent);
+        self.leaks = health::radiator(self.make, wear.bent_bytes());
         self.health.room = self.room();
     }
 
@@ -986,26 +1025,27 @@ impl Car {
         if !std::mem::take(&mut light.dented) {
             return;
         }
-        light.shape = Arc::new(light.nodes.iter().map(|&at| Moment::pack(at)).collect());
+        let packed: Vec<[i16; 3]> = light.nodes.iter().map(|&at| Moment::pack(at)).collect();
+        if *light.shape == packed {
+            return;
+        }
+        light.shape = Arc::new(packed);
         let lattice = lattice(self.make);
-        let bent = light.bent();
-        for (k, &bent) in bent.iter().enumerate() {
+        let bent: Vec<u8> = light.bent().into_iter().map(Wear::pack_bent).collect();
+        for (k, &packed_bent) in bent.iter().enumerate() {
+            let bent_val = f32::from(packed_bent) * (1.0 / 255.0);
             let lamp = Lattice::LAMPS;
-            if lattice.lamps[k] != Finish::Paint && self.wear.bent[k] < lamp && bent >= lamp {
+            if lattice.lamps[k] != Finish::Paint && self.wear.bent(k) < lamp && bent_val >= lamp {
                 let bit = (self.node(k), self.pace(k), lattice.lamps[k]);
                 self.bits.extend([bit; 14]);
             }
         }
-        let flow = lattice.soft.beams.iter().map(|beam| {
-            let ends = [beam.a, beam.b].map(|k| self.light_node(k as usize));
-            let off = ends[0].distance(ends[1]) / beam.first - 1.0;
-            (off.abs() * 254.0).min(254.0) as u8
-        });
-        let flow = flow.collect();
-        let wear = Arc::make_mut(&mut self.wear);
-        (wear.bent, wear.flow) = (bent, flow);
+        if self.wear.bent != bent {
+            let wear = Arc::make_mut(&mut self.wear);
+            wear.bent = bent;
+        }
         self.shatter(&[]);
-        self.leaks = health::radiator(self.make, &self.wear.bent);
+        self.leaks = health::radiator(self.make, self.wear.bent_bytes());
         self.health.room = self.room();
     }
 
@@ -1018,12 +1058,6 @@ impl Car {
         }
     }
 
-    fn light_node(&self, k: usize) -> Vec3 {
-        self.light
-            .as_ref()
-            .map_or(Vec3::ZERO, |light| light.nodes[k])
-    }
-
     /// Breaks panes that are bent, or whose beams broke. Hardened glass goes all at once.
     fn shatter(&mut self, broken: &[u32]) {
         let lattice = self.lattice();
@@ -1033,7 +1067,7 @@ impl Car {
             }
             let ((at, turn), off) = pane.fit(lattice, |k| self.node(k), self.guess(k));
             self.fits[k] = turn;
-            let whole = self.wear.cracked[usize::from(pane.nodes[0])] < 0.5;
+            let whole = self.wear.cracked[usize::from(pane.nodes[0])] == 0;
             if pane.laminated {
                 if off > FLAWS && whole {
                     // It gives way where it is furthest out of shape.
@@ -1046,7 +1080,7 @@ impl Car {
                             None => self.soft.at(node),
                         };
                         if from.distance(to) > FLAWS * 0.5 {
-                            wear.cracked[node] += 1.0;
+                            wear.cracked[node] = wear.cracked[node].saturating_add(1);
                         }
                     }
                 }

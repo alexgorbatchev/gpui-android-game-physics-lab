@@ -78,51 +78,86 @@ impl Gpu {
     }
 }
 
+/// Reusable staging buffer for copying rendered 3D textures back to CPU memory.
+#[derive(Default)]
+pub struct Readback {
+    staging: Option<(wgpu::Buffer, u64)>,
+}
+
+impl Readback {
+    /// Copies `texture` to memory and wraps it as an image GPUI can paint. It blocks until
+    /// the GPU has finished the frame.
+    pub fn copy(&mut self, gpu: &Gpu, texture: &wgpu::Texture) -> anyhow::Result<Arc<RenderImage>> {
+        let size = texture.size();
+        let row = size.width * 4;
+        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let needed = u64::from(padded) * u64::from(size.height);
+        let buffer = match &mut self.staging {
+            Some((buf, cap)) if *cap >= needed => buf,
+            slot => {
+                let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("read back"),
+                    size: needed,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                &slot.insert((buf, needed)).0
+            }
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        let (send, receive) = std::sync::mpsc::channel();
+        let slice = buffer.slice(..needed);
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = send.send(result);
+        });
+        gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+        let map_result = receive.recv()?;
+        if let Err(err) = map_result {
+            buffer.unmap();
+            return Err(err.into());
+        }
+        let mut pixels = vec![0u8; (row * size.height) as usize];
+        {
+            let mapped = slice.get_mapped_range()?;
+            let row = row as usize;
+            let padded = padded as usize;
+            for (src_line, dst_line) in mapped
+                .chunks_exact(padded)
+                .zip(pixels.chunks_exact_mut(row))
+            {
+                // GPUI's images are BGRA.
+                for (src, dst) in src_line[..row]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(dst_line.as_chunks_mut::<4>().0.iter_mut())
+                {
+                    *dst = [src[2], src[1], src[0], 255];
+                }
+            }
+        }
+        buffer.unmap();
+        let image = image::RgbaImage::from_raw(size.width, size.height, pixels)
+            .ok_or_else(|| anyhow::anyhow!("the frame has the wrong size"))?;
+        Ok(Arc::new(RenderImage::new([image::Frame::new(image)])))
+    }
+}
+
 /// Copies `texture` to memory and wraps it as an image GPUI can paint. It blocks until
 /// the GPU has finished the frame.
 pub fn read_back(gpu: &Gpu, texture: &wgpu::Texture) -> anyhow::Result<Arc<RenderImage>> {
-    let size = texture.size();
-    let row = size.width * 4;
-    let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("read back"),
-        size: u64::from(padded) * u64::from(size.height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: None,
-            },
-        },
-        size,
-    );
-    gpu.queue.submit([encoder.finish()]);
-    let (send, receive) = std::sync::mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            let _ = send.send(result);
-        });
-    gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
-    receive.recv()??;
-    let mut pixels = Vec::with_capacity((row * size.height) as usize);
-    {
-        let mapped = buffer.slice(..).get_mapped_range()?;
-        for line in mapped.chunks_exact(padded as usize) {
-            // GPUI's images are BGRA.
-            for pixel in line[..row as usize].as_chunks::<4>().0 {
-                pixels.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
-            }
-        }
-    }
-    let image = image::RgbaImage::from_raw(size.width, size.height, pixels)
-        .ok_or_else(|| anyhow::anyhow!("the frame has the wrong size"))?;
-    Ok(Arc::new(RenderImage::new([image::Frame::new(image)])))
+    Readback::default().copy(gpu, texture)
 }

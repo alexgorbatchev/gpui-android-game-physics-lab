@@ -283,11 +283,12 @@ impl Semi {
         world.spawn((light, from, ChildOf(part)));
     }
 
-    /// Puts wheels where they are now and lights the lamps.
-    pub fn follow(&mut self, world: &mut World, sim: &Sim) {
+    /// Puts wheels where they are now and lights the lamps. Returns whether anything changed.
+    pub fn follow(&mut self, world: &mut World, sim: &Sim) -> bool {
         let Some(look) = sim.game.as_ref().and_then(|game| game.semi()) else {
-            return;
+            return false;
         };
+        let mut changed = false;
         let bodies = [look.tractor, look.trailer].map(|body| sim.shown(body));
         for (&wheel, tire) in self.wheels.iter().zip(&look.tires) {
             let (at, turn) = bodies[usize::from(tire.trailer)];
@@ -297,6 +298,7 @@ impl Semi {
                 && *now != pose
             {
                 *now = pose;
+                changed = true;
             }
         }
         for (k, on) in [look.braking, look.backing].into_iter().enumerate() {
@@ -306,8 +308,10 @@ impl Semi {
                 *lit = on;
                 let finish = self.lamps[k][usize::from(on)].clone();
                 world.entity_mut(*lamp).insert(MeshMaterial3d(finish));
+                changed = true;
             }
         }
+        changed
     }
 }
 

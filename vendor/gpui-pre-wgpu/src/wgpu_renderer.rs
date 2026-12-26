@@ -194,6 +194,7 @@ struct WgpuResources {
     instance_data: InstanceData,
     path_intermediate_texture: Option<wgpu::Texture>,
     path_intermediate_view: Option<wgpu::TextureView>,
+    path_intermediate_bind_group: Option<wgpu::BindGroup>,
     path_msaa_texture: Option<wgpu::Texture>,
     path_msaa_view: Option<wgpu::TextureView>,
 }
@@ -207,6 +208,7 @@ impl WgpuResources {
     fn invalidate_intermediate_textures(&mut self) {
         self.path_intermediate_texture = None;
         self.path_intermediate_view = None;
+        self.path_intermediate_bind_group = None;
         self.path_msaa_texture = None;
         self.path_msaa_view = None;
     }
@@ -229,6 +231,8 @@ struct WgpuRendererCore {
     max_texture_size: u32,
     underlay: Option<crate::underlay::UnderlayPipeline>,
     timer: Option<crate::GpuTimer>,
+    /// Consecutive frames drawn with no GPUI paths; releases path intermediate/MSAA VRAM when idle.
+    frames_without_paths: u32,
 }
 
 /// GPU resources of a windowed renderer. A surface is only ever configured against the
@@ -1350,6 +1354,7 @@ impl WgpuRendererCore {
                 instance_data,
                 path_intermediate_texture: None,
                 path_intermediate_view: None,
+                path_intermediate_bind_group: None,
                 path_msaa_texture: None,
                 path_msaa_view: None,
             },
@@ -1368,6 +1373,7 @@ impl WgpuRendererCore {
             max_texture_size,
             underlay: None,
             timer,
+            frames_without_paths: 0,
         }
     }
 
@@ -1399,8 +1405,25 @@ impl WgpuRendererCore {
 
         let (texture, view) =
             Self::create_path_intermediate(&resources.device, format, width, height);
+        let bind_group = resources
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("path_intermediate_texture_bind_group"),
+                layout: &resources.bind_group_layouts.texture,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&resources.atlas_sampler),
+                    },
+                ],
+            });
         resources.path_intermediate_texture = Some(texture);
         resources.path_intermediate_view = Some(view);
+        resources.path_intermediate_bind_group = Some(bind_group);
 
         let (path_msaa_texture, path_msaa_view) = Self::create_msaa_if_needed(
             &resources.device,
@@ -1435,7 +1458,23 @@ impl WgpuRendererCore {
         );
 
         self.atlas.before_frame();
-        self.ensure_intermediate_textures(size);
+        if scene.paths.is_empty() {
+            self.frames_without_paths = self.frames_without_paths.saturating_add(1);
+            if self.frames_without_paths >= 60
+                && self.resources.path_intermediate_texture.is_some()
+            {
+                if let Some(ref texture) = self.resources.path_intermediate_texture {
+                    texture.destroy();
+                }
+                if let Some(ref texture) = self.resources.path_msaa_texture {
+                    texture.destroy();
+                }
+                self.resources.invalidate_intermediate_textures();
+            }
+        } else {
+            self.frames_without_paths = 0;
+            self.ensure_intermediate_textures(size);
+        }
 
         let gamma_params = GammaParams {
             gamma_ratios: self.rendering_params.gamma_ratios,
@@ -1826,20 +1865,19 @@ impl WgpuRendererCore {
             vec![PathSprite { bounds }]
         };
 
-        let Some(path_intermediate_view) = self.resources().path_intermediate_view.clone() else {
+        if self.resources().path_intermediate_bind_group.is_none() {
             return Ok(());
-        };
+        }
         let instances =
             self.write_instance_binding("path_sprites_bind_group", instance_offset, &sprites)?;
-        let texture = self.create_texture_bind_group(
-            "path_intermediate_texture_bind_group",
-            &path_intermediate_view,
-        );
         let resources = self.resources();
+        let Some(texture) = resources.path_intermediate_bind_group.as_ref() else {
+            return Ok(());
+        };
         pass.set_pipeline(&resources.pipelines.paths);
         pass.set_bind_group(0, &resources.globals_bind_group, &[]);
         pass.set_bind_group(1, &instances.bind_group, &[]);
-        pass.set_bind_group(2, &texture, &[]);
+        pass.set_bind_group(2, texture, &[]);
         pass.draw(
             0..4,
             instances.first_instance..instances.first_instance + sprites.len() as u32,

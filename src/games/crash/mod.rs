@@ -264,7 +264,7 @@ impl Crash {
             clock: 0.0,
             seen: 0.0,
             cars: cars.iter().map(Car::shot).collect(),
-            bodies,
+            bodies: Arc::new(bodies),
             laid: 0,
             hook: toy.hook(),
             speed: 0.0,
@@ -659,6 +659,47 @@ impl Crash {
         self.impact.is_some()
     }
 
+    /// Whether nothing in the crash scene is moving, animating, or being played back.
+    pub fn is_idle(&self) -> bool {
+        if self.tape.past.is_some_and(|past| past.plays) {
+            return false;
+        }
+        if self.tape.past.is_some() {
+            return true;
+        }
+        if !self.still
+            || self.held.is_some()
+            || self.lean() != Vec2::ZERO
+            || self.lag.length_squared() > 1e-6
+            || !self.cars.iter().all(|car| car.asleep)
+            || self
+                .leaks
+                .iter()
+                .any(|&(_, since)| self.clock - since < RUNS)
+        {
+            return false;
+        }
+        if self
+            .grains
+            .iter()
+            .any(|g| self.clock >= g.born && self.clock < g.born + g.life && g.flies(self.clock))
+        {
+            return false;
+        }
+        // Check toy activity: if a toy is active (not waiting/resting) or wide/beside is still
+        // easing, keep ticking.
+        let target_wide = f32::from(u8::from(self.toy.waits() && self.impact.is_none()));
+        if (self.wide - target_wide).abs() > 1e-3
+            || (self.beside + self.aim.way).length_squared() > 1e-5
+        {
+            return false;
+        }
+        match &self.toy {
+            Toy::None => true,
+            _ => self.toy.waits(),
+        }
+    }
+
     /// What to draw, `blend` of the way from the last step but one to the last.
     pub fn seen(&self, blend: f32) -> View<'_> {
         self.tape
@@ -772,6 +813,18 @@ impl Crash {
         for (body, at, turn) in self.toy.places() {
             bodies[body] = (at, turn);
         }
+        let bodies = match self.tape.last() {
+            Some(last)
+                if last.bodies.len() == bodies.len()
+                    && bodies.iter().zip(last.bodies.iter()).all(|(now, prev)| {
+                        now.0.distance_squared(prev.0) <= 4.0e-7
+                            && now.1.dot(prev.1).abs() >= 0.999_999
+                    }) =>
+            {
+                last.bodies.clone()
+            }
+            _ => Arc::new(bodies),
+        };
         let car = &self.cars[0];
         Moment {
             clock: self.clock,
@@ -792,13 +845,9 @@ impl Crash {
             return true;
         };
         let cars = now.cars.iter().zip(&last.cars);
-        let mut bodies = now.bodies.iter().zip(&last.bodies);
         cars.into_iter()
             .any(|(now, last)| !Arc::ptr_eq(&now.moment, &last.moment))
-            || now.bodies.len() != last.bodies.len()
-            || bodies.any(|(now, last)| {
-                now.0.distance_squared(last.0) > 4.0e-7 || now.1.dot(last.1).abs() < 0.999_999
-            })
+            || !Arc::ptr_eq(&now.bodies, &last.bodies)
             || self.grains.iter().any(|grain| grain.flies(self.clock))
     }
 

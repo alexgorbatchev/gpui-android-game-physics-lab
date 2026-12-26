@@ -116,7 +116,7 @@ impl Screen {
                 at += (pose.nodes[node] + own * (shard.middle - lattice.nodes[node].at)) * share;
                 let own = Vec4::from(own);
                 turn += if own.dot(turn) < 0.0 { -own } else { own } * share;
-                cracked += wear.cracked[node] * share;
+                cracked += wear.cracked(node) * share;
             }
             // What is not cracked yet stays where the whole of it is.
             let craze = smooth(0.0, 1.2, cracked);

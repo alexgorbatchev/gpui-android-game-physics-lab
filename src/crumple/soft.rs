@@ -799,13 +799,16 @@ impl Grid {
             for j in -1..=1 {
                 for k in -1..=1 {
                     let slot = Self::slot(x + i, y + j, z + k);
+                    let mut next = self.heads[slot];
+                    if next == u32::MAX {
+                        continue;
+                    }
                     // Two cells may share a slot.
                     if seen[..count].contains(&slot) {
                         continue;
                     }
                     seen[count] = slot;
                     count += 1;
-                    let mut next = self.heads[slot];
                     while next != u32::MAX {
                         found(next as usize);
                         next = self.next[next as usize];

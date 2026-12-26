@@ -33,15 +33,18 @@ pub struct Models {
 }
 
 impl Models {
-    /// Brings what is on the stage in line with what the game has now.
-    pub fn show(&mut self, world: &mut World, sim: &Sim) {
+    /// Brings what is on the stage in line with what the game has now. Returns whether anything
+    /// changed.
+    pub fn show(&mut self, world: &mut World, sim: &Sim) -> bool {
         let all = sim.game.as_ref().map_or(&[][..], |game| game.models());
+        let mut changed = false;
         for old in self.shown.drain(all.len().min(self.shown.len())..) {
             world.despawn(old.entity);
+            changed = true;
         }
         if all.is_empty() {
             self.meshes.clear();
-            return;
+            return changed;
         }
         if self.paints.is_empty() {
             self.paints = paints(world);
@@ -75,6 +78,7 @@ impl Models {
                     form: model.form.clone(),
                     paint: model.paint,
                 });
+                changed = true;
                 continue;
             };
             let entity = old.entity;
@@ -82,11 +86,13 @@ impl Models {
                 && *now != place
             {
                 *now = place;
+                changed = true;
             }
             if let Some(mut now) = world.get_mut::<Visibility>(entity)
                 && *now != seen
             {
                 *now = seen;
+                changed = true;
             }
             if old.paint != model.paint {
                 old.paint = model.paint;
@@ -97,17 +103,20 @@ impl Models {
                 } else {
                     entity.remove::<NotShadowCaster>();
                 }
+                changed = true;
             }
             if !Arc::ptr_eq(&old.form, &model.form) {
                 old.form = model.form.clone();
                 let mesh = Mesh3d(self.mesh(world, &model.form));
                 world.entity_mut(entity).insert(mesh);
+                changed = true;
             }
         }
         // The game keeps the forms that it may show again.
         let shown = &self.shown;
         self.meshes
             .retain(|(form, _)| shown.iter().any(|one| Arc::ptr_eq(&one.form, form)));
+        changed
     }
 
     fn mesh(&mut self, world: &mut World, form: &Arc<Form>) -> Handle<Mesh> {
@@ -120,7 +129,7 @@ impl Models {
         }
         let mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
+            RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, form.points.clone())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, form.normals.clone())

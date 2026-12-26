@@ -50,8 +50,8 @@ fn insets() -> (f32, f32) {
 
 impl Render for Lab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A phone stops drawing an app it has put away.
-        if window.is_window_active() || !cfg!(target_os = "android") {
+        // A phone stops drawing an app it has put away, and an idle scene waits for input.
+        if self.animates() && (window.is_window_active() || !cfg!(target_os = "android")) {
             window.request_animation_frame();
         }
         let (top, bottom) = insets();
@@ -303,6 +303,7 @@ impl Lab {
                     let lab = lab.clone();
                     move |value: f64, _: &mut Window, cx: &mut App| {
                         lab.update(cx, |lab, cx| {
+                            lab.wake();
                             lab.sim.scrub((value / steps) as f32);
                             cx.notify();
                         });
@@ -339,6 +340,7 @@ impl Lab {
             let lab = lab.clone();
             move |value: f64, _: &mut Window, cx: &mut App| {
                 lab.update(cx, |lab, cx| {
+                    lab.wake();
                     lab.sim.wind(Wind::To(value as f32));
                     cx.notify();
                 });
@@ -591,6 +593,7 @@ impl Lab {
                     let lab = lab.clone();
                     move |on, _, cx| {
                         lab.update(cx, |lab, cx| {
+                            lab.wake();
                             lab.tweak(reach, |tweaks| set(tweaks, on));
                             cx.notify();
                         });
@@ -853,6 +856,7 @@ pub fn update<T: ?Sized + 'static>(
     let lab = lab.clone();
     move |value, _, cx| {
         lab.update(cx, |lab, cx| {
+            lab.wake();
             act(lab, value);
             cx.notify();
         });
@@ -1069,6 +1073,7 @@ fn slider_row(
         let lab = lab.clone();
         move |value: f64, _: &mut Window, cx: &mut App| {
             lab.update(cx, |lab, cx| {
+                lab.wake();
                 lab.tweak(reach, |tweaks| set(tweaks, value as f32));
                 cx.notify();
             });
@@ -1153,6 +1158,8 @@ impl Lab {
         let typed = |lab: &mut Self, key: &str, down: bool, cx: &mut Context<Self>| {
             let game = lab.sim.game.as_mut();
             if game.is_some_and(|game| game.typed(key, down)) {
+                lab.wake();
+                cx.notify();
                 cx.stop_propagation();
             }
         };
@@ -1181,6 +1188,7 @@ fn scene(lab: Entity<Lab>) -> impl IntoElement {
             };
             let act = move |lab: &Entity<Lab>, cx: &mut App, act: &dyn Fn(&mut Lab)| {
                 lab.update(cx, |lab, cx| {
+                    lab.wake();
                     act(lab);
                     cx.notify();
                 });
