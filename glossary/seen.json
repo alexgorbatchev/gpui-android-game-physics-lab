@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "505269d48db6"
+    "src/scene.rs#pub fn name(self)": "ea79dd1203c7"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "f61e0997b3f4",
+    "src/scene.rs#pub fn engines(self)": "5c3082424cf8",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -462,11 +462,14 @@
     "src/stage/wreck/machine.rs#fn grenade(": "e870726301b0"
   },
   "S55": {
-    "src/games/side/car.rs": "b1c00f82ffd0",
+    "src/games/side/car.rs": "71ccd05e9b4f",
     "src/games/side/tumbler.rs": "07b48aa419dc"
   },
   "S56": {
     "src/games/side/factory.rs": "bc5585376d64"
+  },
+  "S57": {
+    "src/games/side/skijump.rs": "8fcc82cecc24"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"

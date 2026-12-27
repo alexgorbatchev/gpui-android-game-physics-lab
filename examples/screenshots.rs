@@ -2945,5 +2945,23 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("skijump", Rapier3d, Setup::SkiJump, 0, &[], 0.0),
+        still("skijump-air", Rapier3d, Setup::SkiJump, 0, &[2], 2.6),
+        still("skijump-hit", Rapier3d, Setup::SkiJump, 0, &[2], 4.2),
+        still("skijump-done", Rapier3d, Setup::SkiJump, 0, &[2], 12.0),
+        still("skijump-barn", Rapier3d, Setup::SkiJump, 1, &[2], 3.8),
+        still("skijump-box3d", Box3d, Setup::SkiJump, 0, &[2], 3.8),
+        still("skijump-avian", Avian3d, Setup::SkiJump, 0, &[2], 3.8),
+        shot("jumping", PHONE, Rapier3d, Setup::SkiJump, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let started = Cell::new(false);
+            film(driver, "jumping", 9.0, |lab, t| {
+                if !started.get() && t >= 0.4 {
+                    started.set(true);
+                    lab.sim.strike(2); // Drop in!
+                }
+            })
+        }),
     ]
 }

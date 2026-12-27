@@ -845,6 +845,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S57",
+    name: "Ski jump",
+    description:
+      "A side-view alpine jump ramp with an adjustable kicker lip over a valley of distance markers, stacked junker cars, wooden barns and explosive kegs. Pick a vehicle, set the lip angle, toggle the roof rocket and drop in; Boost fires the remaining thruster fuel in mid-air, and Slow turns on slow motion.",
+    adjustments: [
+      ["Lip", "Low, medium or steep changes the launch angle off the end of the ramp."],
+      ["Rocket", "Fires down the ramp and saves fuel for a mid-air boost."],
+      ["Valleys", "Junker valley, Barn buster and Mega jump scale up the drop and targets."],
+    ],
+    keywords: "game side scroller ski jump ramp rocket boost distance barn junkers kegs flight landing 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

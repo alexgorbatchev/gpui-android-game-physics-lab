@@ -569,13 +569,26 @@ impl SideCar {
         }
     }
 
-    /// Applies rocket thrust along the chassis's forward (+x) axis.
+    /// Applies rocket thrust coherently across the chassis and all still-attached parts/wheels.
     pub fn thrust(&self, field: &mut Field, accel: f32, dt: f32) {
         let (_, turn) = field.world.pose(self.chassis);
         let fwd = (turn * Vec3::X).with_z(0.0).normalize_or(Vec3::X);
         let dv = fwd * (accel * dt);
-        let vel = field.world.velocity(self.chassis) + dv;
-        field.world.push(self.chassis, vel.clamp_length_max(46.0));
+        let push = |field: &mut Field, body: usize| {
+            let vel = field.world.velocity(body) + dv;
+            field.world.push(body, vel.clamp_length_max(46.0));
+        };
+        push(field, self.chassis);
+        for part in &self.parts {
+            if !part.detached {
+                push(field, part.body);
+            }
+        }
+        for wheel in &self.wheels {
+            if !wheel.detached {
+                push(field, wheel.body);
+            }
+        }
     }
 
     /// Tracks impacts, flips, and break-apart parts for one step.
