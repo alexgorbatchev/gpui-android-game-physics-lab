@@ -3091,5 +3091,23 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("cliff", Rapier3d, Setup::Cliff, 0, &[], 0.0),
+        still("cliff-mid", Rapier3d, Setup::Cliff, 0, &[11, 1], 2.6),
+        still("cliff-done", Rapier3d, Setup::Cliff, 0, &[11, 1], 6.4),
+        still("cliff-chute", Rapier3d, Setup::Cliff, 1, &[12, 1], 2.6),
+        still("cliff-box3d", Box3d, Setup::Cliff, 0, &[11, 1], 2.6),
+        still("cliff-avian", Avian3d, Setup::Cliff, 0, &[11, 1], 2.6),
+        shot("cliffing", PHONE, Rapier3d, Setup::Cliff, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let launched = Cell::new(false);
+            film(driver, "cliffing", 9.0, |lab, t| {
+                if !launched.get() && t >= 0.4 {
+                    launched.set(true);
+                    lab.sim.strike(11); // Fast
+                    lab.sim.strike(1); // Launch
+                }
+            })
+        }),
     ]
 }

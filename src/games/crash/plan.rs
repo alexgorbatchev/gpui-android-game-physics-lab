@@ -9,8 +9,8 @@ use super::{
     bomb::{self, Bomb, ROUND},
     road,
     toys::{
-        Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Press, Rush, Stack, Tool, Toy,
-        WEIGHT, Winch,
+        Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
+        Toy, WEIGHT, Winch,
     },
 };
 use crate::{
@@ -31,6 +31,7 @@ pub enum Stand {
     Stack,
     Pileup,
     Grenade,
+    Cliff(CliffKind),
     Street,
     Wall,
     Pole,
@@ -47,6 +48,14 @@ pub enum Under {
     Ground,
     Car,
     Posts,
+}
+
+/// Which realistic side-view cliff course is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliffKind {
+    Terraces,
+    Chute,
+    Ramp,
 }
 
 impl Stand {
@@ -67,6 +76,11 @@ impl Stand {
             Scene::Stack => Self::Stack,
             Scene::Pileup => Self::Pileup,
             Scene::Grenade => Self::Grenade,
+            Scene::Cliff => pick(&[
+                Self::Cliff(CliffKind::Terraces),
+                Self::Cliff(CliffKind::Chute),
+                Self::Cliff(CliffKind::Ramp),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -95,7 +109,12 @@ impl Stand {
 
     /// Whether the cars must come apart, which light ones do not.
     pub fn tears(self) -> bool {
-        matches!(self, Self::Winch | Self::Grenade)
+        matches!(self, Self::Winch | Self::Grenade | Self::Cliff(_))
+    }
+
+    /// Whether the scene runs as a 2.5D side-scroller camera along the z-y plane.
+    pub fn side_view(self) -> bool {
+        matches!(self, Self::Cliff(_))
     }
 }
 
@@ -103,6 +122,7 @@ impl Stand {
 pub fn names(scene: Scene) -> &'static [&'static str] {
     match scene {
         Scene::Drop => &["On the ground", "On another car", "On bollards"],
+        Scene::Cliff => &["Stepped cliff", "Container chute", "Sky ramp"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -128,6 +148,7 @@ pub enum Prop {
     Pole,
     Ramp,
     Deck,
+    Cliff,
     Container,
     Barrel,
     Tire,
@@ -314,11 +335,38 @@ impl Plan {
     }
 
     fn tires(&mut self, x: f32, z: f32, count: usize) {
+        self.tires_at(x, 0.0, z, count);
+    }
+
+    fn tires_at(&mut self, x: f32, y: f32, z: f32, count: usize) {
         for k in 0..count {
             let flat = Quat::from_rotation_z(FRAC_PI_2);
-            let at = vec3(x, 0.11 + k as f32 * 0.221, z);
+            let at = vec3(x, y + 0.11 + k as f32 * 0.221, z);
             self.add(Prop::Tire, Shape::Wheel(0.11, 0.33), at, flat);
         }
+    }
+
+    /// Solid concrete quarry terrace extending from the ground (`y = 0`) up to `top_y`.
+    fn cliff(&mut self, z_from: f32, z_to: f32, top_y: f32, wide: f32) -> usize {
+        let half_y = top_y * 0.5;
+        let half_z = (z_to - z_from) * 0.5;
+        let z = (z_from + z_to) * 0.5;
+        self.add(
+            Prop::Cliff,
+            Shape::Cuboid(vec3(wide, half_y, half_z)),
+            vec3(0.0, half_y, z),
+            Quat::IDENTITY,
+        )
+    }
+
+    /// Wooden shipping crate resting on height `y`.
+    fn crate_at(&mut self, x: f32, y: f32, z: f32, half: f32, yaw: f32) {
+        self.add(
+            Prop::Crate,
+            Shape::Cuboid(Vec3::splat(half)),
+            vec3(x, y + half, z),
+            Quat::from_rotation_y(yaw),
+        );
     }
 
     /// A wall of barrels, six at the bottom.
@@ -367,6 +415,7 @@ impl Stand {
         use Make::{Sedan, Suv, Van};
         match self {
             Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
+            Self::Cliff(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -615,6 +664,112 @@ fn lay(stand: Stand, make: Make) -> Plan {
             let body = plan.add(Prop::Grenade, shape, Vec3::Y, Quat::IDENTITY);
             plan.toy = Toy::Bomb(Bomb::new(body));
             bomb::yard(&mut plan);
+        }
+        Stand::Cliff(kind) => {
+            plan.cars.clear();
+            plan.toy = Toy::Launch(Launch::new());
+            // Rear concrete safety curb along the far side of the demolition lane (+x).
+            for k in 0..22 {
+                let z = -10.0 + k as f32 * 4.5;
+                plan.block(Prop::Concrete, 4.7, z, vec3(0.32, 0.55, 2.2), 0.0);
+            }
+            match kind {
+                CliffKind::Terraces => {
+                    // Towering concrete launch cliff + three stepped quarry terraces.
+                    let top = 14.0;
+                    plan.cliff(-14.0, 4.0, top, 4.2);
+                    plan.car(0.0, top, -0.5, 0.0);
+
+                    // Terrace 1 (y = 10.0) with kicker lip, oil drums & crates.
+                    plan.cliff(8.5, 19.0, 10.0, 4.1);
+                    plan.ramp(0.0, 15.0, (4.2, 10.0, 1.05), 3.6);
+                    for &(x, z) in &[(-0.7, 10.9), (0.0, 11.7), (0.7, 12.5)] {
+                        plan.barrel(x, 10.0, z);
+                    }
+                    plan.crate_at(-0.4, 10.0, 13.2, 0.45, 0.1);
+                    plan.crate_at(0.55, 10.0, 13.4, 0.45, -0.15);
+
+                    // Terrace 2 (y = 6.0) with kicker lip, tire stack & barrels.
+                    plan.cliff(24.0, 35.0, 6.0, 4.1);
+                    plan.ramp(0.0, 31.0, (4.2, 6.0, 1.0), 3.6);
+                    plan.tires_at(-0.8, 6.0, 26.8, 4);
+                    plan.tires_at(0.8, 6.0, 26.8, 4);
+                    for &(x, z) in &[(-0.4, 29.0), (0.4, 29.0)] {
+                        plan.barrel(x, 6.0, z);
+                    }
+
+                    // Terrace 3 (y = 2.6) with stacked crates & barrels.
+                    plan.cliff(40.5, 50.5, 2.6, 4.1);
+                    for &(x, z) in &[(-0.6, 42.9), (0.0, 43.7), (0.6, 44.5)] {
+                        plan.barrel(x, 2.6, z);
+                    }
+                    plan.crate_at(0.0, 2.6, 46.5, 0.48, 0.05);
+                    plan.crate_at(0.0, 3.56, 46.5, 0.48, -0.1);
+
+                    // Asphalt landing zone: parked Sedan & Van before a corrugated container wall.
+                    plan.car(0.0, 0.0, 58.0, FRAC_PI_2);
+                    plan.car(0.0, 0.0, 64.5, PI);
+                    plan.stack(0.0, 53.5);
+                    plan.block(Prop::Container, 0.0, 73.0, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 77.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                CliffKind::Chute => {
+                    // Steep industrial demolition chute with angled shipping containers & bollards.
+                    let top = 15.5;
+                    plan.cliff(-14.0, 4.0, top, 4.2);
+                    plan.car(0.0, top, -0.5, 0.0);
+
+                    // Concrete ledges + tilted steel container baffles stepping down.
+                    plan.cliff(8.5, 18.0, 11.2, 4.1);
+                    plan.add(
+                        Prop::Container,
+                        Shape::Cuboid(vec3(3.8, 1.15, 2.6)),
+                        vec3(0.0, 12.2, 13.5),
+                        Quat::from_rotation_x(0.24),
+                    );
+                    plan.cliff(23.0, 33.0, 7.0, 4.1);
+                    plan.add(
+                        Prop::Container,
+                        Shape::Cuboid(vec3(3.8, 1.15, 2.8)),
+                        vec3(0.0, 8.0, 28.0),
+                        Quat::from_rotation_x(-0.22),
+                    );
+                    plan.cliff(38.0, 48.0, 3.2, 4.1);
+                    for &(x, z) in &[(-0.7, 41.0), (0.7, 41.0), (0.0, 43.5)] {
+                        plan.barrel(x, 3.2, z);
+                    }
+                    plan.crate_at(-0.5, 3.2, 45.5, 0.48, 0.1);
+                    plan.crate_at(0.5, 3.2, 45.5, 0.48, -0.1);
+                    plan.pole(0.0, 52.5);
+                    plan.car(0.0, 0.0, 59.0, FRAC_PI_2);
+                    plan.car(0.0, 0.0, 66.0, PI);
+                    plan.block(Prop::Target, 0.0, 75.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                CliffKind::Ramp => {
+                    // Elevated concrete cliff feeding onto a steel jump ramp over a quarry drop.
+                    let top = 11.5;
+                    plan.cliff(-18.0, 4.0, top, 4.2);
+                    plan.car(0.0, top, -6.5, 0.0);
+                    // Rising steel launch ramp at the end of the overpass.
+                    plan.ramp(0.0, 3.8, (5.0, top, 1.1), 3.6);
+                    plan.ramp(0.0, 8.6, (5.2, top + 1.05, 1.9), 3.6);
+
+                    // Mid-drop quarry mesa with a parked Sedan, barrels, and crates.
+                    plan.cliff(30.0, 43.0, 5.2, 4.2);
+                    plan.car(0.0, 5.2, 36.5, FRAC_PI_2);
+                    for &(x, z) in &[(-0.6, 32.5), (0.6, 32.5), (0.0, 40.5)] {
+                        plan.barrel(x, 5.2, z);
+                    }
+                    plan.crate_at(-0.5, 5.2, 41.2, 0.45, 0.08);
+                    plan.crate_at(0.5, 5.2, 41.2, 0.45, -0.08);
+
+                    // Lower floor crash yard.
+                    plan.stack(0.0, 52.0);
+                    plan.car(0.0, 0.0, 59.5, PI);
+                    plan.block(Prop::Container, 0.0, 68.5, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 73.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+            }
         }
         Stand::Street => road::lay(&mut plan),
     }

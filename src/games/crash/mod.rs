@@ -28,7 +28,7 @@ pub use tape::View;
 use tape::{Moment, Tape};
 use toys::{Aim, HEIGHTS, SHOT, TILTS, Tool, Toy};
 
-use super::{Field, Game, Hud, Key, Reach, Reel, Sign, Tip, Touch, Wind};
+use super::{Field, Game, Hud, Key, Reach, Reel, Sight, Sign, Tip, Touch, Wind};
 use crate::{
     camera::Orbit,
     crumple::{
@@ -183,6 +183,9 @@ pub struct Crash {
     told: usize,
     /// The last knock: how fast the car went, in km/h, and how hard it was, in g.
     impact: Option<(f32, f32)>,
+    /// Side-scroller camera focus `(z, y)` and distance `-x` for side-view Crash scenes.
+    side_cam: (Vec2, f32),
+    start_z: f32,
     fresh: bool,
     dice: Dice,
 }
@@ -287,6 +290,8 @@ impl Crash {
         };
         tape.add(first, true);
         let framed = (cars[0].at, cars[0].turn);
+        let start = cars[0].at;
+        let side_cam = (Vec2::new(start.z + 2.6, start.y - 3.0), 37.5);
         let crash = Self {
             scene,
             level,
@@ -338,6 +343,8 @@ impl Crash {
             closeup: None,
             told: 0,
             impact: None,
+            side_cam,
+            start_z: start.z,
             fresh: false,
             dice: Dice(0x0BAD_CA5E),
         };
@@ -372,7 +379,7 @@ impl Crash {
                 (at, velocity) = (press.place(), Vec3::Y * press.pace());
             }
             if let Some(mut block) = block(body, at, turn, velocity) {
-                block.road = prop == Prop::Ramp;
+                block.road = matches!(prop, Prop::Ramp | Prop::Deck | Prop::Cliff);
                 all.0.push(block);
                 all.1.push(k);
             }
@@ -918,7 +925,7 @@ impl Crash {
                 let high = 3.2 + stack.count as f32 * 0.11;
                 return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
             }
-            Toy::Rush(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
+            Toy::Rush(_) | Toy::Launch(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
             Toy::Bomb(_) => {
                 // Back a little for what goes up.
                 let film = self.boom.is_some_and(|boom| boom.film);
@@ -982,8 +989,10 @@ impl Game for Crash {
         let (mut blocks, bodies) = self.blocks(field);
         let speed = self.cars[0].velocity.length();
         self.cars[0].stick = self.lean();
-        // Who does not drive it has parked it.
-        self.cars[0].handbrake = self.typed[4] || self.handbrake || !self.stand.drives();
+        // Who does not drive it has parked it (except while launched off a side-view cliff).
+        let rolling = matches!(self.toy, Toy::Launch(launch) if launch.gone);
+        self.cars[0].handbrake =
+            self.typed[4] || self.handbrake || (!self.stand.drives() && !rolling);
         self.oncoming();
         let jolts: Vec<f32> = self.cars.iter().map(|car| car.jolt).collect();
         for car in &mut self.cars {
@@ -994,6 +1003,27 @@ impl Game for Crash {
         let presses = pulls || matches!(&self.toy, Toy::Press(press) if press.pace() < 0.0);
         let crash = looms || self.rough < FOLDS || presses;
         let events = car::step(&mut self.cars, &mut blocks, dt, gravity, crash);
+        if self.stand.side_view() {
+            for car in &mut self.cars {
+                car.steady_side(dt);
+            }
+            let car = &self.cars[0];
+            let (target_focus, target_dist) = if self.begun {
+                let lead_z = (car.velocity.z * 0.22 + 1.8).clamp(-2.0, 7.5);
+                let lead_y = (car.velocity.y * 0.08).clamp(-3.0, 2.5);
+                let focus = Vec2::new(
+                    (car.at.z + lead_z).clamp(-6.0, 74.0),
+                    (car.at.y + lead_y - 1.3).clamp(1.2, 18.0),
+                );
+                let dist = (28.0 + car.velocity.length() * 0.24).clamp(28.0, 38.0);
+                (focus, dist)
+            } else {
+                (Vec2::new(self.start_z + 2.6, car.at.y - 3.0), 37.5)
+            };
+            let rate = 1.0 - (-dt * 4.5).exp();
+            self.side_cam.0 = self.side_cam.0.lerp(target_focus, rate);
+            self.side_cam.1 += (target_dist - self.side_cam.1) * (1.0 - (-dt * 2.5).exp());
+        }
         let felt = self.cars[0].jolt;
         let bends = self.cars[0].hurt / dt > BENDS
             && !presses
@@ -1095,7 +1125,10 @@ impl Game for Crash {
         // Time slows down just before it hits, and picks up again after.
         // A winch takes its time anyway.
         let mut slow = self.slowly && !pulls && (looms || self.since < AFTER);
-        if self.stand == Stand::Street && self.cars[0].runs || self.stand == Stand::Pileup {
+        if self.stand == Stand::Street && self.cars[0].runs
+            || self.stand == Stand::Pileup
+            || self.stand.side_view()
+        {
             // Not for every mailbox in a row, and not for every car that joins in.
             self.slept = if self.slept {
                 self.slowed > 0.0
@@ -1272,6 +1305,10 @@ impl Game for Crash {
                 three(["50 km/h", "80", "120"], rush.power);
                 Some("Go")
             }
+            Toy::Launch(launch) => {
+                three(["Roll", "Fast", "Full send"], launch.power);
+                Some("Launch")
+            }
             Toy::Bomb(bomb) => {
                 three(NOOKS, bomb.nook);
                 for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
@@ -1302,6 +1339,7 @@ impl Game for Crash {
             act.apart = !toys.is_empty() && !matches!(self.toy, Toy::Bomb(_));
             act.live = match &self.toy {
                 Toy::Rush(rush) => !rush.gone,
+                Toy::Launch(launch) => !launch.gone,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
                 Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
@@ -1418,6 +1456,7 @@ impl Game for Crash {
                 }
             }
             Toy::Rush(rush) => rush.go(&mut self.cars),
+            Toy::Launch(launch) => launch.go(&mut self.cars),
             Toy::Winch(winch) if !winch.rests() => winch.let_go(),
             toy => toy.strike(),
         }
@@ -1476,6 +1515,7 @@ impl Game for Crash {
             Toy::Winch(_) => (0.4, 0.34),
             Toy::Stack(_) => (0.62, 0.12),
             Toy::Rush(_) => (3.0, 0.42),
+            Toy::Launch(_) => (-FRAC_PI_2, 0.08),
             Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
@@ -1502,6 +1542,29 @@ impl Game for Crash {
         let car = &self.cars[0];
         let back = car.turn * Vec3::NEG_Z;
         (back.y.abs() < 0.9).then(|| (back.x.atan2(back.z), car.velocity.length()))
+    }
+
+    fn sight(&self) -> Option<Sight> {
+        if !self.stand.side_view() || self.closeup.is_some() {
+            return None;
+        }
+        let (focus, dist) = if self.tape.past.is_some() {
+            let at = self.seen(1.0).to.cars[0].moment.stood().0;
+            (
+                Vec2::new(at.z.clamp(-6.0, 74.0), at.y.clamp(2.4, 20.0)),
+                32.0,
+            )
+        } else {
+            self.side_cam
+        };
+        let tilt: f32 = 0.08;
+        let at = vec3(-dist * tilt.cos(), focus.y + dist * tilt.sin(), focus.x);
+        let turn = Quat::from_rotation_y(-FRAC_PI_2) * Quat::from_rotation_x(-tilt);
+        Some(Sight {
+            at,
+            turn,
+            field: 0.56,
+        })
     }
 
     fn sun(&self) -> Option<Vec3> {
@@ -1575,6 +1638,7 @@ impl Game for Crash {
             Stand::Winch => Some("Tap where the hook should hold, then pull."),
             Stand::Stack => Some("Stack cars until the lowest one gives in."),
             Stand::Pileup => Some("Press Go. Eight drivers follow too closely."),
+            Stand::Cliff(_) => Some("Pick a launch speed and send it over the cliff."),
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1626,6 +1690,13 @@ impl Game for Crash {
         } else if let Toy::Rush(_) = &self.toy {
             let hit = view.to.cars.iter().filter(|car| car.hurt()).count();
             facts.push(("Wrecked", format!("{hit} of {}", self.cars.len())));
+        } else if let Toy::Launch(_) = &self.toy {
+            let z = view.to.cars[0].moment.stood().0.z;
+            let dist = (z - self.start_z).max(0.0).round() as u32;
+            facts.push(("Dist", format!("{dist} m")));
+            if let Some((_, jolt)) = self.impact {
+                facts.push(("Peak", format!("{jolt:.0} g")));
+            }
         } else if let Toy::Stack(stack) = &self.toy {
             let room = view.to.cars[0].health.room * 100.0;
             facts.push(("Cars", stack.count.to_string()));

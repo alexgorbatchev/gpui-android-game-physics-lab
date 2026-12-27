@@ -923,6 +923,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S63",
+    name: "Cliff drop",
+    description:
+      "A realistic 2.5D side-view demolition cliff in the Crash tab. Launch a lighter-mesh crumpling SUV, sedan or van off a concrete overpass deck down quarry terraces, tilted steel shipping containers or a sky ramp into barrels, crates and parked cars below.",
+    adjustments: [
+      ["Launch", "Roll, Fast or Full send sets the speed off the top overpass deck."],
+      ["Courses", "Stepped cliff, Container chute and Sky ramp."],
+      ["Inspection", "Slow motion, timeline rewind, X-ray, Damage and Vehicle picker work as in every Crash scene."],
+    ],
+    keywords: "crash side view 2.5d cliff drop crumple realistic car quarry terraces container chute sky ramp 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

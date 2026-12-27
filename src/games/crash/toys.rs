@@ -1132,6 +1132,35 @@ impl Rush {
     }
 }
 
+/// How fast the cliff catapult sends the car off the deck, in m/s.
+pub const LAUNCHES: [f32; 3] = [10.5, 19.0, 27.5];
+
+/// Sends a car off a high concrete deck into a side-view demolition cliff.
+#[derive(Clone, Copy, Debug)]
+pub struct Launch {
+    pub power: usize,
+    pub gone: bool,
+}
+
+impl Launch {
+    pub fn new() -> Self {
+        Self {
+            power: 1,
+            gone: false,
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        let speed = LAUNCHES[self.power];
+        let lift = if self.power == 2 { 2.8 } else { 0.6 };
+        cars[0].handbrake = false;
+        cars[0].push(vec3(0.0, lift, speed));
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Toy {
     None,
@@ -1144,6 +1173,7 @@ pub enum Toy {
     Stack(Stack),
     Rush(Rush),
     Bomb(Bomb),
+    Launch(Launch),
 }
 
 impl Toy {
@@ -1165,7 +1195,7 @@ impl Toy {
             Self::Stack(stack) => stack.step(cars, dt, gravity),
             Self::Rush(rush) => rush.step(cars, dt),
             // An explosion is more than a push. `Crash::smolder` sees to it.
-            Self::None | Self::Press(_) | Self::Bomb(_) => {}
+            Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
         None
     }
@@ -1262,6 +1292,7 @@ impl Toy {
             Self::Cannon(cannon) => Some(&mut cannon.power),
             Self::Winch(winch) => Some(&mut winch.power),
             Self::Rush(rush) => Some(&mut rush.power),
+            Self::Launch(launch) => Some(&mut launch.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1282,14 +1313,14 @@ impl Toy {
             Self::Drop(drop) => drop.holds,
             Self::Press(press) => !press.presses && press.down <= 0.0,
             Self::Bomb(bomb) => bomb.waits(),
-            Self::None | Self::Stack(_) | Self::Rush(_) => false,
+            Self::None | Self::Stack(_) | Self::Rush(_) | Self::Launch(_) => false,
         }
     }
 
     /// Whether the toy itself has finished moving and needs no further ticks.
     pub fn resting(&self) -> bool {
         match self {
-            Self::None | Self::Rush(_) => true,
+            Self::None | Self::Rush(_) | Self::Launch(_) => true,
             Self::Arm(arm) => {
                 matches!(arm.phase, Phase::Rest) && !arm.fires && arm.post.roll.is_none()
             }
@@ -1333,7 +1364,7 @@ impl Toy {
     /// Where its bodies belong now.
     pub fn places(&self) -> Vec<(usize, Vec3, Quat)> {
         match self {
-            Self::None | Self::Rush(_) => Vec::new(),
+            Self::None | Self::Rush(_) | Self::Launch(_) => Vec::new(),
             Self::Bomb(bomb) => {
                 let (at, turn) = bomb.place();
                 vec![(bomb.body, at, turn)]

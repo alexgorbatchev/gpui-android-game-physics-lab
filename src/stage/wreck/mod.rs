@@ -447,7 +447,7 @@ impl Wreck {
                 let root = world.spawn((Transform::IDENTITY, Visibility::Visible)).id();
                 let from = crash.loose.iter().find(|loose| loose.0 == body);
                 let make = from.map_or(Make::Suv, |&(_, car, _)| crash.cars[car].make);
-                self.shoe(world, make, root, Owner::Wheel, false);
+                self.shoe(world, make, root, Owner::Wheel, crash.stand.side_view());
                 root
             }
             _ => {
@@ -656,7 +656,8 @@ impl Wreck {
         let mut changed = false;
         while self.cars.len() < crash.cars.len() {
             let make = crash.cars[self.cars.len()].make;
-            let car = self.park(world, make, crash.cars.len() > MANY);
+            let coarse = crash.cars.len() > MANY || crash.stand.side_view();
+            let car = self.park(world, make, coarse);
             self.cars.push(car);
             changed = true;
         }
@@ -696,13 +697,14 @@ impl Wreck {
             if shown.drawn.as_ref() == Some(&drawn) && shown.braking == to.braking {
                 continue;
             }
-            // Stagger panel mesh rebuilds across 4 frames for coarse multi-car scenes while
-            // updating rigid transforms and wheels every frame at full 60 fps.
+            // Stagger panel mesh rebuilds across 4 frames for crowded multi-car scenes while
+            // keeping smaller side-view scenes at full 60 fps deformation.
+            let stagger = crash.cars.len() > MANY;
             let mode_changed = shown
                 .drawn
                 .as_ref()
                 .is_none_or(|prev| prev.xray != crash.xray || prev.strain != crash.strain);
-            let fit_panels = !shown.coarse
+            let fit_panels = !stagger
                 || still
                 || mode_changed
                 || shown.pose.nodes.is_empty()

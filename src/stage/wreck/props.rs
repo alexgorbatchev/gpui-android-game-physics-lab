@@ -89,6 +89,7 @@ pub fn prop(prop: Prop, shape: Shape, at: Vec3, seed: usize) -> Skin {
         }
         (Prop::Ramp, _) => ramp(&mut skin, half),
         (Prop::Deck, _) => deck(&mut skin, half),
+        (Prop::Cliff, _) => cliff(&mut skin, half),
         (Prop::Container, _) => container(&mut skin, half, seed),
         (Prop::Barrel, Shape::Wheel(long, r)) => barrel(&mut skin, long, r, seed),
         (Prop::Tire, Shape::Wheel(long, r)) => tire(&mut skin, long, r),
@@ -276,6 +277,82 @@ fn deck(skin: &mut Skin, half: Vec3) {
         let long = half.z - 1.6;
         let at = vec3(side * (half.x - 0.12), half.y + 0.68, -1.4);
         skin.block(at, vec3(0.03, 0.14, long), shade(STEEL, 1.15));
+    }
+}
+
+/// Weathered industrial concrete quarry terrace with poured strata, asphalt top, and hazard lip.
+fn cliff(skin: &mut Skin, half: Vec3) {
+    // Layered concrete/quarry-rock retaining courses from ground up to the top cap.
+    let cap_h = 0.28;
+    let body_h = (half.y * 2.0 - cap_h).max(0.4);
+    let courses = ((body_h / 1.4).ceil() as usize).clamp(1, 9);
+    let step_y = body_h / courses as f32;
+    for r in 0..courses {
+        let y_mid = -half.y + (r as f32 + 0.5) * step_y;
+        let tone = 0.78 + 0.14 * noise(r as i32, 13);
+        skin.block(
+            vec3(0.0, y_mid, 0.0),
+            vec3(half.x - 0.04, step_y * 0.5 - 0.015, half.z - 0.04),
+            shade(CONCRETE, tone),
+        );
+        // Dark poured-concrete form seam between courses.
+        if r > 0 {
+            skin.block(
+                vec3(0.0, -half.y + r as f32 * step_y, 0.0),
+                vec3(half.x - 0.02, 0.025, half.z - 0.02),
+                shade(0x46_4a_4e, 0.9),
+            );
+        }
+    }
+    // Vertical concrete buttress pilasters along both sides so the cliff reads architecturally.
+    let ribs = ((half.z * 2.0 / 3.2).round() as usize).clamp(2, 6);
+    for k in 0..ribs {
+        let z = -half.z + 0.65 + k as f32 * (half.z * 2.0 - 1.3) / (ribs - 1).max(1) as f32;
+        for side in [-1.0, 1.0] {
+            skin.block(
+                vec3(side * (half.x - 0.02), -cap_h * 0.5, z),
+                vec3(0.08, body_h * 0.5, 0.22),
+                shade(CONCRETE, 0.88),
+            );
+        }
+    }
+    // Heavy concrete top cap slab + weathered asphalt top surface.
+    skin.block(
+        vec3(0.0, half.y - cap_h * 0.5, 0.0),
+        vec3(half.x, cap_h * 0.5, half.z),
+        shade(CONCRETE, 1.02),
+    );
+    skin.panel(
+        vec3(0.0, half.y + 0.004, 0.0),
+        Vec3::X * (half.x - 0.18),
+        Vec3::Z * (half.z - 0.22),
+        Vec3::Y,
+        0x52_56_5b,
+    );
+    // Yellow/black industrial safety hazard edge along the +z drop lip and camera-facing (-x) cap.
+    let stripes = 10;
+    for k in 0..stripes {
+        let color = if k % 2 == 0 { YELLOW } else { BLACK };
+        let x = -half.x + (k as f32 + 0.5) * (half.x * 2.0 / stripes as f32);
+        skin.panel(
+            vec3(x, half.y - cap_h * 0.5, half.z + 0.005),
+            Vec3::X * (half.x / stripes as f32),
+            Vec3::Y * (cap_h * 0.45),
+            Vec3::Z,
+            color,
+        );
+    }
+    let side_stripes = ((half.z * 2.0 / 0.85).round() as usize).clamp(4, 16);
+    for k in 0..side_stripes {
+        let color = if k % 2 == 0 { YELLOW } else { BLACK };
+        let z = -half.z + (k as f32 + 0.5) * (half.z * 2.0 / side_stripes as f32);
+        skin.panel(
+            vec3(-half.x - 0.005, half.y - cap_h * 0.5, z),
+            Vec3::Z * (half.z / side_stripes as f32),
+            Vec3::Y * (cap_h * 0.45),
+            Vec3::NEG_X,
+            color,
+        );
     }
 }
 

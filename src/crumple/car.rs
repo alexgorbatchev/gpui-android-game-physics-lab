@@ -541,6 +541,26 @@ impl Car {
         self.wake();
     }
 
+    /// Gently keeps a tumbling car inside the side-view lane (`x ≈ 0`) without flattening
+    /// its 3D crumpling, door swings, or end-over-end rolls.
+    pub fn steady_side(&mut self, dt: f32) {
+        if self.asleep || self.light.is_some() {
+            return;
+        }
+        let damp = (-dt * 2.2).exp();
+        let pull = if self.at.x.abs() > 1.4 {
+            -(self.at.x - 1.4 * self.at.x.signum()) * 3.5 * dt
+        } else {
+            0.0
+        };
+        for k in 0..self.soft.count() {
+            let mut v = self.soft.velocity(k);
+            v.x = v.x * damp + pull;
+            self.soft.set(k, v);
+        }
+        self.velocity.x = self.velocity.x * damp + pull;
+    }
+
     pub(super) fn now(&self) -> Moment {
         let pack = |k: usize| Moment::pack(self.soft.at(k) - self.at);
         let nodes = match &self.light {
