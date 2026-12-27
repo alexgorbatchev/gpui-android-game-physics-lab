@@ -408,6 +408,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Slingshot => Some(side::slingshot::build(level)),
         Scene::Seesaw => Some(side::seesaw::build(level)),
         Scene::Shaft => Some(side::shaft::build(level)),
+        Scene::Plow => Some(side::plow::build(level)),
         _ if scene.wreck() => Some(crash::build(scene, level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
@@ -435,6 +436,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Slingshot => &side::slingshot::NAMES,
         Scene::Seesaw => &side::seesaw::NAMES,
         Scene::Shaft => &side::shaft::NAMES,
+        Scene::Plow => &side::plow::NAMES,
         Scene::Parking => &parking::NAMES,
         _ if scene.wreck() => crash::names(scene),
         Scene::Race => &race::NAMES,
@@ -475,7 +477,8 @@ pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
         | Scene::DoomBridge
         | Scene::Slingshot
         | Scene::Seesaw
-        | Scene::Shaft => new > old,
+        | Scene::Shaft
+        | Scene::Plow => new > old,
         _ => new < old,
     }
 }

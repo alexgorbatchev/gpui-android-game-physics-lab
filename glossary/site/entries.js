@@ -910,6 +910,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S62",
+    name: "Scrapyard plow",
+    description:
+      "A bumpy downhill side-view scrapyard track packed with stacked junker cars, destructible wooden shacks, dirt kickers and fuel kegs. Bolt up to two upgrades onto the vehicle before launching, then fire the roof rocket or hood bomb as it plows through the yard.",
+    adjustments: [
+      ["Bolt-ons", "Pick up to two upgrades: steel wedge Plow, roof Rocket, Monster tires, or a nose-mounted Bomb."],
+      ["Vehicle", "Cycles between Compact, Sedan, Van and Truck before launch."],
+      ["Live triggers", "Boost! fires the roof rocket and Detonate! triggers the hood bomb mid-run."],
+    ],
+    keywords: "game side scroller scrapyard plow downhill junkers shacks bolt on upgrades wedge rocket monster bomb 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

@@ -3071,5 +3071,25 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("plow", Rapier3d, Setup::Plow, 0, &[], 0.0),
+        still("plow-hit", Rapier3d, Setup::Plow, 0, &[5, 6], 1.6),
+        still("plow-done", Rapier3d, Setup::Plow, 0, &[5, 6], 12.6),
+        still("plow-shack", Rapier3d, Setup::Plow, 1, &[2, 3, 5], 2.2),
+        still("plow-box3d", Box3d, Setup::Plow, 0, &[5, 6], 1.6),
+        still("plow-avian", Avian3d, Setup::Plow, 0, &[5, 6], 1.6),
+        shot("plowing", PHONE, Rapier3d, Setup::Plow, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let step = Cell::new(0);
+            film(driver, "plowing", 9.0, |lab, t| {
+                if step.get() == 0 && t >= 0.4 {
+                    step.set(1);
+                    lab.sim.strike(5); // Full send!
+                } else if step.get() == 1 && t >= 1.6 {
+                    step.set(2);
+                    lab.sim.strike(6); // Boost!
+                }
+            })
+        }),
     ]
 }

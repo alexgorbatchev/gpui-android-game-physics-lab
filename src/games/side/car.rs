@@ -375,19 +375,39 @@ impl SideCar {
 
         // 5. Optional bolt-on attachments.
         if loadout.plow {
-            let plow_half = vec3(0.42, 0.34, ch.z);
-            let plow_at = vec3(ch.x + 0.48, 0.06, 0.0);
+            // Angled steel bulldozer blade leaning back (+0.52 rad about z) so its lower cutting
+            // edge leads forward (+x) to scoop junkers up and over the hood. Pure z-rotation keeps
+            // planar constraints identical across Rapier, Box3D, and Avian.
+            let plow_half = vec3(0.15, 0.42, ch.z * 0.96);
+            let plow_at = vec3(ch.x + 0.56, 0.04, 0.0);
+            let blade_turn = rot * Quat::from_rotation_z(0.52);
             let body = recipe.bodies.len();
             recipe.bodies.push(Body {
                 color: STEEL,
                 guided: frozen,
-                density: 3.0,
-                grip: 0.4,
+                density: 3.2,
+                grip: 0.30,
                 drag: 0.2,
                 planar: true,
                 bounce: Some(0.05),
-                turn: rot,
-                ..Body::new(Shape::Wedge(plow_half), place(plow_at))
+                turn: blade_turn,
+                ..Body::new(Shape::Cuboid(plow_half), place(plow_at))
+            });
+            // Hazard cutting-edge trim on the front face + mounting strut back to the bumper.
+            recipe.trims.push(Trim::new(
+                body,
+                vec3(plow_half.x + 0.015, -0.04, 0.0),
+                vec3(0.025, plow_half.y * 0.72, plow_half.z * 0.92),
+                BRASS,
+            ));
+            recipe.trims.push(Trim {
+                turn: Quat::from_rotation_z(-0.52),
+                ..Trim::new(
+                    body,
+                    vec3(-0.28, -0.06, 0.0),
+                    vec3(0.28, 0.11, ch.z * 0.62),
+                    RUBBER,
+                )
             });
             let weld_idx = recipe.welds.len();
             if !frozen {
