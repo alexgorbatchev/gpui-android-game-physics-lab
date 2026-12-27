@@ -18,8 +18,8 @@ const phone = { target: box(0, 113, 412, 718), padding: 0 };
 // The lower part of a phone's screen, with the update card.
 const card = box(12, 600, 388, 219);
 
-const spaces = box(12, 8, 240, 44);
-const engines = box(260, 8, 140, 44);
+const spaces = box(12, 71, 388, 44);
+const engines = box(224, 8, 176, 44);
 
 export default {
   root: new URL("..", import.meta.url),
@@ -31,10 +31,10 @@ export default {
   shared: ui("pub fn init(", "const TARGET"),
 
   screens: {
-    "2D scene": { scene: scene("pile"), parts: { B03: engines, B05: box(14, 62, 46, 40), B10: box(318, 841, 82, 40) } },
+    "2D scene": { scene: scene("pile"), parts: { B03: box(270, 8, 130, 44), B05: box(272, 10, 62, 40), B10: box(318, 841, 82, 40) } },
     "3D scene": {
       scene: scene("solid"),
-      parts: { B02: spaces, B04: box(12, 60, 388, 44), S10: box(98, 248, 232, 376) },
+      parts: { B01: box(8, 8, 396, 46), B03: engines, S10: box(98, 248, 232, 376) },
     },
     "Grabbing a body": { scene: scene("pull") },
     "Holding a blast": { scene: scene("ring"), parts: { M02: box(64, 242, 284, 257) } },
@@ -65,16 +65,16 @@ export default {
   },
 
   captures: {
-    B01: { source: ui("fn header("), scene: scene("pile"), target: box(8, 8, 396, 97), spotlight: true },
-    B02: { source: ui("let spaces = segments("), scene: scene("pile"), target: spaces, spotlight: true },
+    B01: { source: ui("fn header("), scene: scene("pile"), target: box(8, 8, 396, 46), spotlight: true },
+    B02: { source: ui("fn scene_sheet("), scene: scene("menu"), target: spaces, spotlight: true },
     B03: { source: ui("let engines = segments("), scene: scene("solid"), target: engines, spotlight: true },
     B04: {
-      source: [...ui("let scenes = segments("), ...setup("pub fn name(self)")],
-      scene: scene("pile"),
-      target: box(12, 60, 388, 44),
+      source: [...ui("fn scene_sheet("), ...setup("pub fn name(self)")],
+      scene: scene("menu-games"),
+      target: box(0, 61, 412, 596),
       spotlight: true,
     },
-    B05: { source: ui("fn segments<"), scene: scene("solid"), target: box(292, 62, 108, 40), spotlight: true },
+    B05: { source: ui("fn segments<"), scene: scene("solid"), target: box(226, 10, 62, 40), spotlight: true },
     B06: { source: ui("fn toolbar("), scene: scene("pile"), target: box(8, 840, 396, 44), spotlight: true },
     B07: { source: ui("let picker = segments("), scene: scene("pile"), target: box(12, 839, 175, 44), spotlight: true },
     B08: {
@@ -97,9 +97,9 @@ export default {
       spotlight: true,
     },
     B12: {
-      source: [...ui("fn segments<"), ...setup("pub fn engines(self)"), ...code("lab", "pub fn open(")],
-      scene: scene("stick"),
-      target: box(172, 60, 128, 44),
+      source: [...ui("fn scene_sheet("), ...setup("pub fn engines(self)"), ...code("lab", "pub fn open(")],
+      scene: scene("menu-dimmed"),
+      target: box(12, 173, 190, 40),
       spotlight: true,
     },
 

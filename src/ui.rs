@@ -16,6 +16,7 @@ use gpui::{
 use crate::{
     games::{Key, Wind},
     lab::{Lab, Reach, Tab, Tool, supports},
+    scene::Scene,
     settings::{Engine, Paint, Route, Space, Tweaks},
     sim::Tape,
     stats::{Bar, GRAPH},
@@ -57,6 +58,7 @@ impl Render for Lab {
         let (top, bottom) = insets();
         let colors = cx.theme().colors.clone();
         div()
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -96,6 +98,9 @@ impl Render for Lab {
             )
             .when(self.show_tweaks, |root| root.child(self.tweak_sheet(cx)))
             .child(self.toolbar(cx).pb(px(bottom + 8.0)))
+            .when(self.show_scenes, |root| {
+                root.child(self.scene_sheet(top, cx))
+            })
     }
 }
 
@@ -109,21 +114,83 @@ impl Lab {
         let lab = cx.entity();
         let space = self.space();
         let engine = self.sim.engine;
-        let spaces = segments(
-            &lab,
-            "space",
-            [
-                ("2D", Tab::Flat),
-                ("3D", Tab::Solid),
-                ("Games", Tab::Games),
-                ("Toys", Tab::Toys),
-                ("Crash", Tab::Wreck),
-            ],
-            self.tab(),
-            |_| false,
-            Lab::enter,
-            cx,
-        );
+        let theme = cx.theme();
+        let colors = &theme.colors;
+        let trigger = div()
+            .id("scenes-menu")
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .h(px(TARGET + 4.0))
+            .px(px(10.0))
+            .rounded(theme.radius(Radius::Lg))
+            .bg(if self.show_scenes {
+                colors.active
+            } else {
+                colors.sunken
+            })
+            .border_1()
+            .border_color(if self.show_scenes {
+                colors.border
+            } else {
+                gpui::transparent_black()
+            })
+            .cursor_pointer()
+            .on_click(update(&lab, |lab, _: &gpui::ClickEvent| {
+                lab.toggle_scenes();
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(Icon::new(IconName::LayoutGrid).size(IconSize::Sm).color(
+                        if self.show_scenes {
+                            colors.fg
+                        } else {
+                            colors.fg_muted
+                        },
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(1.0))
+                            .child(
+                                div()
+                                    .text_size(theme.text_size(TextSize::Xs))
+                                    .line_height(relative(1.0))
+                                    .text_color(colors.fg_muted)
+                                    .child(self.tab().name()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(theme.text_size(TextSize::Sm))
+                                    .line_height(relative(1.15))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(colors.fg)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(self.sim.scene.name()),
+                            ),
+                    ),
+            )
+            .child(
+                Icon::new(if self.show_scenes {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                })
+                .size(IconSize::Sm)
+                .color(colors.fg_muted),
+            );
         let engines = segments(
             &lab,
             "engine",
@@ -136,36 +203,208 @@ impl Lab {
             |lab, engine| lab.show(engine, lab.sim.scene),
             cx,
         );
-        let scenes = segments(
-            &lab,
-            "scene",
-            self.scenes().map(|scene| (scene.name(), scene)),
-            self.sim.scene,
-            // Toys are of both kinds, so half of them always need another engine.
-            |scene| !scene.toy() && !supports(engine, scene),
-            Lab::open,
-            cx,
-        )
-        .track_scroll(&self.strip);
-        let colors = &cx.theme().colors;
         div()
             .flex()
-            .flex_col()
             .flex_none()
+            .items_center()
             .gap(px(8.0))
             .px(px(12.0))
             .pb(px(8.0))
             .bg(colors.surface)
             .border_b_1()
             .border_color(colors.active)
+            .child(trigger)
+            .child(div().flex_none().child(engines))
+    }
+
+    /// Overlay menu anchored flush below the header, dimming both scene and bottom toolbar.
+    fn scene_sheet(&self, top: f32, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let lab = cx.entity();
+        let theme = cx.theme();
+        let colors = theme.colors.clone();
+        let engine = self.sim.engine;
+        let current = self.sim.scene;
+        let tab = self.picker_tab;
+        let spaces = div()
+            .id("space")
+            .flex()
+            .p(px(2.0))
+            .rounded(theme.radius(Radius::Lg))
+            .bg(colors.sunken)
+            .children(Tab::ALL.into_iter().map(|item| {
+                let on = item == tab;
+                div()
+                    .id(item.name())
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .justify_center()
+                    .h(px(TARGET))
+                    .rounded(theme.radius(Radius::Md))
+                    .cursor_pointer()
+                    .text_color(if on { colors.fg } else { colors.fg_muted })
+                    .when(on, |seg| {
+                        seg.bg(colors.active)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                    })
+                    .on_click(update(&lab, move |lab, _: &gpui::ClickEvent| {
+                        lab.picker_tab = item;
+                    }))
+                    .child(item.name())
+            }));
+        let tile = |scene: Scene| {
+            let on = scene == current;
+            let faint = !scene.toy() && scene.space() == engine.space() && !supports(engine, scene);
+            let hint = faint.then(|| scene.engines()[0].name());
+            div()
+                .id(("pick", scene as usize))
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .h(px(TARGET))
+                .px(px(10.0))
+                .rounded(theme.radius(Radius::Md))
+                .cursor_pointer()
+                .bg(if on {
+                    rgb(CHOSEN).into()
+                } else {
+                    colors.sunken
+                })
+                .active(|tile| tile.bg(colors.active))
+                .text_color(if on {
+                    rgb(0xff_ff_ff).into()
+                } else if faint {
+                    colors.fg_muted
+                } else {
+                    colors.fg
+                })
+                .when(on, |tile| tile.font_weight(gpui::FontWeight::SEMIBOLD))
+                .on_click(update(&lab, move |lab, _: &gpui::ClickEvent| {
+                    lab.open(scene);
+                }))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(scene.name()),
+                )
+                .when_some(hint, |tile, need| {
+                    tile.child(
+                        div()
+                            .flex_none()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .rounded(theme.radius(Radius::Sm))
+                            .bg(colors.surface)
+                            .text_size(theme.text_size(TextSize::Xs))
+                            .text_color(colors.fg_muted.opacity(0.75))
+                            .child(need),
+                    )
+                })
+        };
+        let grid = |title: Option<&'static str>, list: Vec<Scene>| {
+            let rows = list.chunks(2).map(|pair| {
+                let mut row = div().flex().gap(px(8.0)).child(tile(pair[0]));
+                if let Some(&second) = pair.get(1) {
+                    row = row.child(tile(second));
+                } else {
+                    row = row.child(div().flex_1().min_w_0());
+                }
+                row
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .when_some(title, |group, label| {
+                    group.child(
+                        div()
+                            .text_size(theme.text_size(TextSize::Xs))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.fg_muted)
+                            .child(label),
+                    )
+                })
+                .children(rows)
+        };
+        let all: Vec<Scene> = Lab::scenes_in(tab).collect();
+        let groups = match tab {
+            Tab::Games => {
+                let side_start = all
+                    .iter()
+                    .position(|&s| s == Scene::Tumbler)
+                    .unwrap_or(all.len());
+                let (classic, side) = all.split_at(side_start);
+                vec![
+                    grid(Some("Physics games"), classic.to_vec()),
+                    grid(Some("2.5D side-scrollers"), side.to_vec()),
+                ]
+            }
+            Tab::Wreck => {
+                let drive_start = all
+                    .iter()
+                    .position(|&s| s == Scene::Cliff)
+                    .unwrap_or(all.len());
+                let (machines, driving) = all.split_at(drive_start);
+                vec![
+                    grid(Some("Crash machines"), machines.to_vec()),
+                    grid(Some("Side-view & driving"), driving.to_vec()),
+                ]
+            }
+            _ => vec![grid(None, all)],
+        };
+        // Header height: top inset + 8 pt top padding + 44 pt row + 8 pt bottom padding + 1 pt border.
+        let header_h = top + 61.0;
+        div()
+            .id("scene-backdrop")
+            .absolute()
+            .top(px(header_h))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .bg(gpui::hsla(0.0, 0.0, 0.0, 0.62))
+            .on_mouse_down(
+                MouseButton::Left,
+                update(&lab, |lab, _: &MouseDownEvent| {
+                    lab.show_scenes = false;
+                }),
+            )
+            .child(shield())
             .child(
                 div()
+                    .id("scene-sheet")
+                    .relative()
                     .flex()
-                    .gap(px(8.0))
-                    .child(div().flex_none().child(spaces))
-                    .child(div().flex_1().min_w_0().child(engines)),
+                    .flex_col()
+                    .w_full()
+                    .max_h(relative(0.84))
+                    .px(px(12.0))
+                    .pt(px(10.0))
+                    .pb(px(12.0))
+                    .gap(px(10.0))
+                    .rounded_b(theme.radius(Radius::Lg))
+                    .bg(colors.surface)
+                    .border_b_1()
+                    .border_color(colors.active)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(spaces)
+                    .child(
+                        div()
+                            .id("scene-list")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .gap(px(12.0))
+                            .overflow_y_scroll()
+                            .children(groups),
+                    ),
             )
-            .child(div().min_w_0().child(scenes))
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> gpui::Div {
@@ -243,7 +482,12 @@ impl Lab {
                         IconName::SlidersHorizontal,
                         "Tweaks",
                         self.show_tweaks,
-                        |lab| lab.show_tweaks = !lab.show_tweaks,
+                        |lab| {
+                            lab.show_tweaks = !lab.show_tweaks;
+                            if lab.show_tweaks {
+                                lab.show_scenes = false;
+                            }
+                        },
                     )),
             )
     }

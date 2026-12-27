@@ -1,22 +1,22 @@
 {
   "B01": {
-    "src/ui.rs#fn header(": "97d2eedc09fd"
+    "src/ui.rs#fn header(": "330ddecfa570"
   },
   "B02": {
-    "src/ui.rs#let spaces = segments(": "dc4a76257050"
+    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6"
   },
   "B03": {
     "src/ui.rs#let engines = segments(": "3a8018c02c0d"
   },
   "B04": {
-    "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
+    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6",
     "src/scene.rs#pub fn name(self)": "392497d8b9e1"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
   },
   "B06": {
-    "src/ui.rs#fn toolbar(": "1e0f97fdf1a9"
+    "src/ui.rs#fn toolbar(": "81fbb7e83fb3"
   },
   "B07": {
     "src/ui.rs#let picker = segments(": "54535f9f9486"
@@ -39,9 +39,9 @@
     "src/ui.rs#.tooltip(Tooltip::text(name))": "bf859d98b176"
   },
   "B12": {
-    "src/ui.rs#fn segments<": "b206ff52a774",
+    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6",
     "src/scene.rs#pub fn engines(self)": "26ab00eebf23",
-    "src/lab.rs#pub fn open(": "033c8f073a8d"
+    "src/lab.rs#pub fn open(": "cc2aa8d9f74d"
   },
   "G01": {
     "src/lab.rs#pub fn press(": "3ede6b7bbae6",

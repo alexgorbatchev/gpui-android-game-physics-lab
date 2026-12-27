@@ -7,7 +7,7 @@ use std::{
 };
 
 use bevy::math::{UVec2, Vec2, Vec3};
-use gpui::{Bounds, Context, Pixels, Point, RenderImage, ScrollHandle, Window, point};
+use gpui::{Bounds, Context, Pixels, Point, RenderImage, Window, point};
 use gpui_wgpu::{Underlay, set_underlay};
 
 use crate::{
@@ -78,6 +78,24 @@ pub enum Tab {
 }
 
 impl Tab {
+    pub const ALL: [Self; 5] = [
+        Self::Flat,
+        Self::Solid,
+        Self::Games,
+        Self::Toys,
+        Self::Wreck,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "2D",
+            Self::Solid => "3D",
+            Self::Games => "Games",
+            Self::Toys => "Toys",
+            Self::Wreck => "Crash",
+        }
+    }
+
     pub fn of(scene: Scene) -> Self {
         match scene.space() {
             _ if scene.toy() => Self::Toys,
@@ -134,6 +152,8 @@ pub struct Lab {
     /// Whether to bring the stats back on leaving a scene that needs the top of the screen.
     stowed: bool,
     pub show_tweaks: bool,
+    pub show_scenes: bool,
+    pub picker_tab: Tab,
     pub stats: Stats,
     pub counts: Counts,
     /// The pixels 3D last rendered at.
@@ -141,8 +161,6 @@ pub struct Lab {
     /// Why 3D cannot be shown.
     pub trouble: Option<&'static str>,
     pub updates: Updates,
-    /// How far the bar of scenes is scrolled.
-    pub strip: ScrollHandle,
     /// The scene each tab last showed, to return to.
     last_seen: [(Engine, Scene); 5],
     /// The level each game is at.
@@ -206,12 +224,13 @@ impl Lab {
             show_stats: !scene.tall(),
             stowed: scene.tall(),
             show_tweaks: false,
+            show_scenes: false,
+            picker_tab: Tab::of(scene),
             stats: Stats::new(now),
             counts: Counts::default(),
             rendered: None,
             trouble: None,
             updates: Updates::default(),
-            strip: ScrollHandle::new(),
             last_seen: [
                 (Engine::Rapier2d, Scene::Pile),
                 (Engine::Rapier3d, Scene::Heap),
@@ -269,16 +288,24 @@ impl Lab {
         Tab::of(self.sim.scene)
     }
 
-    /// Every scene of this kind, whether or not the current engine can run it.
-    pub fn scenes(&self) -> impl Iterator<Item = Scene> {
-        let tab = self.tab();
+    /// Every scene of `tab`, whether or not the current engine can run it.
+    pub fn scenes_in(tab: Tab) -> impl Iterator<Item = Scene> {
         Scene::ALL
             .into_iter()
             .filter(move |scene| Tab::of(*scene) == tab)
     }
 
+    pub fn toggle_scenes(&mut self) {
+        self.show_scenes = !self.show_scenes;
+        if self.show_scenes {
+            self.picker_tab = self.tab();
+            self.show_tweaks = false;
+        }
+    }
+
     /// Shows a scene in the current engine, or in one that can run it.
     pub fn open(&mut self, scene: Scene) {
+        self.show_scenes = false;
         let engine = self.sim.engine;
         if supports(engine, scene) {
             self.show(engine, scene);
@@ -299,7 +326,6 @@ impl Lab {
         self.last_seen[self.tab() as usize] = (self.sim.engine, self.sim.scene);
         self.stow(scene);
         self.build(engine, scene, self.sim.height());
-        self.unveil();
     }
 
     /// Put the stats away if they would cover the scene. The user can still turn them on.
@@ -315,28 +341,9 @@ impl Lab {
         }
     }
 
-    /// Scrolls the bar of scenes to the one on screen, and far enough to show that there are
-    /// more beside it.
-    pub fn unveil(&self) {
-        let Some(at) = self.scenes().position(|scene| scene == self.sim.scene) else {
-            return;
-        };
-        let hidden = self
-            .strip
-            .bounds_for_item(at)
-            .is_some_and(|item| item.left() + self.strip.offset().x < self.strip.bounds().left());
-        let last = self.scenes().count() - 1;
-        self.strip.scroll_to_item(if hidden {
-            at.saturating_sub(1)
-        } else {
-            (at + 1).min(last)
-        });
-    }
-
     pub fn enter(&mut self, tab: Tab) {
         if tab != self.tab() {
             let (engine, scene) = self.last_seen[tab as usize];
-            self.strip.set_offset(Point::default());
             self.show(engine, scene);
         }
     }

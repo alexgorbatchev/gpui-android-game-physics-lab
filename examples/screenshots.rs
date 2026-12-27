@@ -46,9 +46,9 @@ const SHORT: Vec2 = Vec2::new(412.0, 560.0);
 /// Lower still, for scenes the camera fits to the window.
 const LOW: Vec2 = Vec2::new(412.0, 422.0);
 /// What the bars above and below the scene take from the window's height.
-const BARS: f32 = 174.0;
+const BARS: f32 = 122.0;
 /// What the bars above it take.
-const TOP: f32 = 98.0;
+const TOP: f32 = 61.0;
 /// One frame at 60 a second.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -91,10 +91,7 @@ fn shot(
             let now = cx.background_executor().now();
             cx.new(|_| Lab::new(engine, setup, Tweaks::default(), now))
         })
-        .step(move |driver, ()| {
-            with(driver, |lab| lab.unveil())?;
-            step(driver)
-        })
+        .step(move |driver, ()| step(driver))
 }
 
 /// Runs a toy for `seconds` while the phone feels what `feel` says at each moment.
@@ -3097,6 +3094,30 @@ fn sides() -> Vec<Shot> {
         still("cliff-chute", Rapier3d, Setup::Cliff, 1, &[12, 1], 2.6),
         still("cliff-box3d", Box3d, Setup::Cliff, 0, &[11, 1], 2.6),
         still("cliff-avian", Avian3d, Setup::Cliff, 0, &[11, 1], 2.6),
+        shot("menu", PHONE, Rapier3d, Setup::Cliff, |driver| {
+            with(driver, |lab| {
+                lab.show_stats = false;
+                lab.toggle_scenes();
+            })?;
+            play(driver, 3)?;
+            whole(driver)
+        }),
+        shot("menu-games", PHONE, Rapier3d, Setup::Plow, |driver| {
+            with(driver, |lab| {
+                lab.show_stats = false;
+                lab.toggle_scenes();
+            })?;
+            play(driver, 3)?;
+            whole(driver)
+        }),
+        shot("menu-dimmed", PHONE, Avian3d, Setup::Heap, |driver| {
+            with(driver, |lab| {
+                lab.show_stats = false;
+                lab.toggle_scenes();
+            })?;
+            play(driver, 3)?;
+            whole(driver)
+        }),
         shot("cliffing", PHONE, Rapier3d, Setup::Cliff, |driver| {
             with(driver, |lab| lab.show_stats = false)?;
             play(driver, 4)?;

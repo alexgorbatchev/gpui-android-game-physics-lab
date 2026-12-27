@@ -30,25 +30,25 @@ export const entries = [
     code: "B01",
     name: "Header",
     description:
-      "The two rows above the scene. The first picks 2D, 3D or the games, and the engine. The second picks the scene or game. On a phone it starts below the status bar.",
-    adjustments: [["Rows", "Two; dimension and engine could share one with the scenes to leave the scene more height."]],
+      "A single compact row above the scene. The left button shows the current category and scene and opens the scene picker; the right strip switches physics engines without clipping. On a phone it starts below the status bar.",
+    adjustments: [["Rows", "One row with a dropdown scene menu, leaving more vertical space for the simulation."]],
     keywords: "top bar navigation menu",
   },
   {
     code: "B02",
     name: "Dimension switch",
     description:
-      "2D, 3D, Games, Toys and Crash side by side at the top left. Switching returns to the engine and scene last used there.",
-    adjustments: [["Memory", "Each side returns to its last scene; it could keep the same kind of scene instead."]],
+      "2D, 3D, Games, Toys and Crash evenly spaced across the top of the scene picker sheet. Switching tabs lets you browse another category without interrupting the running scene until you pick one.",
+    adjustments: [["Browsing", "Previewing tabs leaves the active simulation running until a scene tile is tapped."]],
     keywords: "2d 3d games toys crash tab space toggle mode flat solid",
   },
   {
     code: "B03",
     name: "Engine picker",
     description:
-      "The physics engines for the current dimension: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D, in the games and in Crash. Toys have those of 2D or 3D, whichever they are. Switching starts the same scene on the chosen engine. A dimmed engine cannot run the scene and starts a pile instead.",
+      "The physics engines for the current dimension on the right side of the header: Rapier and Box2D in 2D; Rapier, Box3D and Avian in 3D, Games and Crash. Every engine label stays fully visible at once. Switching restarts the scene on the chosen engine.",
     adjustments: [
-      ["Width", "Fills the rest of the row; it could be only as wide as its labels."],
+      ["Width", "Fits all engine names on one row with zero horizontal clipping."],
       ["Switching", "Restarts the scene; it could wait for a reset."],
     ],
     keywords: "rapier box2d box3d avian physics backend",
@@ -57,12 +57,12 @@ export const entries = [
     code: "B04",
     name: "Scene picker",
     description:
-      "Every scene of the current dimension, every game or every toy. It scrolls sideways when the names need more room than the screen has, and brings the chosen one into view.",
+      "An overlay sheet opened from the header button, with full-width category tabs and a two-column grid of scenes grouped by kind. The active scene is highlighted in blue, and tapping any scene switches immediately and closes the sheet.",
     adjustments: [
-      ["Overflow", "Scrolls sideways without a sign that more follows; the edge could fade."],
-      ["Layout", "One strip; it could be a menu or a second row."],
+      ["Layout", "Two-column grid inside an overlay sheet so all scenes in a category are scannable at a glance."],
+      ["Grouping", "Games and Crash split into two labeled groups for faster scanning."],
     ],
-    keywords: "tabs strip pile machine pyramid galton chains ragdolls jelly water wind car walker robot arm demo list",
+    keywords: "tabs strip menu drawer sheet grid pile machine pyramid galton chains ragdolls jelly water wind car walker robot arm demo list",
   },
   {
     code: "B05",
