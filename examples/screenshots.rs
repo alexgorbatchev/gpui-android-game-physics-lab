@@ -3051,5 +3051,25 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("shaft", Rapier3d, Setup::Shaft, 0, &[], 0.0),
+        still("shaft-rain", Rapier3d, Setup::Shaft, 0, &[1], 3.0),
+        still("shaft-done", Rapier3d, Setup::Shaft, 0, &[1], 12.6),
+        still("shaft-zigzag", Rapier3d, Setup::Shaft, 1, &[1], 3.2),
+        still("shaft-box3d", Box3d, Setup::Shaft, 0, &[1], 3.0),
+        still("shaft-avian", Avian3d, Setup::Shaft, 0, &[1], 3.0),
+        shot("compacting", PHONE, Rapier3d, Setup::Shaft, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let step = Cell::new(0);
+            film(driver, "compacting", 9.0, |lab, t| {
+                if step.get() == 0 && t >= 0.4 {
+                    step.set(1);
+                    lab.sim.strike(1); // Drop cars!
+                } else if step.get() == 1 && t >= 4.2 {
+                    step.set(2);
+                    lab.sim.strike(3); // Floor blast!
+                }
+            })
+        }),
     ]
 }

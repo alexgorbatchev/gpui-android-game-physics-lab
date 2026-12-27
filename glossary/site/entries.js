@@ -897,6 +897,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S61",
+    name: "Crusher shaft",
+    description:
+      "A tall vertical scrap chute lined with angled baffles, steel Plinko pins, spinning paddles and explosive kegs. Drop four, six or eight cars into the shaft, trigger the 20 t overhead crusher block early or let it fall onto the heap, and fire Floor blast to throw the wreckage back through the pins.",
+    adjustments: [
+      ["Wave", "Four, six or eight cars in a mixed, compact or truck fleet."],
+      ["Anvil", "Drops automatically once the cars pile up, or immediately with Drop 20 t."],
+      ["Blast", "Two upward floor charges throw the pile back into the pins and overhead block."],
+    ],
+    keywords: "game side scroller crusher shaft plinko chute pins baffles anvil floor blast compact cars 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "d45114e4476c"
+    "src/scene.rs#pub fn name(self)": "a08af09b6c20"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "a98f1a28c2dc",
+    "src/scene.rs#pub fn engines(self)": "6f6aa4520892",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -479,6 +479,9 @@
   },
   "S60": {
     "src/games/side/seesaw.rs": "bd9b6705c188"
+  },
+  "S61": {
+    "src/games/side/shaft.rs": "864d11129bbf"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"
