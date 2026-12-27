@@ -721,6 +721,7 @@ pub enum Scene {
     Parking,
     Elevators,
     Tumbler,
+    Factory,
     Punch,
     Swing,
     Hammer,
@@ -742,7 +743,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -777,6 +778,7 @@ impl Scene {
         Self::Parking,
         Self::Elevators,
         Self::Tumbler,
+        Self::Factory,
         Self::Punch,
         Self::Swing,
         Self::Hammer,
@@ -828,6 +830,7 @@ impl Scene {
             | Self::Gadgets
             | Self::Elevators
             | Self::Tumbler
+            | Self::Factory
             | Self::Punch
             | Self::Swing
             | Self::Hammer
@@ -888,6 +891,7 @@ impl Scene {
             Self::Parking => "Truck parking",
             Self::Elevators => "Elevators",
             Self::Tumbler => "Tumbler",
+            Self::Factory => "Scrap factory",
             Self::Punch => "Punch",
             Self::Swing => "Wrecking ball",
             Self::Hammer => "Hammer",
@@ -926,6 +930,7 @@ impl Scene {
                 | Self::Parking
                 | Self::Elevators
                 | Self::Tumbler
+                | Self::Factory
         ) || self.toy()
             || self.wreck()
     }
@@ -971,7 +976,12 @@ impl Scene {
     pub fn pace(self) -> f32 {
         match self {
             Self::Car | Self::Walker | Self::Space | Self::Flight => 1.0,
-            Self::Race | Self::Span | Self::Parking | Self::Elevators | Self::Tumbler => 1.0,
+            Self::Race
+            | Self::Span
+            | Self::Parking
+            | Self::Elevators
+            | Self::Tumbler
+            | Self::Factory => 1.0,
             // They say themselves how fast things fall.
             _ if self.toy() || self.wreck() => 1.0,
             _ if self.space() == Space::Solid => 2.0,

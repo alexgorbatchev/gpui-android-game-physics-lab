@@ -1,6 +1,7 @@
 //! 2.5D side-scroller car mayhem minigames: 3D break-apart vehicles constrained to the x-y plane.
 
 pub mod car;
+pub mod factory;
 pub mod tumbler;
 
 use bevy::math::{Quat, Vec2, Vec3, vec3};

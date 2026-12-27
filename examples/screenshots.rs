@@ -2919,5 +2919,31 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("factory", Rapier3d, Setup::Factory, 0, &[], 0.0),
+        still("factory-mid", Rapier3d, Setup::Factory, 0, &[1, 2], 4.2),
+        still("factory-done", Rapier3d, Setup::Factory, 0, &[2], 12.0),
+        still("factory-pendulum", Rapier3d, Setup::Factory, 1, &[2], 3.5),
+        still(
+            "factory-shredder",
+            Rapier3d,
+            Setup::Factory,
+            2,
+            &[1, 2],
+            5.0,
+        ),
+        still("factory-box3d", Box3d, Setup::Factory, 0, &[2], 4.0),
+        still("factory-avian", Avian3d, Setup::Factory, 0, &[2], 4.0),
+        shot("shredding", PHONE, Rapier3d, Setup::Factory, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let started = Cell::new(false);
+            film(driver, "shredding", 10.0, |lab, t| {
+                if !started.get() && t >= 0.4 {
+                    started.set(true);
+                    lab.sim.strike(1); // 5-Car Wave
+                    lab.sim.strike(2); // Start line!
+                }
+            })
+        }),
     ]
 }

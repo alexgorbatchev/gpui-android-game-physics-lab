@@ -832,6 +832,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S56",
+    name: "Scrap factory",
+    description:
+      "A side-view car shredder line with conveyors, hydraulic stomp presses, counter-rotating crush rollers, swinging steel pendulums and a scrap pit with explosive kegs. Run one car or a five-car wave at three belt speeds across three factory layouts, while hoods, cabins, trunks and wheels tear off on impact. Slow turns on slow motion.",
+    adjustments: [
+      ["Wave", "One car or five queued back to back; more cars would crowd the rollers."],
+      ["Speed", "Normal, fast or overdrive speeds up the conveyors, presses, rollers and pendulums together."],
+      ["Layouts", "Stomp line, pendulum gauntlet and a two-tier full shredder."],
+    ],
+    keywords: "game side scroller factory conveyor crusher press roller pendulum shredder scrap pit wave cars 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
