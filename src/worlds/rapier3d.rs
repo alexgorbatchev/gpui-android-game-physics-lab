@@ -117,7 +117,22 @@ impl Rapier {
             };
             give += Mat3::from_cols(answer(Vec3::X), answer(Vec3::Y), answer(Vec3::Z));
         }
-        (give.inverse() * parting).length()
+        let delta = if give.determinant().abs() > 1e-12 {
+            give.inverse() * parting
+        } else {
+            // Planar bodies lock Z translation; solve the 2x2 X-Y submatrix.
+            let det = give.x_axis.x * give.y_axis.y - give.x_axis.y * give.y_axis.x;
+            if det.abs() > 1e-12 {
+                Vec3::new(
+                    (give.y_axis.y * parting.x - give.y_axis.x * parting.y) / det,
+                    (-give.x_axis.y * parting.x + give.x_axis.x * parting.y) / det,
+                    0.0,
+                )
+            } else {
+                Vec3::ZERO
+            }
+        };
+        delta.length()
     }
 
     fn soft(&self, k: usize) -> Option<(SoftBodyHandle, &SoftBody)> {
@@ -402,6 +417,9 @@ impl World for Rapier {
             kind.gravity_scale(0.0)
                 .enabled_translations(true, true, body.roams)
                 .enabled_rotations(!body.level, !body.level, true)
+        } else if body.planar {
+            kind.enabled_translations(true, true, false)
+                .enabled_rotations(false, false, true)
         } else {
             kind
         };
@@ -449,8 +467,21 @@ impl World for Rapier {
 
     fn join(&mut self, joint: &Joint, bodies: &[Body]) {
         // A slide moves along x of its own frame, and a hinge turns about it.
+        let planar_hinge = joint.slide.is_none()
+            && joint.axis == Some(Vec3::Z)
+            && bodies[joint.a].planar
+            && bodies[joint.b].planar;
         let (free, motor, axis) = match (joint.slide, joint.axis) {
             (Some(way), _) => (JointAxesMask::LOCKED_PRISMATIC_AXES, JointAxis::LinX, way),
+            (None, Some(axis)) if planar_hinge => {
+                // Local X maps to world Z (already locked on planar bodies); lock only Y and Z
+                // (world Y and -X) so we never over-constrain locked axes.
+                (
+                    JointAxesMask::LIN_Y | JointAxesMask::LIN_Z,
+                    JointAxis::AngX,
+                    axis,
+                )
+            }
             (None, Some(axis)) => (JointAxesMask::LOCKED_REVOLUTE_AXES, JointAxis::AngX, axis),
             (None, None) => (
                 JointAxesMask::LOCKED_SPHERICAL_AXES,
@@ -488,16 +519,29 @@ impl World for Rapier {
             let back = bodies[k].turn.inverse();
             Pose::from_parts(back * (weld.at - bodies[k].at), back)
         };
-        // The limit on axes that are locked anyway does nothing but keep the weld out of the
-        // solver that takes four joints at a time, which mixes force and torque up in the
-        // figures that `strain` reads.
-        let link = GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
-            .coupled_axes(JointAxesMask::ANG_X | JointAxesMask::ANG_Y)
-            .limits(JointAxis::AngX, [0.0, 0.0])
+        let planar = bodies[weld.a].planar && bodies[weld.b].planar;
+        let link = if planar {
+            // Planar bodies already lock LinZ, AngX, and AngY; coupling AngX|AngY on zero inverse
+            // inertia would divide by zero in Rapier's solver.
+            GenericJointBuilder::new(
+                JointAxesMask::LIN_X | JointAxesMask::LIN_Y | JointAxesMask::ANG_Z,
+            )
             .softness(WELD)
             .local_frame1(local(weld.a))
             .local_frame2(local(weld.b))
-            .contacts_enabled(false);
+            .contacts_enabled(false)
+        } else {
+            // The limit on axes that are locked anyway does nothing but keep the weld out of the
+            // solver that takes four joints at a time, which mixes force and torque up in the
+            // figures that `strain` reads.
+            GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
+                .coupled_axes(JointAxesMask::ANG_X | JointAxesMask::ANG_Y)
+                .limits(JointAxis::AngX, [0.0, 0.0])
+                .softness(WELD)
+                .local_frame1(local(weld.a))
+                .local_frame2(local(weld.b))
+                .contacts_enabled(false)
+        };
         self.welded = true;
         self.joints.push(self.world.insert_impulse_joint(
             self.bodies[weld.a],
@@ -534,7 +578,14 @@ impl World for Rapier {
             give += Mat3::from_cols(answer(Vec3::X), answer(Vec3::Y), answer(Vec3::Z));
             share += answer(arm.cross(force));
         }
-        let torque = turn * part(3) / (-2.0 * substep) - give.inverse() * share;
+        let extra = if give.determinant().abs() > 1e-12 {
+            give.inverse() * share
+        } else if give.z_axis.z.abs() > 1e-12 {
+            Vec3::new(0.0, 0.0, share.z / give.z_axis.z)
+        } else {
+            Vec3::ZERO
+        };
+        let torque = turn * part(3) / (-2.0 * substep) - extra;
         (force, torque)
     }
 

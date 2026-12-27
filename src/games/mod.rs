@@ -15,6 +15,7 @@ mod labyrinth;
 pub mod parking;
 mod pinball;
 pub mod race;
+pub mod side;
 mod siege;
 mod space;
 mod span;
@@ -400,6 +401,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Gadgets => Some(gadgets::build(level)),
         Scene::Parking => Some(parking::build(level)),
         Scene::Elevators => Some(elevators::build(level)),
+        Scene::Tumbler => Some(side::tumbler::build(level)),
         _ if scene.wreck() => Some(crash::build(scene, level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
@@ -420,6 +422,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Gadgets => &gadgets::NAMES,
         Scene::Labyrinth => &labyrinth::NAMES,
         Scene::Elevators => &elevators::NAMES,
+        Scene::Tumbler => &side::tumbler::NAMES,
         Scene::Parking => &parking::NAMES,
         _ if scene.wreck() => crash::names(scene),
         Scene::Race => &race::NAMES,
@@ -453,7 +456,7 @@ pub fn figure(scene: Scene, score: u32) -> String {
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
         Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
-        Scene::Elevators => new > old,
+        Scene::Elevators | Scene::Tumbler => new > old,
         _ => new < old,
     }
 }

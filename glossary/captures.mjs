@@ -251,6 +251,7 @@ export default {
     S52: { source: [...code("games/crash/toys", "impl Stack {"), ...code("stage/wreck/machine", "fn weight("), "src/crumple/light.rs"], scene: scene("crushing-stack"), ...phone, seconds: 17, poster: 0.9 },
     S53: { source: [...code("games/crash/toys", "impl Rush {", "pub const SPEEDS: "), "src/crumple/light.rs"], scene: scene("piling"), ...phone, seconds: 9, poster: 0.7 },
     S54: { source: ["src/games/crash/bomb.rs", "src/crumple/blast.rs", "src/stage/wreck/flame.rs", ...code("stage/wreck/machine", "fn grenade(")], scene: scene("exploding-both"), ...phone, seconds: 13, poster: 0.68 },
+    S55: { source: ["src/games/side/mod.rs", "src/games/side/car.rs", "src/games/side/tumbler.rs"], scene: scene("tumbling"), ...phone, seconds: 9, poster: 0.42 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

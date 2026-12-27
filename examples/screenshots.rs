@@ -72,6 +72,7 @@ fn main() -> anyhow::Result<()> {
         .scenes(trucks())
         .scenes(races())
         .scenes(crashes())
+        .scenes(sides())
         .exit_after_capture(true)
         .run()
 }
@@ -2863,6 +2864,60 @@ fn crashes() -> Vec<Shot> {
             plain(0)(driver)?;
             with(driver, Lab::reset)?;
             film(driver, "crashing", 11.0, |lab, _| floor_it(lab))
+        }),
+    ]
+}
+
+/// Side-scroller 2.5D car mayhem games.
+fn sides() -> Vec<Shot> {
+    use Engine::{Avian3d, Box3d, Rapier3d};
+    let still = |name: &str,
+                 engine: Engine,
+                 setup: Setup,
+                 level: isize,
+                 keys: &'static [usize],
+                 secs: f32| {
+        shot(name, PHONE, engine, setup, move |driver| {
+            with(driver, |lab| {
+                lab.show_stats = false;
+                if level != 0 {
+                    lab.turn_to(level);
+                }
+            })?;
+            play(driver, 2)?;
+            for &key in keys {
+                with(driver, |lab| lab.sim.strike(key))?;
+                play(driver, 2)?;
+            }
+            if secs > 0.0 {
+                with(driver, |lab| {
+                    coast(lab, secs);
+                    lab.sim.bangs.clear();
+                })?;
+                play(driver, 4)?;
+            }
+            whole(driver)
+        })
+    };
+    vec![
+        still("tumbler", Rapier3d, Setup::Tumbler, 0, &[], 0.0),
+        still("tumbler-mid", Rapier3d, Setup::Tumbler, 0, &[12, 2], 3.0),
+        still("tumbler-wreck", Rapier3d, Setup::Tumbler, 0, &[12, 2], 12.0),
+        still("tumbler-quarry", Rapier3d, Setup::Tumbler, 1, &[12, 2], 3.5),
+        still("tumbler-ramp", Rapier3d, Setup::Tumbler, 2, &[12, 2], 3.5),
+        still("tumbler-box3d", Box3d, Setup::Tumbler, 0, &[12, 2], 3.0),
+        still("tumbler-avian", Avian3d, Setup::Tumbler, 0, &[12, 2], 3.0),
+        shot("tumbling", PHONE, Rapier3d, Setup::Tumbler, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let pushed = Cell::new(false);
+            film(driver, "tumbling", 9.0, |lab, t| {
+                if !pushed.get() && t >= 0.4 {
+                    pushed.set(true);
+                    lab.sim.strike(12); // Launch
+                    lab.sim.strike(2); // Push!
+                }
+            })
         }),
     ]
 }

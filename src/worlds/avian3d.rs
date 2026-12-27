@@ -227,13 +227,38 @@ impl XpbdConstraint<2> for Weldment {
             turns += give * cross;
         }
         let twists = gives[0] + gives[1];
-        if twists.determinant().abs() < 1e-12 {
+        let (force, torque) = if twists.determinant().abs() >= 1e-12 {
+            let back = twists.inverse();
+            let both = moves - turns.transpose() * back * turns;
+            let force = both.inverse() * (turns.transpose() * (back * turned) - apart);
+            let torque = back * (-turned - turns * force);
+            (force, torque)
+        } else if twists.z_axis.z.abs() > 1e-12 && light.x > 1e-12 && light.y > 1e-12 {
+            // Planar X-Y weld with rotation only about Z: solve the reduced 2D+Z Schur system.
+            let g0 = gives[0].z_axis.z;
+            let g1 = gives[1].z_axis.z;
+            let back_z = 1.0 / (g0 + g1);
+            let m00 = light.x + g0 * arms[0].y * arms[0].y + g1 * arms[1].y * arms[1].y;
+            let m11 = light.y + g0 * arms[0].x * arms[0].x + g1 * arms[1].x * arms[1].x;
+            let m01 = -(g0 * arms[0].x * arms[0].y + g1 * arms[1].x * arms[1].y);
+            let tx = -(g0 * arms[0].y + g1 * arms[1].y);
+            let ty = g0 * arms[0].x + g1 * arms[1].x;
+            let b00 = m00 - back_z * tx * tx;
+            let b01 = m01 - back_z * tx * ty;
+            let b11 = m11 - back_z * ty * ty;
+            let det = b00 * b11 - b01 * b01;
+            if det.abs() < 1e-12 {
+                return;
+            }
+            let rx = tx * (back_z * turned.z) - apart.x;
+            let ry = ty * (back_z * turned.z) - apart.y;
+            let fx = (b11 * rx - b01 * ry) / det;
+            let fy = (-b01 * rx + b00 * ry) / det;
+            let tz = back_z * (-turned.z - (tx * fx + ty * fy));
+            (Vec3::new(fx, fy, 0.0), Vec3::new(0.0, 0.0, tz))
+        } else {
             return;
-        }
-        let back = twists.inverse();
-        let both = moves - turns.transpose() * back * turns;
-        let force = both.inverse() * (turns.transpose() * (back * turned) - apart);
-        let torque = back * (-turned - turns * force);
+        };
         bond.force += force;
         bond.torque += torque;
         for (k, (body, way)) in [(first, -1.0), (second, 1.0)].into_iter().enumerate() {
@@ -423,6 +448,13 @@ impl World for Avian {
                 axes
             };
             entity.insert((GravityScale(0.0), axes));
+        } else if body.planar {
+            entity.insert(
+                LockedAxes::new()
+                    .lock_translation_z()
+                    .lock_rotation_x()
+                    .lock_rotation_y(),
+            );
         }
         if !self.tweaks.sleeping {
             entity.insert(SleepingDisabled);

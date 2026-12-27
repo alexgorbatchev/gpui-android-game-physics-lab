@@ -819,6 +819,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S55",
+    name: "Tumbler",
+    description:
+      "A side-view car perched above stairs, quarry ledges or a multi-tier parking ramp. Pick a compact, sedan, van or truck, its tilt and push force, then press Push! to send it tumbling down through crates, powder kegs and parked cars. The hood, roof, trunk and wheels tear off on hard impacts, and the eye tracks the wreck down to the bottom. Slow turns on slow motion.",
+    adjustments: [
+      ["Vehicles", "Four silhouettes with different masses and wheelbases; more shapes could join."],
+      ["Tilts", "Flat, nose-first, roof-first or flipping; a drag could set any angle."],
+      ["Stages", "Three drop-offs with kegs and parked cars at the bottom; steeper drops would throw wrecks further."],
+    ],
+    keywords: "game side scroller car stairs cliff quarry parking ramp tumble flip crash break apart parts kegs 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
