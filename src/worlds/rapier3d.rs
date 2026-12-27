@@ -414,16 +414,35 @@ impl World for Rapier {
             )),
             Layer::Ghost => collider.collision_groups(InteractionGroups::none()),
         };
+        // Rapier's horizontal cylinder-on-plane contact has a small rolling drift (~0.08 m/s) that
+        // sits above its 0.05 m/s sleep threshold; extra angular damping and a slightly higher
+        // sleep threshold on damped cylinders (barrels, loose wheels) lets them come to rest.
+        let damped_wheel = body.drag > 0.0 && matches!(body.shape, Shape::Wheel(..));
+        let spin_drag = if damped_wheel {
+            body.drag * 2.5
+        } else {
+            body.drag
+        };
+        let mut builder = kind
+            .pose(Pose::from_parts(body.at, body.turn))
+            .linvel(body.velocity)
+            .linear_damping(body.drag)
+            .angular_damping(spin_drag)
+            .can_sleep(self.tweaks.sleeping);
+        if self.tweaks.sleeping && damped_wheel {
+            builder = builder.sleeping(false);
+        }
         let (handle, collider) = self.world.insert(
-            kind.pose(Pose::from_parts(body.at, body.turn))
-                .linvel(body.velocity)
-                .linear_damping(body.drag)
-                .angular_damping(body.drag)
-                .can_sleep(self.tweaks.sleeping),
+            builder,
             collider
                 .friction(self.tweaks.friction * body.grip)
                 .restitution(body.bounce.unwrap_or(self.tweaks.bounce)),
         );
+        if self.tweaks.sleeping && damped_wheel {
+            self.world.bodies[handle]
+                .activation_mut()
+                .normalized_linear_threshold = 0.14;
+        }
         self.surfaces.push((collider, body.grip, body.bounce));
         self.bodies.push(handle);
     }

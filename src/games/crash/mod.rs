@@ -657,6 +657,7 @@ impl Crash {
         body.density = 7_800.0;
         body.velocity = velocity;
         body.bounce = Some(0.2);
+        body.drag = 0.5;
         let shot = field.add(body);
         field.world.push(shot, velocity);
         self.props.push(Prop::Shot);
@@ -723,10 +724,7 @@ impl Crash {
         {
             return false;
         }
-        match &self.toy {
-            Toy::None => true,
-            _ => self.toy.waits(),
-        }
+        self.toy.resting()
     }
 
     /// What to draw, `blend` of the way from the last step but one to the last.
@@ -997,7 +995,9 @@ impl Game for Crash {
         let crash = looms || self.rough < FOLDS || presses;
         let events = car::step(&mut self.cars, &mut blocks, dt, gravity, crash);
         let felt = self.cars[0].jolt;
-        let bends = self.cars[0].hurt / dt > BENDS && !presses;
+        let bends = self.cars[0].hurt / dt > BENDS
+            && !presses
+            && (felt > 0.3 || self.cars[0].velocity.length() > 0.5);
         self.rough = if felt > ROUGH || bends {
             0.0
         } else {
@@ -1021,7 +1021,17 @@ impl Game for Crash {
                 .iter()
                 .any(|plant| plant.body == k && !plant.loose);
             if block.light > 0.0 && mover != Some(k) && !planted {
-                field.world.shove(k, block.push, block.spot / block.weight);
+                let mut push = block.push;
+                if block.at.y <= block.reach() + 0.05 && push.y < 0.0 {
+                    // Don't drive a grounded prop down into the floor, which bounces it back up.
+                    push.y = 0.0;
+                }
+                if push.length_squared() > 1e-6 {
+                    // Light-car contact solver models props as point masses; keep the lever arm
+                    // close to center so resting contacts don't spin crates up endlessly.
+                    let spot = block.at.lerp(block.spot / block.weight, 0.25);
+                    field.world.shove(k, push, spot);
+                }
             }
         }
         self.uproot(field, &blocks, &bodies, dt);
@@ -1045,9 +1055,7 @@ impl Game for Crash {
             let mut wheel = Body::new(Shape::Wheel(figures.tread, figures.tire), at);
             wheel.turn = turn;
             wheel.density = 170.0;
-            if self.stand == Stand::Grenade {
-                wheel.drag = bomb::ROLLS;
-            }
+            wheel.drag = bomb::ROLLS;
             wheel.velocity = velocity;
             let body = field.add(wheel);
             field.world.push(body, velocity);

@@ -741,7 +741,7 @@ impl Car {
             }
             // No more than what stops the wheel within two steps.
             let light = self.soft.light(corner.upper as usize) / 2.0;
-            let most = (into.max(0.0) + deep / h * 0.3) / light;
+            let most = (into.max(0.0) + (deep / h * 0.15).min(0.5)) / light;
             let press = (force.clamp(0.0, BURST) * h).min(most.max(0.0));
             let ahead = axis.cross(out).normalize_or(Vec3::Z);
             let side = out.cross(ahead);
@@ -777,7 +777,11 @@ impl Car {
             let corner = &lattice.corners[k];
             let (low, top) = (corner.lower as usize, corner.top as usize);
             let way = self.soft.at(top) - self.soft.at(low);
-            let long = way.length().max(1e-3);
+            let long = way.length();
+            if long < self.wheels[k].first * 0.4 {
+                // A strut crushed flat no longer acts as a live spring.
+                continue;
+            }
             let way = way / long;
             let swing = (self.soft.velocity(top) - self.soft.velocity(low)).dot(way);
             let give = gives[k];
@@ -785,7 +789,12 @@ impl Car {
             let mut force = self.wheels[k].load + figures.spring[k / 2] * give;
             // A damper takes no more than what there is to take.
             let light = self.soft.light(top) + self.soft.light(low);
-            force -= swing * (1.0 - (-figures.damper * h * light).exp()) / (h * light);
+            let damper = if past > 0.0 {
+                figures.damper * 3.0
+            } else {
+                figures.damper
+            };
+            force -= swing * (1.0 - (-damper * h * light).exp()) / (h * light);
             force += figures.level[k / 2] * (give - gives[k ^ 1]);
             if past > 0.0 {
                 force += (STOP * past).copysign(give);
@@ -939,7 +948,7 @@ impl Car {
                         .sum();
                     LIFT * ahead * ahead * (0.3 + open.clamp(0.0, 1.2).sin()) / mass
                 }
-                Owner::Hatch if open < 1.3 => gravity * 1.3,
+                Owner::Hatch if open < 1.3 && up.y > 0.3 && self.health.room > 0.5 => gravity * 1.3,
                 _ => 0.0,
             };
             let [from, to] = gate.pins.map(|k| soft.at(k as usize));
@@ -1280,13 +1289,20 @@ impl Car {
         }
         self.soft.fall(h, gravity);
         self.soft.bear(h);
-        if calm {
-            self.soft.calm();
-        }
         self.soft.ground(h, 0.5);
         self.seats();
         for block in &mut some {
             self.soft.collide(block, h);
+        }
+        if calm {
+            self.soft.calm();
+            if self.hurt < 1.0
+                && self.velocity.length() < 0.25
+                && self.stick == Vec2::ZERO
+                && self.tow.is_none()
+            {
+                self.soft.settle_damp((-24.0 * h).exp());
+            }
         }
         for &(k, at) in &self.pins {
             self.soft.put(k as usize, at);
@@ -1354,7 +1370,9 @@ impl Car {
     /// Whether something that moves is close enough to wake it.
     fn stirred(&self, blocks: &[Block]) -> bool {
         blocks.iter().any(|block| {
-            block.velocity.length() > 0.4
+            let speed = block.velocity.length();
+            speed > 0.4
+                && (block.light < 0.005 || speed > 2.0)
                 && block.at.distance(self.at) < block.reach() + self.lattice().reach + 0.3
         })
     }

@@ -257,7 +257,11 @@ impl Plan {
             body.layer = Layer::Ghost;
         }
         body.bounce = Some(0.05);
-        body.drag = 0.1;
+        body.drag = if matches!(prop, Prop::Barrel | Prop::Tire | Prop::Crate) {
+            0.65
+        } else {
+            0.1
+        };
         if prop == Prop::Ground {
             body.color = UNSEEN;
         }

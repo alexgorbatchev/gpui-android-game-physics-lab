@@ -883,6 +883,7 @@ pub const WEIGHT: Vec3 = vec3(0.95, 0.45, 2.0);
 enum Load {
     Hangs,
     Falls,
+    Rests,
     Rises,
 }
 
@@ -896,6 +897,7 @@ pub struct Stack {
     pub count: usize,
     pub weight: Mover,
     load: Load,
+    calm: f32,
     at: Vec3,
 }
 
@@ -914,6 +916,7 @@ impl Stack {
                 loose: false,
             },
             load: Load::Hangs,
+            calm: 0.0,
             at: vec3(3.4, HANGS, 0.0),
         }
     }
@@ -937,8 +940,14 @@ impl Stack {
 
     pub fn weigh(&mut self) {
         self.load = match self.load {
-            Load::Hangs if self.carries.is_none() => Load::Falls,
-            Load::Falls => Load::Rises,
+            Load::Hangs if self.carries.is_none() => {
+                self.calm = 0.0;
+                Load::Falls
+            }
+            Load::Falls | Load::Rests => {
+                self.calm = 0.0;
+                Load::Rises
+            }
             load => load,
         };
     }
@@ -946,10 +955,28 @@ impl Stack {
     fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) {
         /// How long the way of a car takes, in seconds.
         const LONG: f32 = 2.6;
+        if matches!(self.load, Load::Rests) {
+            let top = cars[..self.count]
+                .iter()
+                .map(|car| car.reach().1.y)
+                .fold(0.0_f32, f32::max);
+            if top < self.weight.at.y - WEIGHT.y - 0.25 {
+                self.load = Load::Falls;
+                self.calm = 0.0;
+            }
+        }
+        if matches!(self.load, Load::Falls)
+            && self.weight.at.y < HANGS - 0.5
+            && cars[..self.count].iter().all(|car| car.asleep)
+            && self.weight.velocity.y.abs() < 0.25
+        {
+            self.load = Load::Rests;
+            self.calm = 0.0;
+        }
         let weight = &mut self.weight;
         weight.loose = matches!(self.load, Load::Falls);
         match self.load {
-            Load::Hangs => weight.velocity = Vec3::ZERO,
+            Load::Hangs | Load::Rests => weight.velocity = Vec3::ZERO,
             Load::Falls => {
                 // The cable brakes it, or it would hit like a bomb.
                 let least = -3.2;
@@ -995,11 +1022,25 @@ impl Stack {
         }
     }
 
-    fn after(&mut self, at: Vec3, velocity: Vec3) {
+    fn after(&mut self, at: Vec3, velocity: Vec3, dt: f32) {
         let weight = &mut self.weight;
+        let prev_y = weight.at.y;
         // Its rails keep it level and in line.
         weight.at.y = at.y.max(WEIGHT.y);
         weight.velocity = Vec3::Y * velocity.y;
+        if matches!(self.load, Load::Falls) && weight.at.y < HANGS - 0.5 {
+            let dy = (weight.at.y - prev_y).abs() / dt.max(1e-4);
+            if dy < 0.04 && velocity.y.abs() < 0.25 {
+                self.calm += dt;
+                if self.calm > 0.7 {
+                    self.load = Load::Rests;
+                    weight.velocity = Vec3::ZERO;
+                    self.calm = 0.0;
+                }
+            } else {
+                self.calm = 0.0;
+            }
+        }
         if matches!(self.load, Load::Rises) && weight.at.y >= HANGS {
             weight.at.y = HANGS;
             self.load = Load::Hangs;
@@ -1075,7 +1116,14 @@ impl Rush {
             // Some look at their phones.
             let late = 0.45 + 0.75 * ((k as f32 * 0.618) % 1.0);
             let pedal = if self.alarm[k] > late {
-                if own.1 > 1.0 { -1.0 } else { 0.0 }
+                if own.1 > 1.0 {
+                    -1.0
+                } else {
+                    if own.1 < 0.5 {
+                        car.handbrake = true;
+                    }
+                    0.0
+                }
             } else {
                 ((fast - own.1) * 0.4).clamp(0.0, 1.0)
             };
@@ -1180,7 +1228,7 @@ impl Toy {
             Self::Arm(arm) => arm.after(at, velocity, touched, dt),
             Self::Crane(crane) => crane.after(at, velocity),
             Self::Press(press) => press.after(dt),
-            Self::Stack(stack) => stack.after(at, velocity),
+            Self::Stack(stack) => stack.after(at, velocity, dt),
             _ => {}
         }
     }
@@ -1235,6 +1283,35 @@ impl Toy {
             Self::Press(press) => !press.presses && press.down <= 0.0,
             Self::Bomb(bomb) => bomb.waits(),
             Self::None | Self::Stack(_) | Self::Rush(_) => false,
+        }
+    }
+
+    /// Whether the toy itself has finished moving and needs no further ticks.
+    pub fn resting(&self) -> bool {
+        match self {
+            Self::None | Self::Rush(_) => true,
+            Self::Arm(arm) => {
+                matches!(arm.phase, Phase::Rest) && !arm.fires && arm.post.roll.is_none()
+            }
+            Self::Crane(crane) => matches!(crane.swing, Swing::Hauled) && !crane.fires,
+            Self::Cannon(cannon) => !cannon.fires && cannon.post.roll.is_none(),
+            Self::Winch(winch) => {
+                matches!(winch.haul, Haul::Rest) && !winch.fires && winch.post.roll.is_none()
+            }
+            Self::Drop(drop) => {
+                if drop.holds {
+                    !drop.lets && !drop.led
+                } else {
+                    (drop.at.y - (HEIGHTS[drop.high] + 4.5)).abs() < 0.02
+                }
+            }
+            Self::Press(press) => !press.presses,
+            Self::Stack(stack) => {
+                stack.carries.is_none()
+                    && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
+                    && matches!(stack.load, Load::Hangs | Load::Rests)
+            }
+            Self::Bomb(bomb) => bomb.waits(),
         }
     }
 

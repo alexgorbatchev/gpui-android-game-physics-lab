@@ -18,7 +18,7 @@ use std::{
 };
 
 use bevy::{
-    math::{Mat3, Quat, Vec3},
+    math::{Mat3, Quat, Vec2, Vec3},
     tasks::ComputeTaskPool,
 };
 
@@ -35,6 +35,8 @@ const RATE: f32 = 240.0;
 const ROUNDS: usize = 6;
 /// Wide enough that no node slips through the net of the other car.
 const APART: f32 = 0.17;
+/// Resting overlap absorbed without injecting outward position-correction velocity.
+const SLOP: f32 = 0.008;
 /// Maximum predictive slack for car-car contacts.
 const MAX_SLACK: f32 = 0.25 - APART;
 const GRIP: [f32; 2] = [0.5, 0.42];
@@ -668,6 +670,24 @@ fn meet(
         move_rel + limit <= cache.radius
     };
 
+    let car_most = |k: u16, n: u16| -> f32 {
+        let base = if one.asleep {
+            second.bears[usize::from(n)]
+        } else if two.asleep {
+            first.bears[usize::from(k)]
+        } else {
+            first.bears[usize::from(k)].min(second.bears[usize::from(n)])
+        };
+        // Once two cars are nearly at rest, weak glass/sheet nodes should support static weight
+        // instead of letting a resting car sink and re-dent forever.
+        let bears = if rel_speed < 0.15 {
+            base.max(3_000.0)
+        } else {
+            base
+        };
+        bears * h
+    };
+
     if cache_valid {
         let mut cur_k = u16::MAX;
         let mut at_local = Vec3::ZERO;
@@ -687,7 +707,7 @@ fn meet(
                     other: spot - b.middle,
                     out: fb.turn * (off_local / far),
                     deep: APART - far,
-                    most: first.bears[usize::from(k)].min(second.bears[usize::from(n)]) * h,
+                    most: car_most(k, n),
                     grip: GRIP[1],
                     whole: 0.0,
                     press: 0.0,
@@ -776,7 +796,7 @@ fn meet(
                 other: spot - b.middle,
                 out: fb.turn * (off_local / far),
                 deep: APART - far,
-                most: first.bears[usize::from(k)].min(second.bears[usize::from(n)]) * h,
+                most: car_most(k, n),
                 grip: GRIP[1],
                 whole: 0.0,
                 press: 0.0,
@@ -860,14 +880,18 @@ fn roll(
         };
         let wants = deep / out.dot(up) - TRAVEL;
         let lift = wants.min(TRAVEL);
-        let pace = ((lift - before[k]) / h).clamp(-1.6, 1.6);
+        let foot = low + up * (lift + TRAVEL) - out * size;
+        let pace = if wants > TRAVEL {
+            (-body.pace(foot - body.middle).dot(out)).clamp(-1.6, 1.6)
+        } else {
+            ((lift - before[k]) / h).clamp(-1.6, 1.6)
+        };
         wheel.lift = lift;
         let force = wheel.load
             + figures.spring[k / 2] * lift
             + figures.damper * pace
             + figures.level[k / 2] * (lift - before[k ^ 1])
             + STOP * (wants - TRAVEL).max(0.0);
-        let foot = low + up * (lift + TRAVEL) - out * size;
         let along = (turn * Vec3::X).cross(out).normalize_or(Vec3::Z);
         feet.push(Foot {
             wheel: k,
@@ -937,9 +961,11 @@ fn part(bodies: &mut [Rigid], blocks: &mut [Block], contacts: &mut [Contact], h:
         for contact in contacts.iter_mut() {
             let now = parting(bodies, blocks, contact);
             let deep = contact.deep;
-            // What is deep comes out slowly, and what does not touch yet may come that close.
-            let wants = if deep > 0.0 {
-                (deep * 0.2 / h).min(0.8)
+            // What is deep comes out slowly, leaving a small slop so resting contacts settle.
+            let wants = if deep > SLOP {
+                ((deep - SLOP) * 0.12 / h).min(0.4)
+            } else if deep > 0.0 {
+                0.0
             } else {
                 deep / h
             };
@@ -1026,10 +1052,19 @@ fn dent_pass(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch
     relax_ties(light, scratch, tie_starts, ties, bears, hard, rounds);
     // Nothing gets so far out of place that it would show on the other side.
     let rest = &lattice(light.make).nodes;
-    for &(k, _) in dents {
+    for (&(k, by), &was) in dents.iter().zip(&scratch.prev) {
         let k = usize::from(k);
         let off = light.nodes[k] - rest[k].at;
         light.nodes[k] = rest[k].at + off.clamp_length_max(1.1);
+        let req = by.clamp_length_max(0.12);
+        let req_len = req.length();
+        if req_len > 1e-4 && off.length_squared() > 0.35 * 0.35 {
+            let actual = (light.nodes[k] - was).dot(req / req_len);
+            if actual < req_len * 0.2 {
+                // Bottomed out against packed ties or travel limit; stiffen so static loads rest.
+                light.bears[k] = (light.bears[k] * 1.35).min(60_000.0);
+            }
+        }
     }
     finish_dent(light, scratch, rest, bears);
 }
@@ -1168,10 +1203,13 @@ fn finish_dent(
         light.low = light.low.min(at);
         light.high = light.high.max(at);
         let off = at.distance(rest[k].at);
-        light.bears[k] = bears[k] * (1.0 + 4.0 * (off / 0.5).powi(3)).min(9.0);
+        let hardened = bears[k] * (1.0 + 4.0 * (off / 0.5).powi(3)).min(9.0);
+        light.bears[k] = light.bears[k].max(hardened);
     }
-    light.dent_drift += max_move_sq.sqrt();
-    light.dented = true;
+    if max_move_sq > 1e-8 {
+        light.dent_drift += max_move_sq.sqrt();
+        light.dented = true;
+    }
 }
 
 /// Moves all cars on by `dt` seconds among `blocks`.
@@ -1410,24 +1448,39 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                 if contact.press < contact.most * 0.98 {
                     continue;
                 }
-                let deep = contact.deep.min(0.05) - now.dot(contact.out) * h;
-                if deep <= 0.0 {
+                let closing = -now.dot(contact.out);
+                if closing <= 0.06 {
                     continue;
                 }
+                let deep = (closing * h + (contact.deep - SLOP).max(0.0) * 0.15).min(0.05);
                 let mut share = 1.0;
-                if let With::Car(j, other) = contact.with {
+                if let With::Car(j, other) = contact.with
+                    && !cars[j].asleep
+                {
                     let [own, theirs] = [(contact.car, node), (j, other)].map(|(car, node)| {
                         let light = cars[car].light.as_ref().expect("all cars are light");
                         light.bears[usize::from(node)]
                     });
                     share = theirs / (own + theirs);
                     let back = cars[j].turn.inverse();
-                    s.dents[j].push((other, back * (-contact.out * deep * (1.0 - share))));
+                    let dir = back * (-contact.out);
+                    let inward = stuff(cars[j].make).middle
+                        - lattice(cars[j].make).nodes[usize::from(other)].at;
+                    if dir.dot(inward) > -0.15 * inward.length() {
+                        s.dents[j].push((other, dir * (deep * (1.0 - share))));
+                    }
                 }
                 let back = cars[contact.car].turn.inverse();
-                s.dents[contact.car].push((node, back * (contact.out * deep * share)));
-                if let Some(light) = &mut cars[contact.car].light {
-                    light.work += contact.press / h * deep;
+                let dir = back * contact.out;
+                let inward = stuff(cars[contact.car].make).middle
+                    - lattice(cars[contact.car].make).nodes[usize::from(node)].at;
+                if !matches!(contact.with, With::Car(..))
+                    || dir.dot(inward) > -0.15 * inward.length()
+                {
+                    s.dents[contact.car].push((node, dir * (deep * share)));
+                    if let Some(light) = &mut cars[contact.car].light {
+                        light.work += contact.press / h * deep;
+                    }
                 }
             }
             for (c, ((car, body), dents)) in
@@ -1451,8 +1504,13 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                     dent_pass(light, dents, &mut s.dent_scratch, 1);
                 }
                 light.velocity = body.velocity;
-                light.spin = body.spin.clamp_length_max(14.0);
-                let middle = body.middle + body.velocity * h;
+                light.spin = (body.spin * (-0.8 * h).exp()).clamp_length_max(14.0);
+                if car.stick == Vec2::ZERO && (car.handbrake || !car.runs) && light.stir() < 0.25 {
+                    let damp = (-3.0 * h).exp();
+                    light.velocity *= damp;
+                    light.spin *= damp;
+                }
+                let middle = body.middle + light.velocity * h;
                 let turn = light.spin * h;
                 let angle = turn.length();
                 if angle > 1e-7 {

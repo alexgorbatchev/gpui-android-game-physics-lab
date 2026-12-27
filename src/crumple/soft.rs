@@ -655,6 +655,28 @@ impl Soft {
         (squares.sum::<f32>() / self.velocity.len() as f32).sqrt()
     }
 
+    /// Gently damps internal node vibration relative to the body's bulk motion, conserving linear
+    /// momentum so loose or flattened sheets stop flapping once the wreck comes to rest.
+    pub fn settle_damp(&mut self, keep: f32) {
+        let (mut sum, mut mass) = (Vec4::ZERO, 0.0_f32);
+        for (&v, &light) in self.velocity.iter().zip(&self.light) {
+            if light > 0.0 {
+                let m = 1.0 / light;
+                sum += v * m;
+                mass += m;
+            }
+        }
+        if mass <= 0.0 {
+            return;
+        }
+        let bulk = sum / mass;
+        for (v, &light) in self.velocity.iter_mut().zip(&self.light) {
+            if light > 0.0 {
+                *v = bulk + (*v - bulk) * keep;
+            }
+        }
+    }
+
     /// How fast its nodes go on average.
     fn drift(&self) -> Vec3 {
         let all = self.velocity.iter().copied().sum::<Vec4>();
