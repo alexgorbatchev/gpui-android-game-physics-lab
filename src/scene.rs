@@ -723,6 +723,7 @@ pub enum Scene {
     Tumbler,
     Factory,
     SkiJump,
+    DoomBridge,
     Punch,
     Swing,
     Hammer,
@@ -744,7 +745,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 55] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -781,6 +782,7 @@ impl Scene {
         Self::Tumbler,
         Self::Factory,
         Self::SkiJump,
+        Self::DoomBridge,
         Self::Punch,
         Self::Swing,
         Self::Hammer,
@@ -834,6 +836,7 @@ impl Scene {
             | Self::Tumbler
             | Self::Factory
             | Self::SkiJump
+            | Self::DoomBridge
             | Self::Punch
             | Self::Swing
             | Self::Hammer
@@ -896,6 +899,7 @@ impl Scene {
             Self::Tumbler => "Tumbler",
             Self::Factory => "Scrap factory",
             Self::SkiJump => "Ski jump",
+            Self::DoomBridge => "Doom bridge",
             Self::Punch => "Punch",
             Self::Swing => "Wrecking ball",
             Self::Hammer => "Hammer",
@@ -936,6 +940,7 @@ impl Scene {
                 | Self::Tumbler
                 | Self::Factory
                 | Self::SkiJump
+                | Self::DoomBridge
         ) || self.toy()
             || self.wreck()
     }
@@ -987,7 +992,8 @@ impl Scene {
             | Self::Elevators
             | Self::Tumbler
             | Self::Factory
-            | Self::SkiJump => 1.0,
+            | Self::SkiJump
+            | Self::DoomBridge => 1.0,
             // They say themselves how fast things fall.
             _ if self.toy() || self.wreck() => 1.0,
             _ if self.space() == Space::Solid => 2.0,

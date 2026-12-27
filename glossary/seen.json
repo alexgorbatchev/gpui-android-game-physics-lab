@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "ea79dd1203c7"
+    "src/scene.rs#pub fn name(self)": "e5ea6b15184e"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "5c3082424cf8",
+    "src/scene.rs#pub fn engines(self)": "66deeb93c3c9",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -470,6 +470,9 @@
   },
   "S57": {
     "src/games/side/skijump.rs": "8fcc82cecc24"
+  },
+  "S58": {
+    "src/games/side/bridge.rs": "2e518711113a"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"

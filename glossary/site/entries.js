@@ -858,6 +858,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S58",
+    name: "Doom bridge",
+    description:
+      "A multi-span canyon bridge with a six-car convoy and demolition charges on every pier. In Sabotage mode, drop as many cars as possible into the river gorge with automatic or manual pier blasts; in Outrun mode, race ahead of a rolling collapse. Three layouts span a concrete viaduct, a double-deck trestle and a wide gorge. Slow turns on slow motion.",
+    adjustments: [
+      ["Modes", "Sabotage rewards cars dropped into the gorge; Outrun rewards cars that reach the far cliff."],
+      ["Detonation", "Auto, Early or Manual timing, plus a Blow piers! button to trigger every remaining pier at once."],
+      ["Bridges", "Canyon viaduct, double-deck Twin trestle and wide Gorge span."],
+    ],
+    keywords: "game side scroller bridge collapse demolition piers convoy canyon river sabotage outrun blast 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

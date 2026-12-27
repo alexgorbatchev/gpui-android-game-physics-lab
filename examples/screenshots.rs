@@ -2963,5 +2963,29 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("doombridge", Rapier3d, Setup::DoomBridge, 0, &[], 0.0),
+        still("doombridge-blow", Rapier3d, Setup::DoomBridge, 0, &[2], 3.4),
+        still(
+            "doombridge-done",
+            Rapier3d,
+            Setup::DoomBridge,
+            0,
+            &[2],
+            12.6,
+        ),
+        still("doombridge-twin", Rapier3d, Setup::DoomBridge, 1, &[2], 3.8),
+        still("doombridge-box3d", Box3d, Setup::DoomBridge, 0, &[2], 3.8),
+        still("doombridge-avian", Avian3d, Setup::DoomBridge, 0, &[2], 3.8),
+        shot("collapsing", PHONE, Rapier3d, Setup::DoomBridge, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let started = Cell::new(false);
+            film(driver, "collapsing", 9.0, |lab, t| {
+                if !started.get() && t >= 0.4 {
+                    started.set(true);
+                    lab.sim.strike(2); // Send convoy!
+                }
+            })
+        }),
     ]
 }
