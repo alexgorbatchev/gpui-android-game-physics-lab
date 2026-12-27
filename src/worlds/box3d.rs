@@ -119,7 +119,10 @@ impl Box3d {
         let at = vector(body.at * Vec3::Z);
         let anchor = self.foundation.body_def_builder().position(at).build();
         let anchor = self.world.create_body(anchor).expect("the spot is valid");
-        let mut lock = MotionLockJointDef::new(anchor, id);
+        let mut lock = MotionLockJointDef::new(anchor, id).local_frame_b(Transform::new(
+            vector(Vec3::ZERO),
+            rotation(body.turn.inverse()),
+        ));
         lock.lock_linear_z = body.planar || !body.roams;
         lock.lock_angular_xy = body.planar || body.level;
         self.world.create_joint(lock).expect("the joint is valid");
