@@ -871,6 +871,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S59",
+    name: "Car slingshot",
+    description:
+      "A giant side-view slingshot hurling a three-car salvo — a heavy van, a fast sedan and an explosive bomb car — into multi-story towers of girders, containers, fuel kegs and perched cars. Pull back anywhere to aim along the dotted arc and release to fire, or tap Launch. Three layouts scale from Container stack and Twin towers to Scrap fortress.",
+    adjustments: [
+      ["Salvo", "Van, sedan and hood-bomb compact in order; each breaks apart on impact and the bomb car detonates."],
+      ["Aim", "Drag anywhere to tune launch angle and speed, with live trajectory dots."],
+      ["Towers", "Container stack, Twin towers and four-story Scrap fortress."],
+    ],
+    keywords: "game side scroller slingshot catapult angry birds tower girders containers bomb car salvo aim trajectory 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

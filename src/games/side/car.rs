@@ -530,6 +530,31 @@ impl SideCar {
         (self.parts.len() + self.wheels.len()) as u32
     }
 
+    /// Shifts the entire intact car coherently to a new chassis position with zero velocity.
+    pub fn relocate(&mut self, field: &mut Field, target_chassis: Vec3) {
+        let cur = field.at(self.chassis);
+        let delta = target_chassis - cur;
+        let move_body = |field: &mut Field, body: usize| {
+            let (p, r) = field.world.pose(body);
+            field.world.place(body, p + delta, r);
+        };
+        move_body(field, self.chassis);
+        self.prev_vel = Vec3::ZERO;
+        for part in &mut self.parts {
+            if !part.detached {
+                move_body(field, part.body);
+                part.prev_vel = Vec3::ZERO;
+            }
+        }
+        for wheel in &mut self.wheels {
+            if !wheel.detached {
+                move_body(field, wheel.body);
+                wheel.prev_vel = Vec3::ZERO;
+            }
+        }
+        self.grace = 0.35;
+    }
+
     /// Launches the entire car coherently (linear velocity + angular spin about z).
     pub fn launch(&mut self, field: &mut Field, vel: Vec2, ang_vel: f32) {
         let pivot = field.at(self.chassis);

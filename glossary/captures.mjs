@@ -255,6 +255,7 @@ export default {
     S56: { source: ["src/games/side/factory.rs"], scene: scene("shredding"), ...phone, seconds: 10, poster: 0.46 },
     S57: { source: ["src/games/side/skijump.rs"], scene: scene("jumping"), ...phone, seconds: 9, poster: 0.45 },
     S58: { source: ["src/games/side/bridge.rs"], scene: scene("collapsing"), ...phone, seconds: 9, poster: 0.45 },
+    S59: { source: ["src/games/side/slingshot.rs"], scene: scene("flinging"), ...phone, seconds: 9.5, poster: 0.40 },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

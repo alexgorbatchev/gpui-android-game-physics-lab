@@ -2987,5 +2987,52 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("slingshot", Rapier3d, Setup::Slingshot, 0, &[], 0.0),
+        still("slingshot-hit", Rapier3d, Setup::Slingshot, 0, &[0], 2.2),
+        still("slingshot-twin", Rapier3d, Setup::Slingshot, 1, &[0], 2.3),
+        still("slingshot-box3d", Box3d, Setup::Slingshot, 0, &[0], 2.2),
+        still("slingshot-avian", Avian3d, Setup::Slingshot, 0, &[0], 2.2),
+        shot(
+            "slingshot-done",
+            PHONE,
+            Rapier3d,
+            Setup::Slingshot,
+            |driver| {
+                with(driver, |lab| lab.show_stats = false)?;
+                play(driver, 2)?;
+                for _ in 0..3 {
+                    with(driver, |lab| {
+                        lab.sim.strike(0); // Launch!
+                        coast(lab, 3.0);
+                        lab.sim.strike(1); // Next car
+                    })?;
+                }
+                with(driver, |lab| {
+                    coast(lab, 4.0);
+                    lab.sim.bangs.clear();
+                })?;
+                play(driver, 4)?;
+                whole(driver)
+            },
+        ),
+        shot("flinging", PHONE, Rapier3d, Setup::Slingshot, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let step = Cell::new(0);
+            film(driver, "flinging", 9.5, |lab, t| {
+                if step.get() == 0 && t >= 0.6 {
+                    step.set(1);
+                    lab.sim.strike(0); // Launch Van
+                } else if step.get() == 1 && t >= 3.6 {
+                    step.set(2);
+                    lab.sim.strike(1); // Next car
+                    lab.sim.strike(0); // Launch Sedan
+                } else if step.get() == 2 && t >= 6.4 {
+                    step.set(3);
+                    lab.sim.strike(1); // Next car
+                    lab.sim.strike(0); // Launch Bomb Car
+                }
+            })
+        }),
     ]
 }

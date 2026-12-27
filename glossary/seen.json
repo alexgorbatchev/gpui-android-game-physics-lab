@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#let scenes = segments(": "ebe0da2783b2",
-    "src/scene.rs#pub fn name(self)": "e5ea6b15184e"
+    "src/scene.rs#pub fn name(self)": "3786bff1a2bd"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn segments<": "b206ff52a774",
-    "src/scene.rs#pub fn engines(self)": "66deeb93c3c9",
+    "src/scene.rs#pub fn engines(self)": "7fb052b8624c",
     "src/lab.rs#pub fn open(": "033c8f073a8d"
   },
   "G01": {
@@ -462,7 +462,7 @@
     "src/stage/wreck/machine.rs#fn grenade(": "e870726301b0"
   },
   "S55": {
-    "src/games/side/car.rs": "71ccd05e9b4f",
+    "src/games/side/car.rs": "02017d869199",
     "src/games/side/tumbler.rs": "07b48aa419dc"
   },
   "S56": {
@@ -473,6 +473,9 @@
   },
   "S58": {
     "src/games/side/bridge.rs": "2e518711113a"
+  },
+  "S59": {
+    "src/games/side/slingshot.rs": "c88c97595be3"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"

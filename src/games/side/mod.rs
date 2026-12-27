@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod car;
 pub mod factory;
 pub mod skijump;
+pub mod slingshot;
 pub mod tumbler;
 
 use bevy::math::{Quat, Vec2, Vec3, vec3};

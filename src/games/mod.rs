@@ -405,6 +405,7 @@ pub fn build(scene: Scene, level: usize, height: f32) -> Option<(Recipe, Box<dyn
         Scene::Factory => Some(side::factory::build(level)),
         Scene::SkiJump => Some(side::skijump::build(level)),
         Scene::DoomBridge => Some(side::bridge::build(level)),
+        Scene::Slingshot => Some(side::slingshot::build(level)),
         _ if scene.wreck() => Some(crash::build(scene, level)),
         Scene::Labyrinth => Some(labyrinth::build(level, height)),
         Scene::Dice => Some(dice::build(height)),
@@ -429,6 +430,7 @@ pub fn levels(scene: Scene) -> &'static [&'static str] {
         Scene::Factory => &side::factory::NAMES,
         Scene::SkiJump => &side::skijump::NAMES,
         Scene::DoomBridge => &side::bridge::NAMES,
+        Scene::Slingshot => &side::slingshot::NAMES,
         Scene::Parking => &parking::NAMES,
         _ if scene.wreck() => crash::names(scene),
         Scene::Race => &race::NAMES,
@@ -462,9 +464,12 @@ pub fn figure(scene: Scene, score: u32) -> String {
 pub fn beats(scene: Scene, new: u32, old: u32) -> bool {
     match scene {
         Scene::Tower | Scene::Space | Scene::Flight | Scene::Fold | Scene::Pinball => new > old,
-        Scene::Elevators | Scene::Tumbler | Scene::Factory | Scene::SkiJump | Scene::DoomBridge => {
-            new > old
-        }
+        Scene::Elevators
+        | Scene::Tumbler
+        | Scene::Factory
+        | Scene::SkiJump
+        | Scene::DoomBridge
+        | Scene::Slingshot => new > old,
         _ => new < old,
     }
 }
