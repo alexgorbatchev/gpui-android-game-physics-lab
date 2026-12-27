@@ -3,6 +3,7 @@
 pub mod bridge;
 pub mod car;
 pub mod factory;
+pub mod seesaw;
 pub mod skijump;
 pub mod slingshot;
 pub mod tumbler;

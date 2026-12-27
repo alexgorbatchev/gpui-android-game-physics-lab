@@ -3034,5 +3034,22 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("seesaw", Rapier3d, Setup::Seesaw, 0, &[], 0.0),
+        still("seesaw-mid", Rapier3d, Setup::Seesaw, 0, &[2], 2.5),
+        still("seesaw-done", Rapier3d, Setup::Seesaw, 0, &[2], 12.2),
+        still("seesaw-domino", Rapier3d, Setup::Seesaw, 1, &[2], 2.4),
+        still("seesaw-box3d", Box3d, Setup::Seesaw, 0, &[2], 2.5),
+        still("seesaw-avian", Avian3d, Setup::Seesaw, 0, &[2], 2.5),
+        shot("catapulting", PHONE, Rapier3d, Setup::Seesaw, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 2)?;
+            let dropped = Cell::new(false);
+            film(driver, "catapulting", 9.0, |lab, t| {
+                if !dropped.get() && t >= 0.4 {
+                    dropped.set(true);
+                    lab.sim.strike(2); // Drop weight!
+                }
+            })
+        }),
     ]
 }

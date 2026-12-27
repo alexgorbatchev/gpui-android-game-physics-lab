@@ -884,6 +884,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S60",
+    name: "Seesaw relay",
+    description:
+      "A side-view chain reaction of giant hinged seesaws, heavy drop weights, giant dominoes, explosive booster kegs and perched break-apart cars. Choose the drop weight mass, drop height and booster kegs, then release the anvil to fling each car onto the next catapult across Triple catapult, Domino relay and Canyon seesaws.",
+    adjustments: [
+      ["Weight", "5 t, 10 t or 20 t steel anvil changes how hard the first seesaw snaps."],
+      ["Height", "Low, Mid or High sets the anvil's drop height."],
+      ["Kegs", "Toggle explosive booster kegs on the seesaw catch pads for louder chain throws."],
+    ],
+    keywords: "game side scroller seesaw catapult relay rube goldberg chain reaction anvil dominoes kegs cars 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
