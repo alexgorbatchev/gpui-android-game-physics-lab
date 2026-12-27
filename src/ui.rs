@@ -922,7 +922,7 @@ pub fn key(lab: &Entity<Lab>, key: Key, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let colors = &theme.colors;
     let (rest, fg) = match (key.main, key.on) {
-        (true, _) => (colors.accent, colors.on_accent),
+        (true, _) if key.live => (colors.accent, colors.on_accent),
         // Has to stand out from the ones that are off, over any scene.
         (_, true) => (rgb(CHOSEN).into(), gpui::white()),
         _ => (gpui::transparent_black(), colors.fg),

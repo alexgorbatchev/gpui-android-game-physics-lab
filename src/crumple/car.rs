@@ -153,6 +153,11 @@ pub struct Moment {
 impl Moment {
     const FINE: f32 = 5.0e-4;
 
+    /// How many nodes it has.
+    pub fn count(&self) -> usize {
+        self.nodes.len()
+    }
+
     /// Which car it is of.
     pub fn make(&self) -> Make {
         self.make
@@ -196,6 +201,21 @@ impl Moment {
     }
 }
 
+/// How many holes a car shows at most: the latest ones.
+const HOLES: usize = 1_500;
+
+/// Where a splinter went through a panel.
+#[derive(Clone, Copy, Debug)]
+pub struct Hole {
+    /// Which of the pieces of the shell that do not roll, which triangle of it, and how near to
+    /// the second and third corner of that.
+    pub panel: u16,
+    pub triangle: u32,
+    pub share: [f32; 2],
+    /// Its radius, in meters.
+    pub size: f32,
+}
+
 /// What is broken on a car. Shared by all moments between which it does not change.
 #[derive(Clone, Debug, Default)]
 pub struct Wear {
@@ -210,9 +230,24 @@ pub struct Wear {
     /// How far each beam gave, from 0 to 254, and 255 for one that broke. Empty for light cars,
     /// where X-Ray computes beam stretch directly from node positions on demand.
     pub flow: Vec<u8>,
+    /// How black each node is from soot and fire. Empty until something burned.
+    burnt: Vec<u8>,
+    pub holes: Arc<Vec<Hole>>,
 }
 
 impl Wear {
+    #[inline]
+    pub fn burnt(&self, k: usize) -> f32 {
+        self.burnt.get(k).map_or(0.0, |&burnt| f32::from(burnt)) * (1.0 / 255.0)
+    }
+
+    /// Whether the whole car burned, and not only a spot on it.
+    pub fn charred(&self) -> bool {
+        const THRESH: u8 = 128;
+        let black = self.burnt.iter().filter(|&&burnt| burnt > THRESH).count();
+        black * 2 > self.burnt.len() && black > 0
+    }
+
     #[inline]
     pub fn bent(&self, k: usize) -> f32 {
         f32::from(self.bent[k]) * (1.0 / 255.0)
@@ -350,8 +385,9 @@ pub struct Car {
     pub sparks: Vec<(Vec3, Vec3)>,
     /// The work that bent it in the last step, in joules.
     pub hurt: f32,
-    /// How bent it is around its radiator.
+    /// How bent it is around its radiator, and how much the holes in that let out besides.
     leaks: f32,
+    pub(super) pierced: f32,
     pub tow: Option<Tow>,
     /// Nodes that are clamped to the ground, and where.
     pins: Vec<(u32, Vec3)>,
@@ -419,6 +455,8 @@ impl Car {
                 } else {
                     vec![0; lattice.kinds.len()]
                 },
+                burnt: Vec::new(),
+                holes: Arc::default(),
             }),
             health: Health::default(),
             asleep: false,
@@ -432,6 +470,7 @@ impl Car {
             sparks: Vec::new(),
             hurt: 0.0,
             leaks: 0.0,
+            pierced: 0.0,
             tow: None,
             pins: Vec::new(),
             bits: Vec::new(),
@@ -617,6 +656,15 @@ impl Car {
     pub fn wake(&mut self) {
         self.asleep = false;
         self.calm = 0.0;
+    }
+
+    /// Puts it to sleep, whatever still trembles on it.
+    pub fn rest(&mut self) {
+        if !self.asleep {
+            self.push(Vec3::ZERO);
+            self.asleep = true;
+            self.moment = Arc::new(self.now());
+        }
     }
 
     /// How far the motor is out of its place, in meters.
@@ -826,6 +874,24 @@ impl Car {
         off
     }
 
+    /// Lets go of scraps that flew off the edge of the ground, which would fall forever and keep
+    /// the car awake.
+    fn shed(&mut self) {
+        const BELOW: f32 = -6.0;
+        if self.light.is_some() || self.at.y < BELOW / 2.0 {
+            return;
+        }
+        for k in 0..self.soft.count() {
+            if self.soft.at(k).y < BELOW && self.soft.light(k) > 0.0 {
+                // A beam between two that weigh nothing any more has no length to keep.
+                for &beam in &self.lattice().held[k] {
+                    self.soft.cut(beam as usize);
+                }
+                self.soft.drop(k);
+            }
+        }
+    }
+
     /// Looks after its doors, its hood and its hatch: lets go of latches that gave way, and moves
     /// what swings.
     fn swing(&mut self, dt: f32, gravity: f32) {
@@ -945,7 +1011,8 @@ impl Car {
     /// Lets the engine run hot, or not.
     fn run(&mut self, dt: f32) {
         let load = if self.runs { self.drive.load() } else { 0.0 };
-        self.health.run(dt, self.leaks, load, self.runs);
+        self.health
+            .run(dt, self.leaks + self.pierced, load, self.runs);
         self.drive.power = self.health.power();
         self.runs &= !self.health.seized;
     }
@@ -1090,25 +1157,60 @@ impl Car {
             if off < FLAWS && hurt < 2 {
                 continue;
             }
-            Arc::make_mut(&mut self.wear).gone[k] = true;
-            let piece = &shell(self.make)[pane.piece];
-            let bonds = &lattice.bonds[pane.panel];
-            for (rest, bond) in piece.points.iter().zip(bonds) {
-                let node = usize::from(bond.nodes[0]);
-                let at = at + turn * (*rest - pane.middle);
-                self.bits.push((at, self.pace(node), Finish::Glass));
+            self.crumble(k);
+        }
+    }
+
+    /// Lets a pane of hardened glass fall to crumbs.
+    pub(super) fn crumble(&mut self, k: usize) {
+        let lattice = self.lattice();
+        let pane = &lattice.panes[k];
+        let ((at, turn), _) = pane.fit(lattice, |k| self.node(k), self.guess(k));
+        Arc::make_mut(&mut self.wear).gone[k] = true;
+        let piece = &shell(self.make)[pane.piece];
+        let bonds = &lattice.bonds[pane.panel];
+        for (rest, bond) in piece.points.iter().zip(bonds) {
+            let node = usize::from(bond.nodes[0]);
+            let at = at + turn * (*rest - pane.middle);
+            self.bits.push((at, self.pace(node), Finish::Glass));
+        }
+        if self.light.is_some() {
+            return;
+        }
+        for &beam in &pane.beams {
+            self.soft.cut(beam as usize);
+        }
+        for node in pane.nodes.iter().map(|&k| usize::from(k)) {
+            if lattice.nodes[node].class.glass() {
+                self.soft.drop(node);
             }
-            if self.light.is_some() {
-                continue;
-            }
-            for &beam in &pane.beams {
-                self.soft.cut(beam as usize);
-            }
-            for node in pane.nodes.iter().map(|&k| usize::from(k)) {
-                if lattice.nodes[node].class.glass() {
-                    self.soft.drop(node);
-                }
-            }
+        }
+    }
+
+    /// Cracks the windshield around a node.
+    pub(super) fn crack(&mut self, k: usize) {
+        let wear = Arc::make_mut(&mut self.wear);
+        wear.cracked[k] = wear.cracked[k].saturating_add(1);
+    }
+
+    /// Blackens a node to `share` at least.
+    pub(super) fn singe(&mut self, k: usize, share: f32) {
+        let to = Wear::pack_bent(share);
+        if to > self.wear.burnt.get(k).copied().unwrap_or(0) {
+            let count = self.wear.bent.len();
+            let wear = Arc::make_mut(&mut self.wear);
+            wear.burnt.resize(count, 0);
+            wear.burnt[k] = to;
+        }
+    }
+
+    /// Adds holes to its panels.
+    pub(super) fn drill(&mut self, holes: Vec<Hole>) {
+        if !holes.is_empty() {
+            let wear = Arc::make_mut(&mut self.wear);
+            let all = Arc::make_mut(&mut wear.holes);
+            all.extend(holes);
+            all.drain(..all.len().saturating_sub(HOLES));
         }
     }
 
@@ -1379,6 +1481,7 @@ fn settle(cars: &mut [Car], dt: f32, gravity: f32) -> Events {
             continue;
         }
         car.look(dt);
+        car.shed();
         car.wear(dt);
         car.swing(dt, gravity);
         car.rub(dt);

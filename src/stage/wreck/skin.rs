@@ -33,6 +33,9 @@ const TORN: f32 = 1.8;
 /// What does not change about a panel.
 pub struct Panel {
     pub piece: &'static Piece,
+    /// Which one it is, and whether it is only what is left of it far away.
+    panel: usize,
+    coarse: bool,
     bonds: &'static [Bond],
     /// Which of the car's panes it is.
     pane: Option<usize>,
@@ -59,7 +62,12 @@ pub struct Panel {
 }
 
 impl Panel {
-    fn new(make: Make, panel: usize, piece: &'static Piece, bonds: &'static [Bond]) -> Self {
+    fn new(
+        make: Make,
+        (panel, coarse): (usize, bool),
+        piece: &'static Piece,
+        bonds: &'static [Bond],
+    ) -> Self {
         let metal = matches!(piece.finish, Finish::Paint | Finish::Trim);
         let pane = lattice(make)
             .panes
@@ -172,6 +180,8 @@ impl Panel {
         nodes.dedup();
         Self {
             piece,
+            panel,
+            coarse,
             bonds,
             pane,
             screen: OnceLock::new(),
@@ -227,7 +237,7 @@ pub fn panels(make: Make, coarse: bool) -> &'static [Panel] {
                 .map(|(k, ((which, _), bonds))| {
                     let far = &far(make)[which];
                     let bonds = far.corners.iter().map(|&k| bonds[k as usize]).collect();
-                    Panel::new(make, k, &far.piece, Vec::leak(bonds))
+                    Panel::new(make, (k, true), &far.piece, Vec::leak(bonds))
                 })
                 .collect()
         });
@@ -236,7 +246,7 @@ pub fn panels(make: Make, coarse: bool) -> &'static [Panel] {
         all()
             .zip(bonds)
             .enumerate()
-            .map(|(k, ((_, piece), bonds))| Panel::new(make, k, piece, bonds))
+            .map(|(k, ((_, piece), bonds))| Panel::new(make, (k, false), piece, bonds))
             .collect()
     })
 }
@@ -248,6 +258,7 @@ pub struct Fit {
     wear: f32,
     gone: bool,
     strain: bool,
+    holes: usize,
 }
 
 /// What every node of a car adds to the panels.
@@ -263,6 +274,13 @@ pub struct Frame<'a> {
     pub color: Vec3,
     /// Shows how far everything is bent instead of its own colors.
     pub strain: bool,
+}
+
+/// What soot and fire leave of a color.
+fn sooty(color: Vec3, burnt: f32) -> Vec3 {
+    // Ash and rust show where all paint is gone.
+    const ASH: Vec3 = Vec3::new(0.034, 0.027, 0.023);
+    color.lerp(ASH, (burnt * 1.08).min(1.0))
 }
 
 impl<'a> Frame<'a> {
@@ -325,12 +343,14 @@ impl Panel {
         /// Nobody sees less, and panels tremble as a car drives.
         const SEEN: f32 = 0.006;
         let nodes = || self.nodes.iter().map(|&k| usize::from(k));
-        let wear = nodes().map(|k| frame.wear.bent(k) + frame.wear.cracked(k));
+        let wear =
+            nodes().map(|k| frame.wear.bent(k) + frame.wear.cracked(k) + frame.wear.burnt(k));
         let wear: f32 = wear.sum();
         let gone = self.pane.is_some_and(|pane| frame.wear.gone[pane]);
         let same = fit.nodes.len() == self.nodes.len()
             && (wear - fit.wear).abs() < 0.02
             && (gone, frame.strain) == (fit.gone, fit.strain)
+            && fit.holes == frame.wear.holes.len()
             && nodes()
                 .zip(&fit.nodes)
                 .all(|(k, was)| frame.pose.nodes[k].distance_squared(*was) < SEEN * SEEN);
@@ -338,6 +358,7 @@ impl Panel {
             return false;
         }
         (fit.gone, fit.strain) = (gone, frame.strain);
+        fit.holes = frame.wear.holes.len();
         fit.wear = wear;
         fit.nodes.clear();
         fit.nodes.extend(nodes().map(|k| frame.pose.nodes[k]));
@@ -426,7 +447,7 @@ impl Panel {
             }
             indices.extend_from_slice(t);
         }
-        let normals: Vec<[f32; 3]> = (0..count)
+        let mut normals: Vec<[f32; 3]> = (0..count)
             .map(|k| {
                 let share = if bends {
                     smooth(0.02, 0.25, wear[k])
@@ -443,7 +464,10 @@ impl Panel {
                     .to_array()
             })
             .collect();
-        let colors: Vec<[f32; 4]> = (0..count).map(|k| self.color(k, wear[k], frame)).collect();
+        let mut colors: Vec<[f32; 4]> = (0..count).map(|k| self.color(k, wear[k], frame)).collect();
+        if !self.coarse {
+            self.drill(frame, &mut points, &mut normals, &mut colors, &mut indices);
+        }
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
@@ -455,6 +479,68 @@ impl Panel {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
+    }
+
+    /// Draws the holes that splinters left: a dark spot with an edge of bare metal.
+    fn drill(
+        &self,
+        frame: &Frame,
+        points: &mut Vec<Vec3>,
+        normals: &mut Vec<[f32; 3]>,
+        colors: &mut Vec<[f32; 4]>,
+        indices: &mut Vec<u32>,
+    ) {
+        const SIDES: u32 = 7;
+        let paint = self.piece.finish == Finish::Paint;
+        let own = frame
+            .wear
+            .holes
+            .iter()
+            .filter(|hole| usize::from(hole.panel) == self.panel);
+        for hole in own {
+            let t = hole.triangle as usize;
+            let corners = self.piece.indices.as_chunks::<3>().0[t].map(|k| k as usize);
+            let [a, b, c] = corners.map(|k| points[k]);
+            let long = a.distance_squared(b).max(b.distance_squared(c));
+            if long.max(c.distance_squared(a)) > (self.long[t].sqrt() * TORN + 0.02).powi(2) {
+                // It went with what tore off around it.
+                continue;
+            }
+            let [u, v] = hole.share;
+            let at = a + (b - a) * u + (c - a) * v;
+            let out = Vec3::from_array(normals[corners[0]]);
+            let side = out.any_orthonormal_vector();
+            let up = out.cross(side);
+            let bare = if frame.strain || !paint {
+                Vec3::splat(0.05)
+            } else {
+                Vec3::splat(0.34)
+            };
+            // One on each face of the sheet.
+            for face in [1.0, -1.0] {
+                let at = at + out * (face * 0.0012);
+                let first = points.len() as u32;
+                points.push(at);
+                for ring in 0..2 {
+                    for k in 0..SIDES {
+                        // No two are alike, nor quite round.
+                        let luck = ((k * 5 + hole.triangle * 3) % 7) as f32 / 7.0;
+                        let angle = (k as f32 + 0.5 * luck) / SIDES as f32 * std::f32::consts::TAU;
+                        let r = hole.size * [0.74, 1.12][ring] * (0.82 + 0.4 * luck);
+                        points.push(at + (side * angle.cos() + up * angle.sin()) * r);
+                    }
+                }
+                normals.extend(vec![(out * face).to_array(); 1 + 2 * SIDES as usize]);
+                colors.extend(vec![[0.001, 0.001, 0.001, 1.0]; 1 + SIDES as usize]);
+                colors.extend(vec![bare.extend(1.0).to_array(); SIDES as usize]);
+                for k in 0..SIDES {
+                    let next = (k + 1) % SIDES;
+                    let [i, j] = [first + 1 + k, first + 1 + next];
+                    let [o, p] = [i + SIDES, j + SIDES];
+                    indices.extend([first, i, j, i, o, p, i, p, j]);
+                }
+            }
+        }
     }
 
     /// Makes sheet metal of what the lattice left of a panel: evens it out, for a sheet does not
@@ -589,7 +675,12 @@ impl Panel {
             Finish::Signal => Vec3::new(0.7, 0.25, 0.02),
             _ => Vec3::splat(0.3),
         };
-        (color * shade).extend(1.0).to_array()
+        let bond = &self.bonds[k];
+        let burnt = bond.nodes.iter().zip(&bond.shares);
+        let burnt: f32 = burnt
+            .map(|(&node, &share)| frame.wear.burnt(usize::from(node)) * share)
+            .sum();
+        (sooty(color, burnt) * shade).extend(1.0).to_array()
     }
 }
 

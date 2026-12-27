@@ -2,6 +2,7 @@
 //! app's own, the same with every engine. The engine moves everything else, and the two push
 //! each other. A tape keeps the last while, to go back to.
 
+mod bomb;
 mod grain;
 mod place;
 mod plan;
@@ -17,6 +18,7 @@ use std::{
 
 use bevy::math::{Quat, Vec2, Vec3, vec3};
 
+use bomb::{Boom, NOOKS};
 pub use grain::{Grain, Matter};
 use place::{Held, Home, Mark};
 pub use plan::{BACK, FAR, Prop, SIDE, Stand, Thing, names};
@@ -30,6 +32,7 @@ use super::{Field, Game, Hud, Key, Reach, Reel, Sign, Tip, Touch, Wind};
 use crate::{
     camera::Orbit,
     crumple::{
+        blast,
         car::{self, Car},
         health,
         lattice::lattice,
@@ -51,6 +54,9 @@ const TILT: usize = 6;
 const REPORT: usize = 7;
 const WEIGH: usize = 8;
 const MOVE: usize = 9;
+/// Whether a grenade goes off as real ones do, or as in a movie.
+const REAL: usize = 13;
+const FILM: usize = 14;
 /// In the panel: which model the cars follow, and which one the player has.
 const MODEL: usize = 0;
 const VEHICLE: usize = 1;
@@ -80,6 +86,8 @@ const ONCOMING: f32 = 15.0;
 /// How many bits of debris, and pieces of tire marks, there may be at once.
 const GRAINS: usize = 7_000;
 const SKIDS: usize = 900;
+/// How many places bits come off a car at once.
+const BITS: usize = 550;
 /// How long what fell stays on the ground, in seconds.
 const LASTS: f32 = 900.0;
 /// How many shots lie around.
@@ -104,8 +112,8 @@ pub struct Crash {
     pub cars: Vec<Car>,
     pub props: Vec<Prop>,
     pub grains: VecDeque<Grain>,
-    /// Tire marks, each by its corners and how dark it is. `laid` counts all there ever were.
-    pub skids: VecDeque<([Vec3; 4], f32)>,
+    /// Tire marks and soot on the ground, each by its corners and how dark these are. `laid` counts all there ever were.
+    pub skids: VecDeque<([Vec3; 4], [f32; 4])>,
     pub laid: usize,
     /// Where each wheel of the player's car last left one.
     marks: [Option<[Vec3; 2]>; 4],
@@ -123,6 +131,8 @@ pub struct Crash {
     /// Which bodies the player's car ran into.
     met: Vec<bool>,
     shots: VecDeque<usize>,
+    /// The last explosion.
+    boom: Option<Boom>,
     /// Hydrants that are gone, and when they went.
     leaks: Vec<(Vec3, f32)>,
     tape: Tape,
@@ -251,6 +261,10 @@ impl Crash {
         toy.begin(&mut cars[0]);
         let aim = place::usual(&cars[0], &toy);
         toy.ready(aim);
+        if let Toy::Bomb(bomb) = &mut toy {
+            bomb.settle(aim, &cars[0]);
+            blast::prepare(cars[0].make);
+        }
         let mut tape = Tape::default();
         let mut bodies: Vec<(Vec3, Quat)> = recipe
             .bodies
@@ -293,6 +307,7 @@ impl Crash {
             toy,
             plants,
             shots: VecDeque::new(),
+            boom: None,
             leaks: Vec::new(),
             tape,
             slowly: true,
@@ -471,7 +486,9 @@ impl Crash {
                 let velocity = velocity * 0.75 + self.anywhere(1.3) + Vec3::Y * up;
                 self.grain(Matter::Spark, at, velocity, 0.35, 0.012);
             }
-            for (at, velocity, finish) in bits {
+            // All windows at once would leave no room for anything else.
+            let skips = bits.len() / BITS + 1;
+            for (at, velocity, finish) in bits.into_iter().step_by(skips) {
                 let (matter, count, off, throw, size) = match finish {
                     Finish::Glass => (Matter::Glass, 4, 0.03, 1.1, 0.0062),
                     Finish::Windshield => (Matter::Glass, 1, 0.02, 0.9, 0.003),
@@ -485,7 +502,9 @@ impl Crash {
                 }
             }
             let car = &self.cars[which];
-            if !car.runs && !car.asleep && self.dice.spread(0.5) > 0.1 {
+            // Fire leaves nothing that could steam.
+            let burnt = self.boom.is_some_and(|boom| boom.film);
+            if !car.runs && !burnt && !car.asleep && self.dice.spread(0.5) > 0.1 {
                 let motor = car.at + car.turn * car.make.figures().grow(vec3(0.0, 0.8, 1.6));
                 let drift = self.anywhere(0.35) + Vec3::Y * 0.7;
                 let at = motor + self.anywhere(0.3);
@@ -494,6 +513,7 @@ impl Crash {
             for k in 0..4 {
                 let wheel = self.cars[which].wheels[k];
                 if let Some(foot) = wheel.foot
+                    && !self.cars[which].asleep
                     && wheel.slip > 3.5
                     && self.dice.spread(0.5) > 0.0
                 {
@@ -544,7 +564,7 @@ impl Crash {
                     continue;
                 }
                 let dark = (wheel.slip / 7.0).clamp(0.25, 0.75);
-                self.skids.push_back(([a, b, edge[1], edge[0]], dark));
+                self.skids.push_back(([a, b, edge[1], edge[0]], [dark; 4]));
                 self.laid += 1;
                 if self.skids.len() > SKIDS {
                     self.skids.pop_front();
@@ -671,6 +691,7 @@ impl Crash {
             || self.held.is_some()
             || self.lean() != Vec2::ZERO
             || self.lag.length_squared() > 1e-6
+            || self.burning()
             || !self.cars.iter().all(|car| car.asleep)
             || self
                 .leaks
@@ -828,7 +849,7 @@ impl Crash {
         let car = &self.cars[0];
         Moment {
             clock: self.clock,
-            seen: self.tape.end() + dt / self.share.max(0.05),
+            seen: self.tape.end() + dt / self.share.max(0.01),
             cars: self.cars.iter().map(Car::shot).collect(),
             bodies,
             laid: self.laid,
@@ -892,6 +913,14 @@ impl Crash {
                 return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
             }
             Toy::Rush(_) => return (vec3(-0.6, 0.2, 75.5), 0.8),
+            Toy::Bomb(_) => {
+                // Back a little for what goes up.
+                let film = self.boom.is_some_and(|boom| boom.film);
+                let high = at.y.max(0.0) * 0.05 + if film { 0.21 } else { 0.0 };
+                let up = Vec3::Y * if film { 1.5 } else { 0.8 };
+                let at = at * vec3(1.0, 0.6, 1.0) + beside(0.5);
+                return (at + up + self.shake(), 0.37 + 0.05 * wide + high);
+            }
             // From below while it hangs, so that one sees how high.
             Toy::Drop(_) => {
                 return (
@@ -943,6 +972,7 @@ impl Game for Crash {
         if let Some((at, velocity)) = self.toy.step(self.aim, &mut self.cars, dt, gravity) {
             self.fire(field, at, velocity);
         }
+        self.smolder(field, dt);
         let (mut blocks, bodies) = self.blocks(field);
         let speed = self.cars[0].velocity.length();
         self.cars[0].stick = self.lean();
@@ -1007,6 +1037,9 @@ impl Game for Crash {
             let mut wheel = Body::new(Shape::Wheel(figures.tread, figures.tire), at);
             wheel.turn = turn;
             wheel.density = 170.0;
+            if self.stand == Stand::Grenade {
+                wheel.drag = bomb::ROLLS;
+            }
             wheel.velocity = velocity;
             let body = field.add(wheel);
             field.world.push(body, velocity);
@@ -1057,7 +1090,12 @@ impl Game for Crash {
             let by = if slow { dt } else { -dt * SPELL / WAKE };
             self.slowed = (self.slowed + by).max(0.0);
         }
-        self.share = if slow {
+        // An explosion has its own pace, and what lands after it does not slow time again.
+        slow &= !self.burst();
+        let bloom = self.bloom().filter(|_| self.slowly);
+        self.share = if let Some(share) = bloom {
+            share
+        } else if slow {
             SLOW
         } else {
             self.share + (1.0 - self.share) * 0.22
@@ -1218,6 +1256,16 @@ impl Game for Crash {
                 three(["50 km/h", "80", "120"], rush.power);
                 Some("Go")
             }
+            Toy::Bomb(bomb) => {
+                three(NOOKS, bomb.nook);
+                for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
+                    let mut key = Key::new(id, label);
+                    key.on = bomb.film == film;
+                    key.apart = !film;
+                    toys.push(key);
+                }
+                Some("Pull the pin")
+            }
             Toy::Stack(stack) => {
                 let weigh = Key::new(
                     WEIGH,
@@ -1234,10 +1282,12 @@ impl Game for Crash {
         if let Some(act) = act {
             let mut act = Key::new(ACT, act);
             act.main = true;
-            act.apart = !toys.is_empty();
+            // It starts a row of its own on a phone.
+            act.apart = !toys.is_empty() && !matches!(self.toy, Toy::Bomb(_));
             act.live = match &self.toy {
                 Toy::Rush(rush) => !rush.gone,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
+                Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
             };
             toys.push(act);
@@ -1309,6 +1359,10 @@ impl Game for Crash {
         self.closeup = None;
         if key == MOVE {
             self.moving = !self.moving;
+            return;
+        }
+        if let (REAL | FILM, Toy::Bomb(bomb)) = (key, &mut self.toy) {
+            bomb.film = key == FILM;
             return;
         }
         if key >= POWER {
@@ -1406,6 +1460,7 @@ impl Game for Crash {
             Toy::Winch(_) => (0.4, 0.34),
             Toy::Stack(_) => (0.62, 0.12),
             Toy::Rush(_) => (3.0, 0.42),
+            Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
             yaw,
@@ -1439,9 +1494,13 @@ impl Game for Crash {
 
     fn signs(&self) -> Vec<Sign> {
         let shows = self.toy.aims() && self.toy.waits() && self.tape.past.is_none();
+        let at = match &self.toy {
+            Toy::Bomb(bomb) => bomb.at,
+            _ => self.aim.at,
+        };
         shows
             .then_some(Sign {
-                at: self.aim.at,
+                at,
                 size: 0.16,
                 color: 0xff_c8_57,
             })
@@ -1496,6 +1555,7 @@ impl Game for Crash {
             Stand::Cannon => Some("Tap the car to aim, then fire."),
             Stand::Drop(_) => Some("Pick how high and which way up, and let go."),
             Stand::Press => Some("Press, and watch it fold."),
+            Stand::Grenade => Some("Tap where the grenade goes, then pull the pin."),
             Stand::Winch => Some("Tap where the hook should hold, then pull."),
             Stand::Stack => Some("Stack cars until the lowest one gives in."),
             Stand::Pileup => Some("Press Go. Eight drivers follow too closely."),
@@ -1554,6 +1614,11 @@ impl Game for Crash {
             let room = view.to.cars[0].health.room * 100.0;
             facts.push(("Cars", stack.count.to_string()));
             facts.push(("Room in lowest car", format!("{room:.0}%")));
+        } else if let Some(holes) = self.holes() {
+            if self.burning() {
+                facts.push(("", "On fire".to_owned()));
+            }
+            facts.push(("Holes", holes.to_string()));
         } else if let Some((_, jolt)) = self.impact {
             facts.push(("Last hit", format!("{jolt:.0} g")));
         }

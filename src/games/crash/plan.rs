@@ -6,6 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::math::{Quat, Vec3, vec3};
 
 use super::{
+    bomb::{self, Bomb, ROUND},
     road,
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Press, Rush, Stack, Tool, Toy,
@@ -29,6 +30,7 @@ pub enum Stand {
     Winch,
     Stack,
     Pileup,
+    Grenade,
     Street,
     Wall,
     Pole,
@@ -64,6 +66,7 @@ impl Stand {
             Scene::Winch => Self::Winch,
             Scene::Stack => Self::Stack,
             Scene::Pileup => Self::Pileup,
+            Scene::Grenade => Self::Grenade,
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -92,7 +95,7 @@ impl Stand {
 
     /// Whether the cars must come apart, which light ones do not.
     pub fn tears(self) -> bool {
-        self == Self::Winch
+        matches!(self, Self::Winch | Self::Grenade)
     }
 }
 
@@ -151,6 +154,7 @@ pub enum Prop {
     Clamp,
     Weight,
     Bollard,
+    Grenade,
     /// What stands along a street.
     Street(Thing),
 }
@@ -231,6 +235,7 @@ impl Plan {
                 | Prop::Winch
                 | Prop::Clamp
                 | Prop::Weight
+                | Prop::Grenade
         );
         let mut body = Body::new(shape, at);
         body.turn = turn;
@@ -246,6 +251,7 @@ impl Plan {
                 | Prop::Magnet
                 | Prop::Winch
                 | Prop::Clamp
+                | Prop::Grenade
         ) {
             // Nothing runs into these.
             body.layer = Layer::Ghost;
@@ -599,6 +605,12 @@ fn lay(stand: Stand, make: Make) -> Plan {
                     }
                 }
             }
+        }
+        Stand::Grenade => {
+            let shape = Shape::Ball(ROUND);
+            let body = plan.add(Prop::Grenade, shape, Vec3::Y, Quat::IDENTITY);
+            plan.toy = Toy::Bomb(Bomb::new(body));
+            bomb::yard(&mut plan);
         }
         Stand::Street => road::lay(&mut plan),
     }

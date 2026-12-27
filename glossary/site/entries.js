@@ -806,6 +806,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S54",
+    name: "Grenade",
+    description:
+      "A hand grenade by the car. A tap chooses where it lies, also on the hood or the roof, and Under and Inside put it below the floor or among the seats. Pull the pin sets it off after a moment, in slow motion. Real does what a real one does: a short flash, gray smoke and dust, broken windows, flat tires and doors full of holes. Movie adds a ball of fire that throws the car over and leaves it burning. The line at the top counts the holes.",
+    adjustments: [
+      ["Real", "As strong as 200 g of TNT, with 1,500 splinters at 1,900 m/s. The holes are drawn a little larger than they would be."],
+      ["Movie", "The same blast, with a push of its own that takes the car a few meters up. It burns for 24 seconds."],
+      ["Fuse", "1.4 seconds; a real one burns for about four."],
+    ],
+    keywords: "crash car bomb explosion explode blast shrapnel fragments fire flames smoke soot burn film 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:
@@ -908,7 +921,7 @@ export const entries = [
     code: "G09",
     name: "Moving the car",
     description:
-      "In Punch, Wrecking ball, Hammer, Cannon, Drop, Crusher and Winch, the Move button puts a yellow ring around the car. A finger on the car drags it along the ground, and a finger on the ring turns it. A tap still aims. Repair mends the car where it stands.",
+      "In Punch, Wrecking ball, Hammer, Cannon, Drop, Crusher, Winch and Grenade, the Move button puts a yellow ring around the car. A finger on the car drags it along the ground, and a finger on the ring turns it. A tap still aims. Repair mends the car where it stands.",
     adjustments: [
       ["Ring", "Around the whole car, on the ground; under a magnet it hangs with the car and a drag to a side turns it."],
       ["Reach", "Within a few meters of the middle; farther would need a camera that travels."],

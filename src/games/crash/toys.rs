@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3, vec3};
 
-use super::plan::LOW;
+use super::{bomb::Bomb, plan::LOW};
 use crate::crumple::{
     car::{Car, Tow},
     make::Make,
@@ -1095,6 +1095,7 @@ pub enum Toy {
     Winch(Winch),
     Stack(Stack),
     Rush(Rush),
+    Bomb(Bomb),
 }
 
 impl Toy {
@@ -1115,7 +1116,8 @@ impl Toy {
             Self::Winch(winch) => winch.step(aim, &mut cars[0], dt),
             Self::Stack(stack) => stack.step(cars, dt, gravity),
             Self::Rush(rush) => rush.step(cars, dt),
-            Self::None | Self::Press(_) => {}
+            // An explosion is more than a push. `Crash::smolder` sees to it.
+            Self::None | Self::Press(_) | Self::Bomb(_) => {}
         }
         None
     }
@@ -1187,7 +1189,7 @@ impl Toy {
     pub fn aims(&self) -> bool {
         matches!(
             self,
-            Self::Arm(_) | Self::Crane(_) | Self::Cannon(_) | Self::Winch(_)
+            Self::Arm(_) | Self::Crane(_) | Self::Cannon(_) | Self::Winch(_) | Self::Bomb(_)
         )
     }
 
@@ -1199,6 +1201,7 @@ impl Toy {
             Self::Crane(crane) => crane.fires = true,
             Self::Cannon(cannon) => cannon.fires = true,
             Self::Winch(winch) => winch.fires = true,
+            Self::Bomb(bomb) => bomb.light(),
             _ => {}
         }
     }
@@ -1211,6 +1214,7 @@ impl Toy {
             Self::Cannon(cannon) => Some(&mut cannon.power),
             Self::Winch(winch) => Some(&mut winch.power),
             Self::Rush(rush) => Some(&mut rush.power),
+            Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
     }
@@ -1229,6 +1233,7 @@ impl Toy {
             Self::Winch(winch) => matches!(winch.haul, Haul::Rest),
             Self::Drop(drop) => drop.holds,
             Self::Press(press) => !press.presses && press.down <= 0.0,
+            Self::Bomb(bomb) => bomb.waits(),
             Self::None | Self::Stack(_) | Self::Rush(_) => false,
         }
     }
@@ -1238,6 +1243,9 @@ impl Toy {
         let mut old = *old;
         if let (Some(now), Some(was)) = (self.power(), old.power()) {
             *now = *was;
+        }
+        if let (Self::Bomb(now), Self::Bomb(was)) = (&mut *self, &old) {
+            now.film = was.film;
         }
         if let (Self::Drop(now), Self::Drop(was)) = (self, old) {
             (now.high, now.tilt) = (was.high, was.tilt);
@@ -1249,6 +1257,10 @@ impl Toy {
     pub fn places(&self) -> Vec<(usize, Vec3, Quat)> {
         match self {
             Self::None | Self::Rush(_) => Vec::new(),
+            Self::Bomb(bomb) => {
+                let (at, turn) = bomb.place();
+                vec![(bomb.body, at, turn)]
+            }
             Self::Winch(winch) => {
                 let (at, turn) = winch.place();
                 let clamps = winch.clamps().map(|(body, at, turn, _)| (body, at, turn));

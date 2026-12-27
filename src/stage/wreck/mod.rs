@@ -1,5 +1,6 @@
 //! The cars that crumple, where they do, and the debris.
 
+mod flame;
 mod glass;
 mod machine;
 mod props;
@@ -30,6 +31,7 @@ use super::{
 };
 use crate::{
     crumple::{
+        blast::front,
         car::{Pose, Shot, pose},
         lattice::{Class, Kind, Lattice, lattice},
         make::{Figures, Make},
@@ -132,6 +134,7 @@ pub struct Wreck {
     cars: Vec<Shown>,
     extra: Vec<Entity>,
     grains: Option<(Entity, Handle<Mesh>)>,
+    billows: Option<flame::Billows>,
     grains_state: Option<GrainsState>,
     marks: Option<(Entity, Handle<Mesh>, usize)>,
     /// Ropes, arms and beams, all of one mesh.
@@ -139,24 +142,31 @@ pub struct Wreck {
     links: Vec<Entity>,
     /// Cached meshes for seed-independent props, keyed by `(prop, half_extents_bits, variant)`.
     prop_meshes: Vec<(PropCacheKey, Handle<Mesh>)>,
+    /// Whether fire took the gloss off the paint.
+    charred: bool,
+}
+
+/// How rough and how metallic something is.
+fn gloss(finish: Finish) -> (f32, f32) {
+    match finish {
+        Finish::Paint => (0.32, 0.25),
+        Finish::Trim | Finish::Plastic => (0.5, 0.0),
+        Finish::Metal | Finish::Rim => (0.28, 0.9),
+        Finish::Disc => (0.5, 0.6),
+        Finish::Mechanical | Finish::Radiator => (0.55, 0.4),
+        Finish::Windshield | Finish::Glass => (0.06, 0.0),
+        Finish::Headlight => (0.12, 0.5),
+        Finish::Brakelight | Finish::Signal => (0.4, 0.0),
+        Finish::Lens => (0.18, 0.0),
+        Finish::Caliper => (0.4, 0.2),
+        _ => (0.75, 0.0),
+    }
 }
 
 fn paints(world: &mut World) -> Paints {
     let mut all = world.resource_mut::<Assets<StandardMaterial>>();
     let finishes = Finish::ALL.map(|finish| {
-        let (rough, metallic) = match finish {
-            Finish::Paint => (0.32, 0.25),
-            Finish::Trim | Finish::Plastic => (0.5, 0.0),
-            Finish::Metal | Finish::Rim => (0.28, 0.9),
-            Finish::Disc => (0.5, 0.6),
-            Finish::Mechanical | Finish::Radiator => (0.55, 0.4),
-            Finish::Windshield | Finish::Glass => (0.06, 0.0),
-            Finish::Headlight => (0.12, 0.5),
-            Finish::Brakelight | Finish::Signal => (0.4, 0.0),
-            Finish::Lens => (0.18, 0.0),
-            Finish::Caliper => (0.4, 0.2),
-            _ => (0.75, 0.0),
-        };
+        let (rough, metallic) = gloss(finish);
         let glass = matches!(finish, Finish::Windshield | Finish::Glass | Finish::Lens);
         all.add(StandardMaterial {
             perceptual_roughness: rough,
@@ -375,11 +385,13 @@ impl Wreck {
             cars: Vec::new(),
             extra: Vec::new(),
             grains: None,
+            billows: None,
             grains_state: None,
             marks: None,
             rod,
             links: Vec::new(),
             prop_meshes: Vec::new(),
+            charred: false,
         }
     }
 
@@ -392,6 +404,9 @@ impl Wreck {
         });
         let grains = self.grains.take().map(|(grains, _)| grains);
         self.grains_state = None;
+        if let Some(billows) = self.billows.take() {
+            billows.clear(world);
+        }
         let marks = self.marks.take().map(|(marks, ..)| marks);
         let all = cars.chain(self.extra.drain(..)).chain(self.links.drain(..));
         let all = all.chain(grains).chain(marks);
@@ -442,7 +457,8 @@ impl Wreck {
                     | Prop::Housing
                     | Prop::Bollard
                     | Prop::Winch
-                    | Prop::Clamp => &self.paints.glossy,
+                    | Prop::Clamp
+                    | Prop::Grenade => &self.paints.glossy,
                     Prop::Street(
                         Thing::Stop
                         | Thing::Limit
@@ -641,8 +657,33 @@ impl Wreck {
                 &self.paints,
             );
         }
+        let charred = crash.stand == Stand::Grenade && view.to.cars[0].wear.charred();
+        if charred != std::mem::replace(&mut self.charred, charred) {
+            let mut all = world.resource_mut::<Assets<StandardMaterial>>();
+            for finish in [
+                Finish::Paint,
+                Finish::Trim,
+                Finish::Plastic,
+                Finish::Metal,
+                Finish::Rim,
+            ] {
+                if let Some(mut paint) = all.get_mut(&self.paints.finishes[finish as usize]) {
+                    let (rough, metallic) = gloss(finish);
+                    paint.perceptual_roughness = if charred { 0.92 } else { rough };
+                    paint.metallic = if charred { 0.0 } else { metallic };
+                    paint.clearcoat = f32::from(u8::from(finish == Finish::Paint && !charred));
+                }
+            }
+            changed = true;
+        }
         changed |= self.link(world, crash, &view);
         changed |= self.scatter(world, crash, view.clock(), eye);
+        if crash.stand == Stand::Grenade {
+            let billows = self
+                .billows
+                .get_or_insert_with(|| flame::Billows::new(world));
+            changed |= billows.follow(world, crash, &view, eye);
+        }
         changed |= self.mark(world, crash, view.to.laid);
         changed
     }
@@ -730,7 +771,10 @@ impl Wreck {
             .grains
             .iter()
             .filter(|grain| grain.born <= now && now < grain.born + grain.life)
+            .filter(|grain| !grain.matter.billows())
             .map(|grain| (grain.place(now).distance_squared(eye), grain))
+            // Right before the eye, a glowing bit is only a large blot.
+            .filter(|(far, grain)| grain.matter != Matter::Ember || *far > 20.0)
             .collect();
         let visible = !all.is_empty();
         if !visible && self.grains.is_none() {
@@ -774,7 +818,7 @@ impl Wreck {
         // The last of them is number `crash.laid`.
         let later = (crash.laid - laid).min(crash.skids.len());
         for &(corners, dark) in crash.skids.iter().take(crash.skids.len() - later) {
-            sheet.quad(corners, [[0.012, 0.012, 0.014, dark]; 4]);
+            sheet.quad(corners, dark.map(|dark| [0.012, 0.012, 0.014, dark]));
         }
         let mesh = sheet.mesh(PrimitiveTopology::TriangleList);
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
@@ -882,6 +926,54 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
                 [tail, tail, head, head],
             );
         }
+        Matter::Ember => {
+            let from = grain.place(now - 0.016);
+            let along = at - from;
+            let side = along.cross(eye * Vec3::Z).normalize_or(Vec3::X) * grain.size * 0.5;
+            let hot = vec3(6.0, 2.6, 0.6).lerp(vec3(1.4, 0.2, 0.02), age);
+            let (head, tail) = (hot.extend(1.0 - age * age), hot.extend(0.0));
+            let (head, tail) = (head.to_array(), tail.to_array());
+            let ahead = along.normalize_or(Vec3::Y) * grain.size * 0.5;
+            sheet.quad(
+                [
+                    from - side * 0.2,
+                    from + side * 0.2,
+                    at + side + ahead,
+                    at - side + ahead,
+                ],
+                [tail, tail, head, head],
+            );
+        }
+        Matter::Tracer => {
+            let from = grain.place(now - 0.0004);
+            let side = (at - from).cross(eye * Vec3::Z).normalize_or(Vec3::X) * grain.size * 0.5;
+            let hot = vec3(2.6, 2.2, 1.5);
+            let (head, tail) = (hot.extend(0.8), hot.extend(0.0));
+            let (head, tail) = (head.to_array(), tail.to_array());
+            sheet.quad(
+                [from - side, from + side, at + side, at - side],
+                [tail, tail, head, head],
+            );
+        }
+        Matter::Flash => {
+            let left = 1.0 - age;
+            let size = grain.size * (0.35 + 0.65 * age.sqrt());
+            let from = at;
+            for (r, color, alpha) in [
+                (1.7, vec3(3.0, 1.3, 0.35), 0.4),
+                (1.0, vec3(8.0, 5.0, 2.2), 0.9),
+                (0.55, vec3(12.0, 11.0, 9.0), 1.0),
+            ] {
+                disk(sheet, from, eye, size * r, color, alpha * left.sqrt());
+            }
+        }
+        Matter::Shock => {
+            let t = now - grain.born;
+            let r = front(t);
+            let much = grain.size * 0.34 * (1.0 - age).powi(2) / (1.0 + r * 0.25);
+            bubble(sheet, at, eye, r, much);
+        }
+        Matter::Fire | Matter::Flame | Matter::Soot | Matter::Powder | Matter::Dirt => {}
         Matter::Water => {
             let size = grain.size * (0.6 + 1.9 * age);
             let color = vec3(0.72, 0.8, 0.86);
@@ -929,6 +1021,59 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
                 let at = at + out * long;
                 sheet.quad([at - a - b, at + a - b, at + a + b, at - a + b], [color; 4]);
             }
+        }
+    }
+}
+
+/// A disk that faces the eye and fades to its edge.
+fn disk(sheet: &mut Sheet, at: Vec3, eye: Quat, r: f32, color: Vec3, alpha: f32) {
+    const SIDES: usize = 20;
+    let spoke = |k: usize| {
+        let (y, x) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+        at + eye * vec3(x, y, 0.0) * r
+    };
+    let (middle, edge) = (color.extend(alpha).to_array(), color.extend(0.0).to_array());
+    for k in 0..SIDES {
+        sheet.quad(
+            [at, spoke(k), spoke(k + 1), at],
+            [middle, edge, edge, middle],
+        );
+    }
+}
+
+/// The front of a blast: a thin bubble, which shows only where one looks along it, and the line
+/// where it meets the ground.
+fn bubble(sheet: &mut Sheet, at: Vec3, eye: Quat, r: f32, alpha: f32) {
+    const SIDES: usize = 64;
+    let white = |alpha: f32| [1.0, 1.0, 1.0, alpha];
+    let ring = |k: usize| {
+        let (y, x) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+        (eye * vec3(x, y, 0.0), vec3(x, 0.0, y))
+    };
+    let low = (r * r - at.y * at.y).max(0.0).sqrt();
+    for k in 0..SIDES {
+        let ((a, c), (b, d)) = (ring(k), ring(k + 1));
+        let skin = |way: Vec3, share: f32| {
+            let at = at + way * (r * share);
+            at.with_y(at.y.max(0.02))
+        };
+        for (from, to, near, far) in [(0.8, 0.97, 0.0, 1.0), (0.97, 1.0, 1.0, 0.0)] {
+            sheet.quad(
+                [skin(a, from), skin(b, from), skin(b, to), skin(a, to)],
+                [near, near, far, far].map(|share| white(alpha * share)),
+            );
+        }
+        let ground = |way: Vec3, share: f32| at.with_y(0.02) + way * (low * share);
+        for (from, to, near, far) in [(0.78, 0.98, 0.0, 1.0), (0.98, 1.0, 1.0, 0.0)] {
+            sheet.quad(
+                [
+                    ground(c, from),
+                    ground(d, from),
+                    ground(d, to),
+                    ground(c, to),
+                ],
+                [near, near, far, far].map(|share| white(alpha * 1.3 * share)),
+            );
         }
     }
 }
@@ -1136,8 +1281,13 @@ fn bone(
             continue;
         }
         let (a, b) = (beam.a as usize, beam.b as usize);
+        let far = pose.nodes[a].distance(pose.nodes[b]);
+        // What only presses holds nothing back, so it never snaps: gone with the panel it was on.
+        if *kind != Kind::Arm && far > 3.0 * beam.first + 0.1 {
+            continue;
+        }
         let flow = if computed_flow {
-            let off = pose.nodes[a].distance(pose.nodes[b]) / beam.first - 1.0;
+            let off = far / beam.first - 1.0;
             (off.abs() * 254.0).min(254.0) as u8
         } else {
             flow[idx]

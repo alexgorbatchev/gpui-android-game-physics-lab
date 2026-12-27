@@ -36,7 +36,7 @@
   - **Chain reaction**: finish eighteen half-built machines with the parts on a shelf, then run them.
   - **Truck parking**: stand an 18-wheeler with a 53-foot trailer in ten bays, from a pull-through slot to a loading dock and a truck stop at night.
   - **Elevators**: run up to six lifts in a cut-open high-rise whose residents, office workers and guests live through a whole day. Leave it open or take on seven shifts.
-- **Twelve ways to wreck a car**, on Rapier, Box3D or Avian. An SUV, a sedan or a van bends, tears, sheds its wheels and breaks its windows where the forces are. Doors, hoods and hatches fly open, swing and tear off:
+- **Thirteen ways to wreck a car**, on Rapier, Box3D or Avian. An SUV, a sedan or a van bends, tears, sheds its wheels and breaks its windows where the forces are. Doors, hoods and hatches fly open, swing and tear off:
   - **Punch**, **Hammer** and **Cannon** hit it where you aimed with a tap, at three strengths.
   - **Wrecking ball** swings at the spot you tapped, or you pull it back by hand. A high swing tips a van over.
   - **Drop** lets go of it from 3, 6 or 12 meters, wheels down or on its nose, roof or side, over the ground, another car or posts.
@@ -44,6 +44,7 @@
   - **Winch** hooks on where you tap and pulls with up to 30 tonnes, until a door comes off or the car comes apart.
   - **Stack** piles up five cars and lowers 20 tonnes on them.
   - **Pile-up** sends eight cars into a blocked road at up to 120 km/h.
+  - **Grenade** blows up a hand grenade beside, on, under or inside it. Real peppers it with splinters, and Movie throws it over in a ball of fire.
   - **Road** is a street to drive along, where signs, mailboxes, bins, lamp posts, a hydrant and a bagel stand break off.
   - **Crash test** has a wall, a pole, an oncoming car and a parked one, and **Stunts** a jump, the end of a high deck and a yard full of all of it.
 
@@ -110,7 +111,8 @@
 - In Truck parking, the engine moves the tractor and the trailer as two bodies on one joint and handles every collision. The app works out the grip of 18 tires, the air brakes, the motor and the fifth wheel, and applies them as pushes.
 - In Elevators, up to 2× speed the engine moves the cars, the counterweights and the pit buffers, and holds up the people and suitcases in one car. The app plans the trips, dispatches the cars and walks everybody else. Above 2× it moves the cars as well.
 - In Crash, the car is not the engine's. The app has a solver of its own for it: 2,100 to 2,700 points of mass joined by 20,000 to 26,000 beams, with a stiff cabin, soft ends, an engine and a suspension. Each beam stretches, stays bent past its limit and snaps past the next. It takes 1,020 steps a second, and 3,060 in a collision. Some beams only pull or only push, so a door leans on its frame, turns on its hinges and stops at its strap. The body panels follow the points. The structure is tuned to fold as far as cars do in crash tests: into a wall at 56 km/h by about half a meter, with 40 g in a whole cabin. It is no substitute for one. The physics engine moves everything else, such as signs, barrels, crates, lost wheels and cannonballs, and the two push each other. The app moves the glove, the hammer, the wrecking ball, the press, the winch and the crane.
-- Stack and Pile-up use a second, light model, which every other scene but Winch can use as well. It moves a car as one stiff body and pushes in the points around a hit until they bear it. A whole pile-up then takes less work than one full car. Nothing but the wheels comes off.
+- Stack and Pile-up use a second, light model, which every other scene but Winch and Grenade can use as well. It moves a car as one stiff body and pushes in the points around a hit until they bear it. A whole pile-up then takes less work than one full car. Nothing but the wheels comes off.
+- In Grenade, the push of the blast follows published figures for 200 g of TNT, and what stands in its way shields what is behind. Each of 1,500 splinters is traced through the panels, the windows, the tires and the radiator. Movie adds a throw that no hand grenade has.
 - The car drives like a family SUV of about 2013. It weighs 1,620 kg and has a 2.5 liter engine, an automatic with six gears, and drive to the rear wheels when the front ones slip. It has anti-lock brakes, traction control and stability control. It gets to 100 km/h in 10 seconds, and stops from there in about 40 meters.
 - Its windows are glass and not soft panels. A side window stays whole until it is bent, struck or torn from its frame, and then it falls to crumbs at once. The windshield cracks where it is hit and holds together, as laminated glass does.
 - The toys pass the phone's accelerometer to the engine as its gravity, 100 times a second, so tilting, shaking and turning over are one thing. The ball and the dice fall faster than they should, because they stand for small ones. The app adds the throw of a flick and keeps the dice on the screen. The leaves in Fold and the flippers are bodies the app moves, which push what lies on them. The motion and hinge sensors run, and the screen stays on and keeps its orientation, only while a toy is open and not paused.
@@ -167,7 +169,7 @@ gpui-android-game-physics-lab box3d wrecking
 | Scene, 2D | `pile`, `machine`, `pyramid`, `galton`, `chains`, `ragdolls`, `jelly` (Rapier), `tank` and `breeze` (Box2D) | `pile` |
 | Scene, 3D | `heap`, `contraption`, `wrecking`, `dominoes`, `bridge`, `walker`, `car` (Rapier, Box3D), `arm` and `cloth` (Rapier), `pool` and `flags` (Box3D), `pulleys` (Avian) | `heap` |
 | Game | `siege`, `golf`, `tower`, `space`, `flight`, `span` (Bridge builder), `construction`, `workshop` (Free build), `gadgets` (Chain reaction), `parking`, `elevators` (Rapier, Box3D, Avian), `race` (Rapier, Box3D) | |
-| Crash | `punch`, `swing` (Wrecking ball), `hammer`, `cannon`, `drop`, `crusher`, `winch`, `stack`, `pileup` (Pile-up), `street` (Road), `crash` (Crash test), `stunts` (Rapier, Box3D, Avian) | |
+| Crash | `punch`, `swing` (Wrecking ball), `hammer`, `cannon`, `drop`, `crusher`, `winch`, `stack`, `pileup` (Pile-up), `grenade`, `street` (Road), `crash` (Crash test), `stunts` (Rapier, Box3D, Avian) | |
 | Toy | `labyrinth`, `dice`, `fold` (Rapier, Box3D, Avian), `hourglass`, `pinball` (Rapier, Box2D) | |
 
 Everything else is in the tweak panel and returns to its defaults when the app restarts.

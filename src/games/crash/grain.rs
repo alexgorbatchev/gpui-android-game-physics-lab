@@ -16,6 +16,29 @@ pub enum Matter {
     Steam,
     Smoke,
     Water,
+    /// A ball of fire that turns to smoke, a flame, and the black smoke over it.
+    Fire,
+    Flame,
+    Soot,
+    /// What is left of an explosive, and dirt that it threw up.
+    Powder,
+    Dirt,
+    /// A burning bit.
+    Ember,
+    /// The flash of an explosion, the front of its blast, and a splinter on its way.
+    Flash,
+    Shock,
+    Tracer,
+}
+
+impl Matter {
+    /// Whether it is a cloud with a texture.
+    pub fn billows(self) -> bool {
+        matches!(
+            self,
+            Self::Fire | Self::Flame | Self::Soot | Self::Powder | Self::Dirt
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,7 +57,12 @@ pub struct Grain {
 impl Grain {
     /// Whether it flies or drifts at `now`, rather than lie where it fell.
     pub fn flies(&self, now: f32) -> bool {
-        now - self.born < self.life.min(1.6)
+        let life = if self.matter.billows() || self.matter == Matter::Ember {
+            self.life
+        } else {
+            self.life.min(1.6)
+        };
+        now - self.born < life
     }
 
     /// Where it is at `now`.
@@ -45,9 +73,31 @@ impl Grain {
             Matter::Steam => 0.9,
             Matter::Smoke => 0.5,
             Matter::Dust => 0.15,
+            Matter::Fire | Matter::Flame | Matter::Soot => return self.billow(t),
+            Matter::Powder | Matter::Dirt => return self.billow(t),
+            Matter::Tracer => return self.at + self.velocity * t,
             _ => return self.fall(t),
         };
         self.at + self.velocity * (1.0 - (-t * 2.5).exp()) / 2.5 + Vec3::Y * rise * t
+    }
+
+    /// Where the air takes a cloud: it stops what was thrown, and carries what is hot up and off.
+    fn billow(&self, t: f32) -> Vec3 {
+        // How fast it stops, how fast it rises in the end, and how soon it does.
+        let (stops, rise, soon) = match self.matter {
+            Matter::Fire => (3.0, 5.2, 1.3),
+            Matter::Flame => (0.9, 0.9, 3.0),
+            Matter::Soot => (1.1, 1.5, 2.0),
+            Matter::Powder => (5.0, 0.55, 1.0),
+            _ => (3.4, 0.12, 1.0),
+        };
+        let thrown = self.velocity * ((1.0 - (-t * stops).exp()) / stops);
+        let up = rise * (t - (1.0 - (-t * soon).exp()) / soon);
+        // A light wind, more of it higher up.
+        let wind = vec3(0.42, 0.0, 0.2) * (t * (0.3 + up * 0.35).min(1.6));
+        let sway = (self.luck * 40.0 + t * (2.0 + self.luck)).sin() * (0.1 * t).min(0.3);
+        let at = self.at + thrown + wind + vec3(sway, up, -sway * 0.7);
+        at.with_y(at.y.max(0.02))
     }
 
     fn fall(&self, t: f32) -> Vec3 {

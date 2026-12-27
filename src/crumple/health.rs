@@ -156,7 +156,9 @@ fn line(part: &'static str, (state, grade): (impl Into<String>, Grade)) -> Line 
 /// What still works, and what does not.
 pub fn works(shot: &Shot) -> Vec<Line> {
     let (health, wear) = (&shot.health, &shot.wear);
-    let engine = if health.seized {
+    let engine = if wear.charred() {
+        ("Burnt out".to_owned(), Grade::Gone)
+    } else if health.seized {
         ("Seized".to_owned(), Grade::Gone)
     } else if !shot.runs {
         ("Off".to_owned(), Grade::Bad)

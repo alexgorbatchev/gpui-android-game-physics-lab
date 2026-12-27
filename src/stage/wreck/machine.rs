@@ -43,6 +43,7 @@ pub fn part(skin: &mut Skin, prop: Prop, shape: Shape) {
         (Prop::Winch, Shape::Cuboid(half)) => winch(skin, half),
         (Prop::Clamp, Shape::Cuboid(half)) => clamp(skin, half),
         (Prop::Weight, Shape::Cuboid(half)) => weight(skin, half),
+        (Prop::Grenade, Shape::Ball(r)) => grenade(skin, r),
         _ => {}
     }
 }
@@ -70,6 +71,57 @@ pub fn sphere(skin: &mut Skin, at: Vec3, size: Vec3, sides: usize, color: u32) {
             );
         }
     }
+}
+
+/// A steel ball with its fuse on top, the lever along its side, and the pin in it.
+fn grenade(skin: &mut Skin, r: f32) {
+    const OLIVE: u32 = 0x4c_54_30;
+    const BAND: u32 = 0xc8_a4_2a;
+    const GRAY: u32 = 0x8d_91_8c;
+    sphere(skin, Vec3::ZERO, vec3(r, r * 1.04, r), 24, OLIVE);
+    // A yellow band tells that it is a live one.
+    turned(
+        skin,
+        Vec3::Y * r * 0.42,
+        Vec3::Y,
+        24,
+        &[(0.0, r * 0.925, BAND), (r * 0.16, r * 0.845, BAND)],
+    );
+    let neck = [
+        (0.0, r * 0.42, GRAY),
+        (r * 0.2, r * 0.42, GRAY),
+        (r * 0.22, r * 0.3, GRAY),
+        (r * 0.62, r * 0.3, shade(GRAY, 0.8)),
+        (r * 0.64, 0.0, GRAY),
+    ];
+    turned(skin, Vec3::Y * r * 0.93, Vec3::Y, 16, &neck);
+    let lever = [
+        vec3(-0.2, 1.62, 0.0),
+        vec3(0.55, 1.64, 0.0),
+        vec3(1.02, 1.2, 0.0),
+        vec3(1.18, 0.4, 0.0),
+        vec3(1.12, -0.5, 0.0),
+    ];
+    for pair in lever.windows(2) {
+        let (a, b) = (pair[0] * r, pair[1] * r);
+        let along = (b - a) / 2.0;
+        let out = along.cross(Vec3::Z).normalize();
+        skin.brick(
+            (a + b) / 2.0,
+            along,
+            out * r * 0.05,
+            Vec3::Z * r * 0.2,
+            GRAY,
+        );
+    }
+    // The ring of the pin hangs at the other side.
+    let ring: Vec<Vec3> = (0..=16)
+        .map(|k| {
+            let (sin, cos) = (k as f32 / 16.0 * TAU).sin_cos();
+            vec3(-0.75 - 0.36 * cos, 1.3 + 0.36 * sin, 0.0) * r
+        })
+        .collect();
+    skin.tube(&ring, r * 0.05, STEEL);
 }
 
 /// A cart that a column stands on.

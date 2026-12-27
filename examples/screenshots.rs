@@ -2108,6 +2108,7 @@ const WEIGH: usize = 8;
 const POWER: usize = 10;
 /// These choose another vehicle than the SUV in the panel.
 const MOVE: usize = 9;
+const FILM: usize = 14;
 /// On the ring around the car, ahead of it.
 const RING: Vec3 = Vec3::new(0.0, 0.03, 2.69);
 const SEDAN: usize = 101;
@@ -2306,6 +2307,57 @@ fn crashes() -> Vec<Shot> {
             whole(driver)
         })
     };
+    // Pulls the pin, and goes on for `after` seconds of the screen once the grenade goes off.
+    let boom = |name, keys: &'static [usize], after| {
+        shot(name, PHONE, Rapier3d, Setup::Grenade, move |driver| {
+            wreck(driver, 0, keys)?;
+            play(driver, 40)?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 5.0, false, true);
+                onward(lab, after, false, false);
+            })?;
+            // The eye catches up with a car that flew.
+            play(driver, if after > 12.0 { 90 } else { 1 })?;
+            whole(driver)
+        })
+    };
+    let on = |name, spot: Vec2| {
+        shot(name, PHONE, Rapier3d, Setup::Grenade, move |driver| {
+            wreck(driver, 0, &[])?;
+            play(driver, 40)?;
+            with(driver, |lab| {
+                lab.press(spot);
+                lab.release();
+            })?;
+            play(driver, 40)?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 9.0, false, true);
+                onward(lab, 7.0, false, false);
+                lab.tweaks.zoom = 1.8;
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        })
+    };
+    let near = |name, keys: &'static [usize], drag: f32| {
+        shot(name, PHONE, Rapier3d, Setup::Grenade, move |driver| {
+            wreck(driver, 0, keys)?;
+            play(driver, 40)?;
+            with(driver, |lab| {
+                lab.sim.strike(ACT);
+                onward(lab, 9.0, false, true);
+                onward(lab, 7.0, false, false);
+                lab.tweaks.zoom = 2.6;
+                lab.press(Vec2::new(200.0, 200.0));
+                lab.drag(Vec2::new(200.0 + drag, 200.0));
+                lab.release();
+            })?;
+            play(driver, 40)?;
+            whole(driver)
+        })
+    };
     let ready = |name, setup, keys: &'static [usize]| {
         shot(name, PHONE, Rapier3d, setup, move |driver| {
             wreck(driver, 0, keys)?;
@@ -2404,6 +2456,26 @@ fn crashes() -> Vec<Shot> {
         start("ball", Setup::Swing, 0),
         start("hammer", Setup::Hammer, 0),
         start("cannon", Setup::Cannon, 0),
+        start("grenade", Setup::Grenade, 0),
+        ready("grenade-under", Setup::Grenade, &[POWER + 1, FILM]),
+        boom("grenade-flash", &[], 0.12),
+        boom("grenade-shock", &[], 0.45),
+        boom("grenade-dust", &[], 1.6),
+        boom("grenade-after", &[], 9.0),
+        boom("grenade-inside", &[POWER + 2], 9.0),
+        on("grenade-hood", Vec2::new(95.0, 355.0)),
+        near("grenade-under-near", &[POWER + 1], 0.0),
+        near("grenade-near", &[], 0.0),
+        near("grenade-side", &[], -90.0),
+        near("grenade-inside-near", &[POWER + 2], -60.0),
+        boom("grenade-sedan", &[SEDAN, POWER + 2], 9.0),
+        boom("movie-xray", &[FILM, XRAY], 15.0),
+        boom("movie-van", &[VAN, FILM], 3.6),
+        boom("movie-flash", &[FILM], 0.3),
+        boom("movie-ball", &[FILM], 1.2),
+        boom("movie-fly", &[FILM], 3.6),
+        boom("movie-burn", &[FILM], 9.0),
+        boom("movie-wreck", &[FILM], 16.0),
         ready("van-ball", Setup::Swing, &[VAN]),
         ready("moving", Setup::Punch, &[MOVE]),
         ready("moving-press", Setup::Crusher, &[MOVE]),
@@ -2706,6 +2778,33 @@ fn crashes() -> Vec<Shot> {
         }),
         clip("hammering", Setup::Hammer, 0, &[POWER + 2]),
         clip("firing", Setup::Cannon, 0, &[POWER + 2]),
+        clip("exploding", Setup::Grenade, 0, &[]),
+        clip("exploding-film", Setup::Grenade, 0, &[FILM]),
+        // First as in a field, and then as in a movie.
+        shot(
+            "exploding-both",
+            PHONE,
+            Rapier3d,
+            Setup::Grenade,
+            |driver| {
+                wreck(driver, 0, &[])?;
+                play(driver, 40)?;
+                let last = Cell::new(-1.0);
+                film(driver, "exploding-both", 13.0, |lab, t| {
+                    let due = |at: f32| last.get() < at && t >= at;
+                    if due(0.0) || due(6.4) {
+                        lab.sim.strike(ACT);
+                    }
+                    if due(5.0) {
+                        lab.sim.strike(0);
+                    }
+                    if due(5.6) {
+                        lab.sim.strike(FILM);
+                    }
+                    last.set(t);
+                })
+            },
+        ),
         clip("dropping", Setup::Drop, 0, &[POWER + 1, TILT]),
         clip("crushing", Setup::Crusher, 0, &[]),
         shot("winching", PHONE, Rapier3d, Setup::Winch, |driver| {

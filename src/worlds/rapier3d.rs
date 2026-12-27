@@ -769,7 +769,12 @@ impl World for Rapier {
 
     fn counts(&self) -> Counts {
         Counts {
-            awake: self.world.active_bodies().count(),
+            // A guided body that is told to stay where it is counts as active for good.
+            awake: self
+                .world
+                .active_bodies()
+                .filter(|(_, body)| !body.is_kinematic() || body.linvel().length() > 1e-3)
+                .count(),
             contacts: self
                 .world
                 .contact_pairs()
