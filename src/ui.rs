@@ -382,6 +382,11 @@ impl Lab {
             };
             icon_button(&lab, "replay", icon, name, false, act, cx).into_any_element()
         };
+        let at = if reel.live {
+            length
+        } else {
+            f64::from(reel.at)
+        };
         let shown = format!("{:.1} s", reel.at);
         Some(
             div()
@@ -406,7 +411,7 @@ impl Lab {
                         .child(slider(
                             "reel",
                             "Go back in time",
-                            f64::from(reel.at),
+                            at,
                             (0.0, length, 0.01),
                             scrub,
                         ))
