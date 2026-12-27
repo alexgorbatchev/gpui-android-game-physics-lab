@@ -32,7 +32,7 @@ use super::{
 use crate::{
     crumple::{
         blast::front,
-        car::{Pose, Shot, pose},
+        car::{Pose, Shot, pose, pose_rigid},
         lattice::{Class, Kind, Lattice, lattice},
         make::{Figures, Make},
         shell::{Finish, Owner, Piece, far, shell},
@@ -115,6 +115,14 @@ struct GrainsState {
     visible: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SettledState {
+    count: usize,
+    first_born: u32,
+    last_born: u32,
+    visible: bool,
+}
+
 /// What the wheels of a car look like.
 struct Shoes {
     /// What one is made of, by owner: `[full, coarse]`, built lazily on demand.
@@ -134,8 +142,11 @@ pub struct Wreck {
     cars: Vec<Shown>,
     extra: Vec<Entity>,
     grains: Option<(Entity, Handle<Mesh>)>,
+    settled: Option<(Entity, Handle<Mesh>)>,
     billows: Option<flame::Billows>,
     grains_state: Option<GrainsState>,
+    settled_state: Option<SettledState>,
+    settled_at: f32,
     marks: Option<(Entity, Handle<Mesh>, usize)>,
     /// Ropes, arms and beams, all of one mesh.
     rod: Handle<Mesh>,
@@ -144,6 +155,8 @@ pub struct Wreck {
     prop_meshes: Vec<(PropCacheKey, Handle<Mesh>)>,
     /// Whether fire took the gloss off the paint.
     charred: bool,
+    /// Frame counter used to stagger coarse car panel mesh rebuilds across frames.
+    frame_tick: usize,
 }
 
 /// How rough and how metallic something is.
@@ -385,13 +398,17 @@ impl Wreck {
             cars: Vec::new(),
             extra: Vec::new(),
             grains: None,
+            settled: None,
             billows: None,
             grains_state: None,
+            settled_state: None,
+            settled_at: -1.0,
             marks: None,
             rod,
             links: Vec::new(),
             prop_meshes: Vec::new(),
             charred: false,
+            frame_tick: 0,
         }
     }
 
@@ -403,13 +420,16 @@ impl Wreck {
             wheels.chain([car.root, car.motor]).chain(bones)
         });
         let grains = self.grains.take().map(|(grains, _)| grains);
+        let settled = self.settled.take().map(|(settled, _)| settled);
         self.grains_state = None;
+        self.settled_state = None;
+        self.settled_at = -1.0;
         if let Some(billows) = self.billows.take() {
             billows.clear(world);
         }
         let marks = self.marks.take().map(|(marks, ..)| marks);
         let all = cars.chain(self.extra.drain(..)).chain(self.links.drain(..));
-        let all = all.chain(grains).chain(marks);
+        let all = all.chain(grains).chain(settled).chain(marks);
         for old in all.collect::<Vec<_>>() {
             world.despawn(old);
         }
@@ -560,7 +580,16 @@ impl Wreck {
                 // Its bounds would have to follow it.
                 NoFrustumCulling,
             ));
-            if panel.piece.glass() || panel.piece.finish == Finish::Lens {
+            let interior = coarse
+                && matches!(
+                    panel.piece.finish,
+                    Finish::Cabin
+                        | Finish::Leather
+                        | Finish::Mechanical
+                        | Finish::Radiator
+                        | Finish::Plastic
+                );
+            if panel.piece.glass() || panel.piece.finish == Finish::Lens || interior {
                 entity.insert(NotShadowCaster);
             }
             (entity.id(), mesh, Fit::default())
@@ -633,14 +662,18 @@ impl Wreck {
         }
         let view = crash.seen(sim.blend());
         let near = crash.near(&view);
+        self.frame_tick = self.frame_tick.wrapping_add(1);
+        let tick = self.frame_tick;
+        let address = |of: &Shot| std::sync::Arc::as_ptr(&of.moment).addr();
+        // `(car_idx, paint, hidden, fit_panels)`
+        let mut active_cars: Vec<(usize, Vec3, bool, bool)> = Vec::new();
         for (k, shown) in self.cars.iter_mut().enumerate() {
-            // Vans that belong to nobody are white.
             let paint = match shown.make {
                 Make::Van if k > 0 => VAN,
                 _ => PAINTS[k % PAINTS.len()],
             };
             let paint = linear(paint);
-            let shots = [&view.from.cars[k], &view.to.cars[k]];
+            let [from, to] = [&view.from.cars[k], &view.to.cars[k]];
             let hides = near.is_some_and(|(which, spot, aside)| {
                 let size = crash.cars[k].make.figures().size;
                 let half = size.with_y(size.y / 2.0);
@@ -648,14 +681,130 @@ impl Wreck {
                 let middle = at + turn * Vec3::Y * half.y;
                 which != k && between(eye.0, spot, aside, middle, turn, half)
             });
-            changed |= shown.follow(
-                world,
-                shots,
-                view.part,
-                paint,
-                (crash.xray, crash.strain, hides),
-                &self.paints,
-            );
+            let still = address(from) == address(to);
+            let drawn = Drawn {
+                moments: [
+                    address(from),
+                    address(to),
+                    std::sync::Arc::as_ptr(&to.wear).addr(),
+                ],
+                part: if still { 1.0 } else { view.part },
+                xray: crash.xray,
+                strain: crash.strain,
+                hidden: hides,
+            };
+            if shown.drawn.as_ref() == Some(&drawn) && shown.braking == to.braking {
+                continue;
+            }
+            // Stagger panel mesh rebuilds across 4 frames for coarse multi-car scenes while
+            // updating rigid transforms and wheels every frame at full 60 fps.
+            let mode_changed = shown
+                .drawn
+                .as_ref()
+                .is_none_or(|prev| prev.xray != crash.xray || prev.strain != crash.strain);
+            let fit_panels = !shown.coarse
+                || still
+                || mode_changed
+                || shown.pose.nodes.is_empty()
+                || (tick + k).is_multiple_of(4);
+            if fit_panels {
+                shown.drawn = Some(drawn);
+            }
+            shown.shots = Some([from.clone(), to.clone()]);
+            active_cars.push((k, paint, hides, fit_panels));
+        }
+        if !active_cars.is_empty() {
+            changed = true;
+            // Update car poses in parallel across active cars. Cars not rebuilding panels on this
+            // frame skip node/rotation work and only update rigid transform + wheels.
+            let view_ref = &view;
+            let part = view.part;
+            let update_pose = |k: usize, car_pose: &mut Pose, hidden: bool, full: bool| {
+                let from = &view_ref.from.cars[k].moment;
+                let to = &view_ref.to.cars[k].moment;
+                if full {
+                    pose(from, to, part, car_pose);
+                } else {
+                    pose_rigid(from, to, part, car_pose);
+                }
+                if hidden {
+                    car_pose.at.y -= 500.0;
+                }
+            };
+            if active_cars.len() > 1 {
+                let mut poses: Vec<(usize, &mut Pose, bool, bool)> =
+                    Vec::with_capacity(active_cars.len());
+                let mut cursor = 0usize;
+                for (k, shown) in self.cars.iter_mut().enumerate() {
+                    if cursor < active_cars.len() && active_cars[cursor].0 == k {
+                        let (_, _, hidden, fit_panels) = active_cars[cursor];
+                        poses.push((k, &mut shown.pose, hidden, fit_panels || crash.xray));
+                        cursor += 1;
+                    }
+                }
+                ComputeTaskPool::get().scope(|scope| {
+                    for (k, car_pose, hidden, full) in poses {
+                        scope.spawn(async move {
+                            update_pose(k, car_pose, hidden, full);
+                        });
+                    }
+                });
+            } else {
+                let (k, _, hidden, fit_panels) = active_cars[0];
+                update_pose(k, &mut self.cars[k].pose, hidden, fit_panels || crash.xray);
+            }
+            // Update transforms, wheels, motor, lights and X-ray on the main thread.
+            for &(k, ..) in &active_cars {
+                let to = &view.to.cars[k];
+                self.cars[k].place_parts(world, to, crash.xray, &self.paints);
+            }
+            if !crash.xray {
+                // Build Frames once per car scheduled for panel updates, collect dirty panels
+                // across those cars, and fit them in one shared parallel scope.
+                let mut frames: Vec<(Make, bool, Frame<'_>)> =
+                    Vec::with_capacity(active_cars.len());
+                let mut dirty: Vec<(usize, usize, usize)> = Vec::new();
+                let mut cursor = 0usize;
+                for (car_idx, shown) in self.cars.iter_mut().enumerate() {
+                    if cursor >= active_cars.len() || active_cars[cursor].0 != car_idx {
+                        continue;
+                    }
+                    let (_, paint, _, fit_panels) = active_cars[cursor];
+                    cursor += 1;
+                    if !fit_panels {
+                        continue;
+                    }
+                    let wear = &*view.to.cars[car_idx].wear;
+                    let frame = Frame::new(shown.make, wear, &shown.pose, paint, crash.strain);
+                    let fi = frames.len();
+                    let car_panels = panels(shown.make, shown.coarse);
+                    for (p, (panel, (.., fit))) in
+                        car_panels.iter().zip(&mut shown.panels).enumerate()
+                    {
+                        if panel.moved(&frame, fit) {
+                            dirty.push((fi, car_idx, p));
+                        }
+                    }
+                    frames.push((shown.make, shown.coarse, frame));
+                }
+                if !dirty.is_empty() {
+                    let frames_ref = &frames;
+                    let built: Vec<(usize, usize, Mesh)> = ComputeTaskPool::get().scope(|scope| {
+                        for &(fi, car_idx, p) in &dirty {
+                            scope.spawn(async move {
+                                let (make, coarse, ref frame) = frames_ref[fi];
+                                let panel = &panels(make, coarse)[p];
+                                (car_idx, p, panel.fitted(frame))
+                            });
+                        }
+                    });
+                    drop(frames);
+                    let mut meshes = world.resource_mut::<Assets<Mesh>>();
+                    for (car_idx, p, mesh) in built {
+                        let _ = meshes.insert(&self.cars[car_idx].panels[p].1, mesh);
+                    }
+                }
+            }
         }
         let charred = crash.stand == Stand::Grenade && view.to.cars[0].wear.charred();
         if charred != std::mem::replace(&mut self.charred, charred) {
@@ -766,28 +915,107 @@ impl Wreck {
         {
             return false;
         }
-        let mut sheet = Sheet::default();
-        let mut all: Vec<(f32, &Grain)> = crash
-            .grains
-            .iter()
-            .filter(|grain| grain.born <= now && now < grain.born + grain.life)
-            .filter(|grain| !grain.matter.billows())
-            .map(|grain| (grain.place(now).distance_squared(eye), grain))
-            // Right before the eye, a glowing bit is only a large blot.
-            .filter(|(far, grain)| grain.matter != Matter::Ember || *far > 20.0)
-            .collect();
-        let visible = !all.is_empty();
+        let mut settled_count = 0usize;
+        let mut first_born = 0u32;
+        let mut last_born = 0u32;
+        let mut active: Vec<(f32, &Grain)> = Vec::new();
+        for grain in &crash.grains {
+            if grain.born > now || now >= grain.born + grain.life || grain.matter.billows() {
+                continue;
+            }
+            let is_crumb = matches!(
+                grain.matter,
+                Matter::Glass | Matter::Plastic(_) | Matter::Splinter
+            );
+            if is_crumb && now - grain.born >= 2.0 {
+                if settled_count == 0 {
+                    first_born = grain.born.to_bits();
+                }
+                last_born = grain.born.to_bits();
+                settled_count += 1;
+                continue;
+            }
+            let far = grain.place(now).distance_squared(eye);
+            if grain.matter == Matter::Ember && far <= 20.0 {
+                continue;
+            }
+            active.push((far, grain));
+        }
+
+        let mut changed = false;
+
+        // Rebuild settled ground crumbs only when their set changes (throttled to 4 Hz while new
+        // crumbs are still landing, immediate on rewind or clear).
+        let settled_visible = settled_count > 0;
+        let next_settled = SettledState {
+            count: settled_count,
+            first_born,
+            last_born,
+            visible: settled_visible,
+        };
+        let need_settled = match self.settled_state {
+            None => settled_visible,
+            Some(prev) if prev == next_settled => false,
+            Some(_)
+                if !settled_visible || now < self.settled_at || now - self.settled_at >= 0.25 =>
+            {
+                true
+            }
+            Some(prev) => settled_count < prev.count,
+        };
+        if need_settled {
+            let mut sheet = Sheet::default();
+            if settled_visible {
+                sheet.points.reserve(settled_count * 4);
+                sheet.normals.reserve(settled_count * 4);
+                sheet.colors.reserve(settled_count * 4);
+                sheet.indices.reserve(settled_count * 6);
+                for grain in &crash.grains {
+                    if grain.born > now || now >= grain.born + grain.life {
+                        continue;
+                    }
+                    let is_crumb = matches!(
+                        grain.matter,
+                        Matter::Glass | Matter::Plastic(_) | Matter::Splinter
+                    );
+                    if is_crumb && now - grain.born >= 2.0 {
+                        draw_settled(&mut sheet, grain, now);
+                    }
+                }
+            }
+            self.settled_state = Some(next_settled);
+            self.settled_at = now;
+            let mesh = sheet.mesh(PrimitiveTopology::TriangleList);
+            let mut meshes = world.resource_mut::<Assets<Mesh>>();
+            if let Some((_, old)) = &self.settled {
+                let _ = meshes.insert(old, mesh);
+            } else {
+                let mesh = meshes.add(mesh);
+                let entity = world.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(self.paints.grains.clone()),
+                    Transform::IDENTITY,
+                    NotShadowCaster,
+                    NoFrustumCulling,
+                ));
+                self.settled = Some((entity.id(), mesh));
+            }
+            changed = true;
+        }
+
+        let visible = !active.is_empty();
         if !visible && self.grains.is_none() {
             self.grains_state = Some(state(false));
-            return false;
+            return changed;
         }
         if !visible && matches!(self.grains_state, Some(GrainsState { visible: false, .. })) {
             self.grains_state = Some(state(false));
-            return false;
+            return changed;
         }
         // The farthest first, for they show through each other.
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, grain) in all {
+        active.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut sheet = Sheet::default();
+        for (_, grain) in active {
             draw(&mut sheet, grain, now, turn);
         }
         self.grains_state = Some(state(visible));
@@ -873,6 +1101,32 @@ fn prop_cache_key(prop: Prop, half: Vec3, at: Vec3, seed: usize) -> Option<PropC
         [half.x.to_bits(), half.y.to_bits(), half.z.to_bits()],
         variant,
     ))
+}
+
+/// Draws a settled crumb on the ground as one top-facing quad with sunlit glint.
+fn draw_settled(sheet: &mut Sheet, grain: &Grain, now: f32) {
+    let at = grain.place(now);
+    let spin = grain.luck * 9.0;
+    let (s, c) = spin.sin_cos();
+    let size = grain.size
+        * match grain.matter {
+            Matter::Glass => vec3(1.0, 0.45, 0.8) * (0.5 + grain.luck),
+            Matter::Splinter => vec3(1.0, 0.08, 0.14),
+            _ => vec3(1.0, 0.09, 0.7),
+        };
+    let a = vec3(c, 0.0, -s) * size.x;
+    let b = vec3(s, 0.0, c) * size.z;
+    let at = at.with_y(at.y.max(0.011 + 0.002 * grain.luck));
+    // Slight deterministic sparkle variation so crumbs catch sunlight on the asphalt.
+    let glint = (grain.luck * 17.3).fract().powi(6) * 1.4;
+    let (color, alpha) = match grain.matter {
+        Matter::Glass => (vec3(0.55, 0.72, 0.7) * 0.88 + glint, 0.48),
+        Matter::Splinter => (vec3(0.52, 0.36, 0.2) * 0.85, 1.0),
+        Matter::Plastic(color) => (linear(color) * 0.85 + glint * 0.25, 0.92),
+        _ => (Vec3::ONE, 1.0),
+    };
+    let color = color.extend(alpha).to_array();
+    sheet.quad([at - a - b, at + a - b, at + a + b, at - a + b], [color; 4]);
 }
 
 /// Draws a puff facing the eye, or a bit that tumbles.
@@ -1000,27 +1254,21 @@ fn draw(sheet: &mut Sheet, grain: &Grain, now: f32, eye: Quat) {
             let [u, v, w] = [turn * Vec3::X, turn * Vec3::Y, turn * Vec3::Z];
             const SUN: Vec3 = vec3(-0.49, 0.79, -0.37);
             let look = eye * Vec3::Z;
-            for (out, a, b, long) in [
-                (u, v * size.y, w * size.z, size.x),
-                (v, u * size.x, w * size.z, size.y),
-                (w, u * size.x, v * size.y, size.z),
-            ] {
-                // Only the side that the eye sees.
-                let out = if out.dot(look) < 0.0 { -out } else { out };
-                let lit = 0.35 + 0.65 * out.dot(SUN).max(0.0);
-                let glint = (out + look).normalize_or_zero().dot(SUN);
-                let glint = (2.0 * out.dot(SUN).max(0.0) * out.dot(look) - 0.2).max(0.0) * 0.3
-                    + glint.max(0.0).powi(24) * 2.2;
-                let (color, alpha) = match grain.matter {
-                    Matter::Glass => (vec3(0.55, 0.72, 0.7) * lit + glint * 1.8, 0.4),
-                    Matter::Splinter => (vec3(0.52, 0.36, 0.2) * lit, 1.0),
-                    Matter::Plastic(color) => (linear(color) * lit + glint * 0.4, 0.92),
-                    _ => (Vec3::ONE, 1.0),
-                };
-                let color = color.extend(alpha).to_array();
-                let at = at + out * long;
-                sheet.quad([at - a - b, at + a - b, at + a + b, at - a + b], [color; 4]);
-            }
+            // One oriented tumbling quad per tiny crumb cuts flying debris geometry 3x.
+            let out = if v.dot(look) < 0.0 { -v } else { v };
+            let lit = 0.35 + 0.65 * out.dot(SUN).max(0.0);
+            let glint = (out + look).normalize_or_zero().dot(SUN);
+            let glint = (2.0 * out.dot(SUN).max(0.0) * out.dot(look) - 0.2).max(0.0) * 0.3
+                + glint.max(0.0).powi(24) * 2.2;
+            let (color, alpha) = match grain.matter {
+                Matter::Glass => (vec3(0.55, 0.72, 0.7) * lit + glint * 1.8, 0.45),
+                Matter::Splinter => (vec3(0.52, 0.36, 0.2) * lit, 1.0),
+                Matter::Plastic(color) => (linear(color) * lit + glint * 0.4, 0.92),
+                _ => (Vec3::ONE, 1.0),
+            };
+            let color = color.extend(alpha).to_array();
+            let (a, b) = (u * size.x, w * size.z);
+            sheet.quad([at - a - b, at + a - b, at + a + b, at - a + b], [color; 4]);
         }
     }
 }
@@ -1126,39 +1374,8 @@ fn place(world: &mut World, entity: Entity, at: Vec3, turn: Quat) {
 }
 
 impl Shown {
-    fn follow(
-        &mut self,
-        world: &mut World,
-        [from, to]: [&Shot; 2],
-        part: f32,
-        paint: Vec3,
-        (xray, strain, hidden): (bool, bool, bool),
-        paints: &Paints,
-    ) -> bool {
-        let address = |of: &Shot| std::sync::Arc::as_ptr(&of.moment).addr();
-        let still = address(from) == address(to);
-        let drawn = Drawn {
-            moments: [
-                address(from),
-                address(to),
-                std::sync::Arc::as_ptr(&to.wear).addr(),
-            ],
-            // A car that stands is the same all along.
-            part: if still { 1.0 } else { part },
-            xray,
-            strain,
-            hidden,
-        };
-        if self.drawn.as_ref() == Some(&drawn) && self.braking == to.braking {
-            return false;
-        }
-        self.drawn = Some(drawn);
-        self.shots = Some([from.clone(), to.clone()]);
+    fn place_parts(&mut self, world: &mut World, to: &Shot, xray: bool, paints: &Paints) {
         let wear = &*to.wear;
-        pose(&from.moment, &to.moment, part, &mut self.pose);
-        if hidden {
-            self.pose.at.y -= 500.0;
-        }
         let pose = &self.pose;
         place(world, self.root, pose.at, pose.turn);
         for (k, [wheel, caliper]) in self.wheels.iter().enumerate() {
@@ -1224,28 +1441,6 @@ impl Shown {
             xray,
             paints,
         );
-        if xray {
-            return true;
-        }
-        let frame = Frame::new(self.make, wear, pose, paint, strain);
-        let frame = &frame;
-        // Bent panels are many corners, so all cores help.
-        let bent: Vec<(usize, Mesh)> = ComputeTaskPool::get()
-            .scope(|scope| {
-                for (k, (panel, (.., fit))) in panels.iter().zip(&mut self.panels).enumerate() {
-                    scope.spawn(async move {
-                        panel.moved(frame, fit).then(|| (k, panel.fitted(frame)))
-                    });
-                }
-            })
-            .into_iter()
-            .flatten()
-            .collect();
-        let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        for (k, mesh) in bent {
-            let _ = meshes.insert(&self.panels[k].1, mesh);
-        }
-        true
     }
 }
 

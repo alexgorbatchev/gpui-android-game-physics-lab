@@ -17,25 +17,26 @@ use std::{
     },
 };
 
-use bevy::math::{Mat3, Quat, Vec3};
+use bevy::{
+    math::{Mat3, Quat, Vec3},
+    tasks::ComputeTaskPool,
+};
 
 use super::{
     car::{BURST, Car, Moment, STOP, TRAVEL},
     lattice::{Class, lattice},
     make::Make,
-    soft::Block,
+    soft::{Block, Form},
 };
 
 /// Steps a second, at least.
-const RATE: f32 = 360.0;
+const RATE: f32 = 240.0;
 /// How often each step goes over all contacts.
-const ROUNDS: usize = 10;
+const ROUNDS: usize = 6;
 /// Wide enough that no node slips through the net of the other car.
 const APART: f32 = 0.17;
-/// Maximum predictive slack for car-car contacts (matches `Grid::CELL - APART`).
-const MAX_SLACK: f32 = 0.24 - APART;
-/// Extra margin kept in cached car-car node pairs so they stay valid across substeps and frames.
-const PAIR_MARGIN: f32 = 0.04;
+/// Maximum predictive slack for car-car contacts.
+const MAX_SLACK: f32 = 0.25 - APART;
 const GRIP: [f32; 2] = [0.5, 0.42];
 /// How far apart the ends of an edge may get, as a share of what it was. Past that it is torn
 /// and pulls no more.
@@ -150,16 +151,51 @@ fn stuff(make: Make) -> &'static Stuff {
             }
         }
         tie_starts.push(ties.len() as u32);
-        let active: Vec<u16> = lattice
+        let mut bears: Vec<f32> = bears.collect();
+        // Spatially thin active collision nodes to ~14 cm spacing (still well below `APART = 17 cm`
+        // so hulls remain gap-free), prioritizing outermost nodes first and transferring each
+        // merged node's bearing capacity to its nearest kept neighbor so total crush strength is
+        // preserved.
+        const MIN_SPACE_SQ: f32 = 0.14 * 0.14;
+        let mut candidates: Vec<usize> = lattice
             .soft
             .radius
             .iter()
             .enumerate()
-            .filter_map(|(k, &r)| (r > 0.0).then_some(k as u16))
+            .filter_map(|(k, &r)| (r > 0.0).then_some(k))
             .collect();
+        candidates.sort_by(|&a, &b| {
+            let da = lattice.nodes[a].at.distance_squared(middle);
+            let db = lattice.nodes[b].at.distance_squared(middle);
+            db.total_cmp(&da)
+        });
+        let mut active: Vec<u16> = Vec::with_capacity(candidates.len());
+        let mut extra_bears = vec![0.0_f32; count];
+        for k in candidates {
+            let at = lattice.nodes[k].at;
+            let nearest = active
+                .iter()
+                .map(|&kept| {
+                    let ki = usize::from(kept);
+                    (ki, at.distance_squared(lattice.nodes[ki].at))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((ki, d_sq)) = nearest
+                && d_sq < MIN_SPACE_SQ
+            {
+                extra_bears[ki] += bears[k];
+            } else {
+                active.push(k as u16);
+            }
+        }
+        active.sort_unstable();
+        for &k in &active {
+            let k = usize::from(k);
+            bears[k] = (bears[k] + extra_bears[k]).min(bears[k] * 2.5);
+        }
         let max_skin = lattice.soft.radius.iter().copied().fold(0.0_f32, f32::max);
         Stuff {
-            bears: bears.collect(),
+            bears,
             tie_starts,
             ties,
             active,
@@ -378,7 +414,7 @@ impl Default for LocalGrid {
 }
 
 impl LocalGrid {
-    const CELL: f32 = 0.28;
+    const CELL: f32 = 0.26;
     const INV_CELL: f32 = 1.0 / Self::CELL;
 
     fn fill(&mut self, nodes: &[Vec3], active: &[u16], from: Vec3, to: Vec3) {
@@ -464,11 +500,9 @@ impl LocalGrid {
 struct PairCache {
     id_j: u64,
     id_k: u64,
-    at_j: Vec3,
-    turn_j: Quat,
+    rel_off: Vec3,
+    rel_quat: Quat,
     drift_j: f32,
-    at_k: Vec3,
-    turn_k: Quat,
     drift_k: f32,
     radius: f32,
     pairs: Vec<(u16, u16)>,
@@ -492,12 +526,13 @@ struct DentScratch {
 /// Persistent cross-frame scratch buffers and pair caches for `step`.
 #[derive(Default)]
 struct StepScratch {
-    grid: LocalGrid,
-    near_nodes: Vec<(u16, Vec3)>,
+    car_grids: Vec<(u64, f32, LocalGrid)>,
     contacts: Vec<Contact>,
     bodies: Vec<Rigid>,
     frames: Vec<CarFrame>,
+    close: Vec<Vec<usize>>,
     dents: Vec<Vec<(u16, Vec3)>>,
+    frame_dents: Vec<Vec<u16>>,
     dent_scratch: DentScratch,
     pair_caches: Vec<PairCache>,
     felt: Vec<Vec3>,
@@ -505,15 +540,18 @@ struct StepScratch {
 
 thread_local! {
     static SCRATCH: RefCell<StepScratch> = RefCell::new(StepScratch::default());
+    static WORKER_DENT: RefCell<DentScratch> = RefCell::new(DentScratch::default());
 }
 
-/// Finds what of a car touches the ground and the blocks.
+/// Finds what of a car touches the ground and nearby blocks.
+#[allow(clippy::too_many_arguments)]
 fn touch(
     which: usize,
     car: &Car,
     frame: &CarFrame,
     body: &Rigid,
     blocks: &[Block],
+    near: &[usize],
     h: f32,
     all: &mut Vec<Contact>,
 ) {
@@ -553,15 +591,16 @@ fn touch(
             }
         }
     }
-    for (j, block) in blocks.iter().enumerate() {
+    for &j in near {
+        let block = &blocks[j];
         let slack = (fast + block.velocity.length()) * h + 0.008;
         let reach = block.reach() + long + slack;
-        if block.form != super::soft::Form::Box && block.at.distance(body.middle) > reach {
+        if block.form != Form::Box && block.at.distance(body.middle) > reach {
             continue;
         }
         let from = block.turn.transpose() * (body.middle - block.at);
         let half = match block.form {
-            super::soft::Form::Box => block.half,
+            Form::Box => block.half,
             _ => Vec3::splat(block.reach()),
         };
         if (from.abs() - half).max(Vec3::ZERO).length() > long + slack {
@@ -596,18 +635,18 @@ fn touch(
     }
 }
 
-/// Finds what of two cars touches.
+/// Finds what of two cars touches. Keeps only the single closest contact per node of car 1.
 #[allow(clippy::too_many_arguments)]
 fn meet(
     (i, one, fa, a): (usize, &Car, &CarFrame, &Rigid),
     (j, two, fb, b): (usize, &Car, &CarFrame, &Rigid),
     h: f32,
-    grid: &mut LocalGrid,
-    near_nodes: &mut Vec<(u16, Vec3)>,
+    grid: &LocalGrid,
     cache: &mut PairCache,
     all: &mut Vec<Contact>,
 ) {
-    let slack = ((a.velocity - b.velocity).length() * h + 0.004).min(MAX_SLACK);
+    let rel_speed = (a.velocity - b.velocity).length();
+    let slack = (rel_speed * h + 0.004).min(MAX_SLACK);
     let limit = APART + slack;
     let pad = Vec3::splat(limit);
     if (fa.world_high + pad).cmplt(fb.world_low).any()
@@ -618,33 +657,51 @@ fn meet(
     let [first, second] = [one, two].map(|car| car.light.as_ref().expect("all cars are light"));
     let rel_turn = fb.inv * fa.turn;
     let rel_off = fb.inv * (one.at - two.at);
+    let rel_quat = two.turn.inverse() * one.turn;
     let limit_sq = limit * limit;
 
     let cache_valid = cache.id_j == first.id && cache.id_k == second.id && {
-        let move_j = (one.at - cache.at_j).length()
-            + one.turn.angle_between(cache.turn_j) * fa.reach
-            + (first.dent_drift - cache.drift_j);
-        let move_k = (two.at - cache.at_k).length()
-            + two.turn.angle_between(cache.turn_k) * fb.reach
+        let move_rel = (rel_off - cache.rel_off).length()
+            + rel_quat.angle_between(cache.rel_quat) * fa.reach
+            + (first.dent_drift - cache.drift_j)
             + (second.dent_drift - cache.drift_k);
-        move_j + move_k + limit <= cache.radius
+        move_rel + limit <= cache.radius
     };
 
     if cache_valid {
         let mut cur_k = u16::MAX;
         let mut at_local = Vec3::ZERO;
-        let mut from = all.len();
+        let mut best: Option<(u16, f32, Vec3, Vec3)> = None;
+        let push_best = |k: u16,
+                         best: Option<(u16, f32, Vec3, Vec3)>,
+                         at_local: Vec3,
+                         all: &mut Vec<Contact>| {
+            if let Some((n, far_sq, off_local, other)) = best {
+                let far = far_sq.sqrt();
+                let spot = two.at + fb.turn * ((at_local + other) * 0.5);
+                all.push(Contact {
+                    car: i,
+                    node: k,
+                    with: With::Car(j, n),
+                    off: spot - a.middle,
+                    other: spot - b.middle,
+                    out: fb.turn * (off_local / far),
+                    deep: APART - far,
+                    most: first.bears[usize::from(k)].min(second.bears[usize::from(n)]) * h,
+                    grip: GRIP[1],
+                    whole: 0.0,
+                    press: 0.0,
+                    drag: Vec3::ZERO,
+                });
+            }
+        };
         for &(k, n) in &cache.pairs {
             if k != cur_k {
                 if cur_k != u16::MAX {
-                    let count = (all.len() - from) as f32;
-                    for contact in &mut all[from..] {
-                        contact.most /= count;
-                    }
+                    push_best(cur_k, best.take(), at_local, all);
                 }
                 cur_k = k;
                 at_local = rel_off + rel_turn * first.nodes[usize::from(k)];
-                from = all.len();
             }
             let other = second.nodes[usize::from(n)];
             let off_local = at_local - other;
@@ -652,6 +709,63 @@ fn meet(
             if far_sq > limit_sq || far_sq < 1e-8 {
                 continue;
             }
+            if best.is_none_or(|(_, b_sq, ..)| far_sq < b_sq) {
+                best = Some((n, far_sq, off_local, other));
+            }
+        }
+        if cur_k != u16::MAX {
+            push_best(cur_k, best, at_local, all);
+        }
+        return;
+    }
+
+    let margin = (rel_speed * h * 2.0 + 0.02).clamp(0.02, 0.05);
+    let radius = (limit + margin).min(LocalGrid::CELL);
+    let radius_sq = radius * radius;
+    let rpad = Vec3::splat(radius);
+    let (low, high) = (second.low - rpad, second.high + rpad);
+
+    cache.id_j = first.id;
+    cache.id_k = second.id;
+    cache.rel_off = rel_off;
+    cache.rel_quat = rel_quat;
+    cache.drift_j = first.dent_drift;
+    cache.drift_k = second.dent_drift;
+    cache.radius = radius;
+    cache.pairs.clear();
+
+    // Exact OBB-vs-AABB overlap test of car 1 in car 2's local axes.
+    let c1 = (first.low + first.high) * 0.5;
+    let h1 = (first.high - first.low) * 0.5;
+    let c1_in_2 = rel_off + rel_turn * c1;
+    let h1_in_2 = rel_turn.abs() * h1;
+    if (c1_in_2 + h1_in_2).cmplt(low).any() || (c1_in_2 - h1_in_2).cmpgt(high).any() {
+        return;
+    }
+
+    let stuff_one = stuff(one.make);
+    for &k in &stuff_one.active {
+        let at_local = rel_off + rel_turn * first.nodes[usize::from(k)];
+        if !at_local.cmpge(low).all() || !at_local.cmple(high).all() {
+            continue;
+        }
+        let mut best: Option<(u16, f32, Vec3, Vec3)> = None;
+        grid.near(at_local, |n| {
+            let other = second.nodes[n];
+            let off_local = at_local - other;
+            let far_sq = off_local.length_squared();
+            if far_sq > radius_sq {
+                return;
+            }
+            cache.pairs.push((k, n as u16));
+            if far_sq > limit_sq || far_sq < 1e-8 {
+                return;
+            }
+            if best.is_none_or(|(_, b_sq, ..)| far_sq < b_sq) {
+                best = Some((n as u16, far_sq, off_local, other));
+            }
+        });
+        if let Some((n, far_sq, off_local, other)) = best {
             let far = far_sq.sqrt();
             let spot = two.at + fb.turn * ((at_local + other) * 0.5);
             all.push(Contact {
@@ -668,97 +782,6 @@ fn meet(
                 press: 0.0,
                 drag: Vec3::ZERO,
             });
-        }
-        if cur_k != u16::MAX {
-            let count = (all.len() - from) as f32;
-            for contact in &mut all[from..] {
-                contact.most /= count;
-            }
-        }
-        return;
-    }
-
-    let radius = (limit + PAIR_MARGIN).min(LocalGrid::CELL);
-    let radius_sq = radius * radius;
-    let rpad = Vec3::splat(radius);
-    let (low, high) = (second.low - rpad, second.high + rpad);
-
-    cache.id_j = first.id;
-    cache.id_k = second.id;
-    cache.at_j = one.at;
-    cache.turn_j = one.turn;
-    cache.drift_j = first.dent_drift;
-    cache.at_k = two.at;
-    cache.turn_k = two.turn;
-    cache.drift_k = second.dent_drift;
-    cache.radius = radius;
-    cache.pairs.clear();
-
-    // Exact OBB-vs-AABB overlap test of car 1 in car 2's local axes.
-    let c1 = (first.low + first.high) * 0.5;
-    let h1 = (first.high - first.low) * 0.5;
-    let c1_in_2 = rel_off + rel_turn * c1;
-    let h1_in_2 = rel_turn.abs() * h1;
-    if (c1_in_2 + h1_in_2).cmplt(low).any() || (c1_in_2 - h1_in_2).cmpgt(high).any() {
-        return;
-    }
-
-    let stuff_one = stuff(one.make);
-    let stuff_two = stuff(two.make);
-    near_nodes.clear();
-    let (mut from_box, mut to_box) = (Vec3::MAX, Vec3::MIN);
-    for &k in &stuff_one.active {
-        let at_local = rel_off + rel_turn * first.nodes[usize::from(k)];
-        if at_local.cmpge(low).all() && at_local.cmple(high).all() {
-            from_box = from_box.min(at_local);
-            to_box = to_box.max(at_local);
-            near_nodes.push((k, at_local));
-        }
-    }
-    if near_nodes.is_empty() {
-        return;
-    }
-
-    grid.fill(
-        &second.nodes,
-        &stuff_two.active,
-        from_box - rpad,
-        to_box + rpad,
-    );
-    for &(k, at_local) in near_nodes.iter() {
-        let from = all.len();
-        grid.near(at_local, |n| {
-            let other = second.nodes[n];
-            let off_local = at_local - other;
-            let far_sq = off_local.length_squared();
-            if far_sq > radius_sq {
-                return;
-            }
-            cache.pairs.push((k, n as u16));
-            if far_sq > limit_sq || far_sq < 1e-8 {
-                return;
-            }
-            let far = far_sq.sqrt();
-            let spot = two.at + fb.turn * ((at_local + other) * 0.5);
-            all.push(Contact {
-                car: i,
-                node: k,
-                with: With::Car(j, n as u16),
-                off: spot - a.middle,
-                other: spot - b.middle,
-                out: fb.turn * (off_local / far),
-                deep: APART - far,
-                most: first.bears[usize::from(k)].min(second.bears[n]) * h,
-                grip: GRIP[1],
-                whole: 0.0,
-                press: 0.0,
-                drag: Vec3::ZERO,
-            });
-        });
-        // It bears no more for touching several of them.
-        let count = (all.len() - from) as f32;
-        for contact in &mut all[from..] {
-            contact.most /= count;
         }
     }
 }
@@ -782,6 +805,7 @@ fn roll(
     car: &mut Car,
     body: &mut Rigid,
     blocks: &mut [Block],
+    near: &[usize],
     h: f32,
     all: &mut Vec<Contact>,
 ) {
@@ -801,7 +825,8 @@ fn roll(
         let low = at - up * (before[k] + TRAVEL);
         let deep = size - low.y;
         let mut deepest = (deep > 0.0).then_some((Vec3::Y, deep, None));
-        for (j, block) in blocks.iter().enumerate() {
+        for &j in near {
+            let block = &blocks[j];
             let Some((out, deep)) = block.out(low, size) else {
                 continue;
             };
@@ -928,7 +953,7 @@ fn part(bodies: &mut [Rigid], blocks: &mut [Block], contacts: &mut [Contact], h:
                 (contact.drag - slide * contact.whole * 0.6).clamp_length_max(press * contact.grip);
             let push = contact.out * (press - contact.press) + drag - contact.drag;
             (contact.press, contact.drag) = (press, drag);
-            if push.length_squared() <= 1e-14 {
+            if push.length_squared() <= 1e-4 {
                 continue;
             }
             changed = true;
@@ -954,9 +979,9 @@ fn parting(bodies: &[Rigid], blocks: &[Block], contact: &Contact) -> Vec3 {
     bodies[contact.car].pace(contact.off) - other
 }
 
-/// Presses `by` into the shell around each of `nodes`, in the axes of the car, and lets what
-/// they are tied to come along or fold up.
-fn dent(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch) {
+/// Presses `by` into the shell around each of `dents`, in the axes of the car, and runs
+/// `rounds` neighbor relaxation sweeps.
+fn dent_pass(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch, rounds: usize) {
     let Stuff {
         tie_starts,
         ties,
@@ -998,8 +1023,72 @@ fn dent(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch) {
             scratch.now.push(k as u16);
         }
     }
+    relax_ties(light, scratch, tie_starts, ties, bears, hard, rounds);
+    // Nothing gets so far out of place that it would show on the other side.
     let rest = &lattice(light.make).nodes;
-    for _ in 0..SWEEPS * 4 {
+    for &(k, _) in dents {
+        let k = usize::from(k);
+        let off = light.nodes[k] - rest[k].at;
+        light.nodes[k] = rest[k].at + off.clamp_length_max(1.1);
+    }
+    finish_dent(light, scratch, rest, bears);
+}
+
+/// Runs full multi-sweep tie propagation once at the end of a frame from all nodes dented during
+/// its substeps.
+fn dent_relax(light: &mut Light, held_nodes: &[u16], scratch: &mut DentScratch, rounds: usize) {
+    let Stuff {
+        tie_starts,
+        ties,
+        bears,
+        hard,
+        ..
+    } = stuff(light.make);
+    let count = light.nodes.len();
+    if scratch.held.len() < count {
+        scratch.held.resize(count, 0);
+        scratch.queued.resize(count, 0);
+        scratch.touched.resize(count, 0);
+    }
+    scratch.held_gen = scratch.held_gen.wrapping_add(1);
+    if scratch.held_gen == 0 {
+        scratch.held.fill(0);
+        scratch.held_gen = 1;
+    }
+    scratch.touched_gen = scratch.touched_gen.wrapping_add(1);
+    if scratch.touched_gen == 0 {
+        scratch.touched.fill(0);
+        scratch.touched_gen = 1;
+    }
+    let held_gen = scratch.held_gen;
+    scratch.now.clear();
+    scratch.moved.clear();
+    scratch.prev.clear();
+    for &k in held_nodes {
+        let ki = usize::from(k);
+        if scratch.held[ki] != held_gen {
+            scratch.held[ki] = held_gen;
+            scratch.now.push(k);
+        }
+    }
+    relax_ties(light, scratch, tie_starts, ties, bears, hard, rounds);
+    let rest = &lattice(light.make).nodes;
+    finish_dent(light, scratch, rest, bears);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn relax_ties(
+    light: &mut Light,
+    scratch: &mut DentScratch,
+    tie_starts: &[u32],
+    ties: &[Tie],
+    bears: &[f32],
+    hard: &[bool],
+    rounds: usize,
+) {
+    let held_gen = scratch.held_gen;
+    let touched_gen = scratch.touched_gen;
+    for _ in 0..rounds {
         scratch.next.clear();
         scratch.queued_gen = scratch.queued_gen.wrapping_add(1);
         if scratch.queued_gen == 0 {
@@ -1050,7 +1139,7 @@ fn dent(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch) {
                 light.nodes[a] -= by * (1.0 - share);
                 let abs_off = off.abs();
                 for (k, moved) in [(b, share), (a, 1.0 - share)] {
-                    if moved * abs_off > 0.0008 && scratch.queued[k] != queued_gen {
+                    if moved * abs_off > 0.003 && scratch.queued[k] != queued_gen {
                         scratch.queued[k] = queued_gen;
                         scratch.next.push(k as u16);
                     }
@@ -1062,12 +1151,14 @@ fn dent(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch) {
         }
         std::mem::swap(&mut scratch.now, &mut scratch.next);
     }
-    // Nothing gets so far out of place that it would show on the other side.
-    for &(k, _) in dents {
-        let k = usize::from(k);
-        let off = light.nodes[k] - rest[k].at;
-        light.nodes[k] = rest[k].at + off.clamp_length_max(1.1);
-    }
+}
+
+fn finish_dent(
+    light: &mut Light,
+    scratch: &DentScratch,
+    rest: &[super::lattice::Node],
+    bears: &[f32],
+) {
     // Incrementally update local AABB, bearing forces, and exact max displacement for moved nodes.
     let mut max_move_sq = 0.0_f32;
     for (&k, &was) in scratch.moved.iter().zip(&scratch.prev) {
@@ -1089,8 +1180,47 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
     let h = dt / count as f32;
     SCRATCH.with(|cell| {
         let s = &mut *cell.borrow_mut();
+        if s.car_grids.len() < cars.len() {
+            s.car_grids
+                .resize_with(cars.len(), || (0, -1.0, LocalGrid::default()));
+        }
         if s.dents.len() < cars.len() {
             s.dents.resize_with(cars.len(), Vec::new);
+        }
+        if s.frame_dents.len() < cars.len() {
+            s.frame_dents.resize_with(cars.len(), Vec::new);
+        }
+        for fd in &mut s.frame_dents[..cars.len()] {
+            fd.clear();
+        }
+        if s.close.len() < cars.len() {
+            s.close.resize_with(cars.len(), Vec::new);
+        }
+        // Broadphase-filter nearby blocks per car once per frame instead of every substep.
+        for (k, car) in cars.iter().enumerate() {
+            let near = &mut s.close[k];
+            near.clear();
+            if car.asleep {
+                continue;
+            }
+            let light = car.light.as_ref().expect("all cars here are light");
+            let mid = middle(car);
+            let speed = light.velocity.length() + light.spin.length() * lattice(car.make).reach;
+            let reach = lattice(car.make).reach + speed * dt + 0.6;
+            for (j, block) in blocks.iter().enumerate() {
+                let fast = block.velocity.length() * dt;
+                if block.form != Form::Box {
+                    if block.at.distance(mid) < reach + block.reach() + fast {
+                        near.push(j);
+                    }
+                    continue;
+                }
+                let from = block.turn.transpose() * (mid - block.at);
+                let past = (from.abs() - block.half).max(Vec3::ZERO);
+                if past.length() < reach + fast {
+                    near.push(j);
+                }
+            }
         }
         let pair_count = cars.len() * cars.len().saturating_sub(1) / 2;
         if s.pair_caches.len() < pair_count {
@@ -1115,32 +1245,135 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                     continue;
                 }
                 s.bodies[k].velocity.y -= gravity * h;
-                roll(k, car, &mut s.bodies[k], blocks, h, &mut s.contacts);
-                touch(
+                roll(
                     k,
                     car,
-                    &s.frames[k],
-                    &s.bodies[k],
+                    &mut s.bodies[k],
                     blocks,
+                    &s.close[k],
                     h,
                     &mut s.contacts,
                 );
             }
+            let awake_cars: Vec<usize> = (0..cars.len()).filter(|&k| !cars[k].asleep).collect();
+            if awake_cars.len() > 2
+                && let Some(pool) = ComputeTaskPool::try_get()
+            {
+                let cars_ref = &*cars;
+                let frames_ref = &s.frames;
+                let bodies_ref = &s.bodies;
+                let blocks_ref = &*blocks;
+                let close_ref = &s.close;
+                let chunk_size = awake_cars.len().div_ceil(4);
+                let per_chunk = pool.scope(|scope| {
+                    for chunk in awake_cars.chunks(chunk_size) {
+                        scope.spawn(async move {
+                            let mut out = Vec::new();
+                            for &k in chunk {
+                                touch(
+                                    k,
+                                    &cars_ref[k],
+                                    &frames_ref[k],
+                                    &bodies_ref[k],
+                                    blocks_ref,
+                                    &close_ref[k],
+                                    h,
+                                    &mut out,
+                                );
+                            }
+                            out
+                        });
+                    }
+                });
+                for out in per_chunk {
+                    s.contacts.extend(out);
+                }
+            } else {
+                for &k in &awake_cars {
+                    touch(
+                        k,
+                        &cars[k],
+                        &s.frames[k],
+                        &s.bodies[k],
+                        blocks,
+                        &s.close[k],
+                        h,
+                        &mut s.contacts,
+                    );
+                }
+            }
+            let mut active_pairs: Vec<(usize, usize, usize)> = Vec::new();
+            let mut need_grid = [false; 32];
             for k in 1..cars.len() {
                 let row = k * (k - 1) / 2;
                 for j in 0..k {
                     if (cars[j].asleep && cars[k].asleep) || !cars[j].near(&cars[k]) {
                         continue;
                     }
+                    active_pairs.push((j, k, row + j));
+                    if k < need_grid.len() {
+                        need_grid[k] = true;
+                    }
+                }
+            }
+            // Refresh each second car's local-space grid at most once per substep, and only when
+            // its local node positions actually changed due to a dent.
+            for (k, car) in cars.iter().enumerate() {
+                if k < need_grid.len() && !need_grid[k] {
+                    continue;
+                }
+                let light = car.light.as_ref().expect("all cars here are light");
+                let (gid, gdrift, grid) = &mut s.car_grids[k];
+                if *gid != light.id || *gdrift != light.dent_drift {
+                    let stuff_k = stuff(car.make);
+                    grid.fill(&light.nodes, &stuff_k.active, light.low, light.high);
+                    *gid = light.id;
+                    *gdrift = light.dent_drift;
+                }
+            }
+            if active_pairs.len() > 2
+                && let Some(pool) = ComputeTaskPool::try_get()
+            {
+                let cars_ref = &*cars;
+                let frames_ref = &s.frames;
+                let bodies_ref = &s.bodies;
+                let grids_ref = &s.car_grids;
+                let mut tasks: Vec<(usize, usize, &mut PairCache)> =
+                    Vec::with_capacity(active_pairs.len());
+                let mut ap_idx = 0usize;
+                for (slot, cache) in s.pair_caches.iter_mut().enumerate() {
+                    if ap_idx < active_pairs.len() && active_pairs[ap_idx].2 == slot {
+                        tasks.push((active_pairs[ap_idx].0, active_pairs[ap_idx].1, cache));
+                        ap_idx += 1;
+                    }
+                }
+                let chunk_size = tasks.len().div_ceil(4);
+                let per_chunk = pool.scope(|scope| {
+                    for chunk in tasks.chunks_mut(chunk_size) {
+                        scope.spawn(async move {
+                            let mut out = Vec::new();
+                            for (j, k, cache) in chunk.iter_mut() {
+                                let one = (*j, &cars_ref[*j], &frames_ref[*j], &bodies_ref[*j]);
+                                let two = (*k, &cars_ref[*k], &frames_ref[*k], &bodies_ref[*k]);
+                                meet(one, two, h, &grids_ref[*k].2, cache, &mut out);
+                            }
+                            out
+                        });
+                    }
+                });
+                for out in per_chunk {
+                    s.contacts.extend(out);
+                }
+            } else {
+                for (j, k, slot) in active_pairs {
                     let one = (j, &cars[j], &s.frames[j], &s.bodies[j]);
                     let two = (k, &cars[k], &s.frames[k], &s.bodies[k]);
                     meet(
                         one,
                         two,
                         h,
-                        &mut s.grid,
-                        &mut s.near_nodes,
-                        &mut s.pair_caches[row + j],
+                        &s.car_grids[k].2,
+                        &mut s.pair_caches[slot],
                         &mut s.contacts,
                     );
                 }
@@ -1197,7 +1430,9 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                     light.work += contact.press / h * deep;
                 }
             }
-            for ((car, body), dents) in cars.iter_mut().zip(&s.bodies).zip(&mut s.dents) {
+            for (c, ((car, body), dents)) in
+                cars.iter_mut().zip(&s.bodies).zip(&mut s.dents).enumerate()
+            {
                 if car.asleep {
                     continue;
                 }
@@ -1212,7 +1447,8 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                         }
                         same
                     });
-                    dent(light, dents, &mut s.dent_scratch);
+                    s.frame_dents[c].extend(dents.iter().map(|&(k, _)| k));
+                    dent_pass(light, dents, &mut s.dent_scratch, 1);
                 }
                 light.velocity = body.velocity;
                 light.spin = body.spin.clamp_length_max(14.0);
@@ -1226,6 +1462,43 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
             }
             for block in blocks.iter_mut() {
                 block.at += block.velocity * h;
+            }
+        }
+        // Run full tie-propagation once per frame across all dented cars (in parallel when
+        // multiple cars dented).
+        let car_count = cars.len();
+        let dented_count = s.frame_dents[..car_count]
+            .iter()
+            .filter(|fd| !fd.is_empty())
+            .count();
+        if dented_count > 1
+            && let Some(pool) = ComputeTaskPool::try_get()
+        {
+            let frame_dents = &s.frame_dents[..car_count];
+            pool.scope(|scope| {
+                for (car, held) in cars.iter_mut().zip(frame_dents) {
+                    if held.is_empty() || car.asleep {
+                        continue;
+                    }
+                    let Some(light) = car.light.as_deref_mut() else {
+                        continue;
+                    };
+                    scope.spawn(async move {
+                        WORKER_DENT.with(|cell| {
+                            let scratch = &mut *cell.borrow_mut();
+                            dent_relax(light, held, scratch, SWEEPS * 2);
+                        });
+                    });
+                }
+            });
+        } else {
+            for (car, held) in cars.iter_mut().zip(&s.frame_dents[..car_count]) {
+                if held.is_empty() || car.asleep {
+                    continue;
+                }
+                if let Some(light) = car.light.as_deref_mut() {
+                    dent_relax(light, held, &mut s.dent_scratch, SWEEPS * 2);
+                }
             }
         }
         for (&felt, car) in s.felt.iter().zip(cars.iter_mut()) {

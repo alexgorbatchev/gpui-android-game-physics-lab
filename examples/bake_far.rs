@@ -26,7 +26,15 @@ fn thin(make: Make, out: &str) {
         // Flat metal would lose all corners that a dent needs, so it is simplified as if it had
         // waves. They depend on the place only, or parts that meet would come apart.
         const WAVE: f32 = std::f32::consts::TAU / 0.34;
-        let deep = if piece.rolls() { 0.0 } else { 0.012 };
+        let interior = matches!(
+            piece.finish,
+            Finish::Cabin | Finish::Leather | Finish::Mechanical | Finish::Plastic
+        );
+        let deep = if piece.rolls() || interior || piece.finish == Finish::Windshield {
+            0.0
+        } else {
+            0.004
+        };
         let waves = |at: Vec3| {
             at + deep
                 * vec3(
@@ -41,13 +49,14 @@ fn thin(make: Make, out: &str) {
             .map(|&at| waves(at).to_array())
             .collect();
         let error = match piece.finish {
-            // A windshield breaks along its own triangles.
-            Finish::Windshield => 0.0,
-            Finish::Paint | Finish::Glass | Finish::Headlight | Finish::Lens => 0.006,
-            Finish::Trim | Finish::Rim | Finish::Brakelight => 0.007,
-            Finish::Rubber => 0.02,
-            Finish::Radiator => 0.01,
-            _ => 0.03,
+            Finish::Windshield => 0.014,
+            Finish::Paint | Finish::Glass | Finish::Headlight | Finish::Lens => 0.016,
+            Finish::Trim | Finish::Brakelight => 0.018,
+            Finish::Rim => 0.028,
+            Finish::Rubber => 0.03,
+            Finish::Radiator => 0.02,
+            Finish::Cabin | Finish::Leather | Finish::Mechanical => 0.08,
+            _ => 0.045,
         };
         let indices = if error > 0.0 {
             let bytes = meshopt::typed_to_bytes(&points);

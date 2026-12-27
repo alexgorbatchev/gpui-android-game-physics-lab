@@ -255,7 +255,9 @@ pub fn panels(make: Make, coarse: bool) -> &'static [Panel] {
 #[derive(Clone, Default)]
 pub struct Fit {
     nodes: Vec<Vec3>,
-    wear: f32,
+    bent: Vec<u8>,
+    cracked: Vec<u8>,
+    burnt: Vec<u8>,
     gone: bool,
     strain: bool,
     holes: usize,
@@ -340,28 +342,54 @@ impl<'a> Frame<'a> {
 impl Panel {
     /// Whether it must be fitted again, and if so, remembers that it was.
     pub fn moved(&self, frame: &Frame, fit: &mut Fit) -> bool {
-        /// Nobody sees less, and panels tremble as a car drives.
-        const SEEN: f32 = 0.006;
+        // Nobody sees less, and panels tremble as a car drives.
+        let seen = if self.coarse { 0.014 } else { 0.006 };
+        let bent_step: u8 = if self.coarse { 14 } else { 6 };
         let nodes = || self.nodes.iter().map(|&k| usize::from(k));
-        let wear =
-            nodes().map(|k| frame.wear.bent(k) + frame.wear.cracked(k) + frame.wear.burnt(k));
-        let wear: f32 = wear.sum();
         let gone = self.pane.is_some_and(|pane| frame.wear.gone[pane]);
+        let glass = self.pane.is_some();
+        let bent_bytes = frame.wear.bent_bytes();
+        let cracked_bytes = frame.wear.cracked_bytes();
+        let same_wear = if glass {
+            fit.cracked.len() == self.nodes.len()
+                && nodes()
+                    .zip(&fit.cracked)
+                    .all(|(k, &was)| cracked_bytes[k] == was)
+        } else {
+            fit.bent.len() == self.nodes.len()
+                && fit.burnt.len() == self.nodes.len()
+                && nodes()
+                    .zip(&fit.bent)
+                    .all(|(k, &was)| bent_bytes[k].abs_diff(was) < bent_step)
+                && nodes().zip(&fit.burnt).all(|(k, &was)| {
+                    let now = (frame.wear.burnt(k) * 255.0 + 0.5) as u8;
+                    now.abs_diff(was) < 6
+                })
+        };
         let same = fit.nodes.len() == self.nodes.len()
-            && (wear - fit.wear).abs() < 0.02
+            && same_wear
             && (gone, frame.strain) == (fit.gone, fit.strain)
             && fit.holes == frame.wear.holes.len()
             && nodes()
                 .zip(&fit.nodes)
-                .all(|(k, was)| frame.pose.nodes[k].distance_squared(*was) < SEEN * SEEN);
+                .all(|(k, was)| frame.pose.nodes[k].distance_squared(*was) < seen * seen);
         if same {
             return false;
         }
         (fit.gone, fit.strain) = (gone, frame.strain);
         fit.holes = frame.wear.holes.len();
-        fit.wear = wear;
         fit.nodes.clear();
         fit.nodes.extend(nodes().map(|k| frame.pose.nodes[k]));
+        if glass {
+            fit.cracked.clear();
+            fit.cracked.extend(nodes().map(|k| cracked_bytes[k]));
+        } else {
+            fit.bent.clear();
+            fit.bent.extend(nodes().map(|k| bent_bytes[k]));
+            fit.burnt.clear();
+            fit.burnt
+                .extend(nodes().map(|k| (frame.wear.burnt(k) * 255.0 + 0.5) as u8));
+        }
         true
     }
 
@@ -399,7 +427,8 @@ impl Panel {
             normals.push(Vec3::from(out));
             wear.push(worn);
         }
-        if metal && worst > 0.05 {
+        let fold_thresh = if self.coarse { 0.1 } else { 0.05 };
+        if metal && worst > fold_thresh {
             self.fold(&mut points, &normals, &wear);
         }
         for (at, &worn) in points.iter_mut().zip(&wear) {
@@ -558,7 +587,8 @@ impl Panel {
         let bends = |spot: &usize| soft[*spot] > 0.0 && !around(*spot).is_empty();
         let bent: Vec<usize> = (0..count).filter(bends).collect();
         let mut was = spots.clone();
-        for round in 0..7 {
+        let smooth_rounds = if self.coarse { 1 } else { 7 };
+        for round in 0..smooth_rounds {
             if round > 0 {
                 was.clone_from(&spots);
             }
@@ -594,7 +624,8 @@ impl Panel {
                 (lost / whole).clamp(Vec3::ZERO, Vec3::splat(0.8))
             })
             .collect();
-        for _ in 0..2 {
+        let short_rounds = if self.coarse { 1 } else { 2 };
+        for _ in 0..short_rounds {
             let was = short.clone();
             for (spot, short) in short.iter_mut().enumerate() {
                 let next = around(spot);
@@ -626,7 +657,9 @@ impl Panel {
         let middle = frame.lattice.panes[pane].middle;
         let cracked = |k: &u16| frame.wear.cracked(usize::from(*k)) > 0.0;
         if piece.finish == Finish::Windshield && self.nodes.iter().any(cracked) {
-            let screen = self.screen.get_or_init(|| Screen::cut(piece, self.bonds));
+            let screen = self
+                .screen
+                .get_or_init(|| Screen::cut(piece, self.bonds, self.coarse));
             return screen.fitted(frame, place, middle);
         }
         let put = |at: &Vec3| (place.0 + place.1 * (*at - middle)).to_array();

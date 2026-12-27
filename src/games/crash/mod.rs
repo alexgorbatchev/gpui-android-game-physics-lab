@@ -455,7 +455,8 @@ impl Crash {
     }
 
     fn grain(&mut self, matter: Matter, at: Vec3, velocity: Vec3, life: f32, size: f32) {
-        if self.grains.len() >= GRAINS {
+        let cap = if self.stand.crowded() { 2_200 } else { GRAINS };
+        if self.grains.len() >= cap {
             self.grains.pop_front();
         }
         let luck = self.dice.spread(0.5) + 0.5;
@@ -487,10 +488,17 @@ impl Crash {
                 self.grain(Matter::Spark, at, velocity, 0.35, 0.012);
             }
             // All windows at once would leave no room for anything else.
+            let crowded = self.stand.crowded();
             let skips = bits.len() / BITS + 1;
             for (at, velocity, finish) in bits.into_iter().step_by(skips) {
                 let (matter, count, off, throw, size) = match finish {
-                    Finish::Glass => (Matter::Glass, 4, 0.03, 1.1, 0.0062),
+                    Finish::Glass => (
+                        Matter::Glass,
+                        if crowded { 1 } else { 4 },
+                        0.03,
+                        1.1,
+                        0.0062,
+                    ),
                     Finish::Windshield => (Matter::Glass, 1, 0.02, 0.9, 0.003),
                     Finish::Brakelight => (Matter::Plastic(0xb0_10_12), 1, 0.05, 1.6, 0.016),
                     Finish::Signal => (Matter::Plastic(0xe0_78_10), 1, 0.05, 1.6, 0.014),

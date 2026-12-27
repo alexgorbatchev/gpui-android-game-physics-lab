@@ -1474,20 +1474,17 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32, crash
 
 /// Reads what the last step did to all cars.
 fn settle(cars: &mut [Car], dt: f32, gravity: f32) -> Events {
-    let mut events = Events::default();
-    for (which, car) in cars.iter_mut().enumerate() {
+    let settle_one = |which: usize, car: &mut Car| -> Vec<(usize, usize)> {
         if car.asleep {
             car.hurt = 0.0;
-            continue;
+            return Vec::new();
         }
         car.look(dt);
         car.shed();
         car.wear(dt);
         car.swing(dt, gravity);
         car.rub(dt);
-        events
-            .wheels
-            .extend(car.inspect().into_iter().map(|k| (which, k)));
+        let wheels: Vec<_> = car.inspect().into_iter().map(|k| (which, k)).collect();
         let inner = match &car.light {
             Some(light) => light.stir(),
             None => car.soft.stir(),
@@ -1502,39 +1499,38 @@ fn settle(cars: &mut [Car], dt: f32, gravity: f32) -> Events {
             car.asleep = true;
         }
         car.moment = Arc::new(car.now());
+        wheels
+    };
+    let awake = cars.iter().filter(|car| !car.asleep).count();
+    let mut events = Events::default();
+    if awake > 1
+        && let Some(pool) = ComputeTaskPool::try_get()
+    {
+        let per_car = pool.scope(|scope| {
+            for (which, car) in cars.iter_mut().enumerate() {
+                scope.spawn(async move { settle_one(which, car) });
+            }
+        });
+        for wheels in per_car {
+            events.wheels.extend(wheels);
+        }
+    } else {
+        for (which, car) in cars.iter_mut().enumerate() {
+            events.wheels.extend(settle_one(which, car));
+        }
     }
     events
 }
 
-/// The car as it was `share` of the way from one moment to the next. `pose` is how it was drawn
-/// last.
-pub fn pose(from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
+/// Updates only the rigid transform and wheels of `pose`, skipping node and rotation updates.
+pub fn pose_rigid(from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
     let lattice = lattice(to.make);
-    let shape = Arc::as_ptr(&to.nodes).addr();
-    let still = from.light && Arc::ptr_eq(&from.nodes, &to.nodes);
-    if from.light {
-        pose.at = from.at.lerp(to.at, share);
-        pose.turn = from.turn.slerp(to.turn, share).normalize();
-        if !still || pose.shape != shape {
-            pose.shape = if still { shape } else { 0 };
-            pose.nodes.clear();
-            let nodes = 0..from.nodes.len();
-            pose.nodes
-                .extend(nodes.map(|k| from.own(k).lerp(to.own(k), share)));
-            turns(lattice, pose);
-        }
-    } else {
-        pose.nodes.clear();
-        let nodes = 0..from.nodes.len();
-        pose.nodes
-            .extend(nodes.map(|k| from.node(k).lerp(to.node(k), share)));
-        (pose.at, pose.turn) = frame(lattice, |k| pose.nodes[k], to.turn);
-        let back = pose.turn.inverse();
-        for node in &mut pose.nodes {
-            *node = back * (*node - pose.at);
-        }
-        turns(lattice, pose);
-    }
+    pose.at = from.at.lerp(to.at, share);
+    pose.turn = from.turn.slerp(to.turn, share).normalize();
+    pose_wheels(lattice, from, to, share, pose);
+}
+
+fn pose_wheels(lattice: &Lattice, from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
     for (k, hub) in to.make.figures().hubs.iter().enumerate() {
         let [steer, roll, lift] = [0, 1, 2].map(|j| {
             let (a, b) = (from.wheels[k][j], to.wheels[k][j]);
@@ -1558,10 +1554,68 @@ pub fn pose(from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
     }
 }
 
+/// The car as it was `share` of the way from one moment to the next. `pose` is how it was drawn
+/// last.
+pub fn pose(from: &Moment, to: &Moment, share: f32, pose: &mut Pose) {
+    let lattice = lattice(to.make);
+    let shape = Arc::as_ptr(&to.nodes).addr();
+    let still = from.light && Arc::ptr_eq(&from.nodes, &to.nodes);
+    if from.light {
+        pose.at = from.at.lerp(to.at, share);
+        pose.turn = from.turn.slerp(to.turn, share).normalize();
+        if !still || pose.shape != shape {
+            pose.shape = if still { shape } else { 0 };
+            let count = from.nodes.len();
+            if pose.nodes.len() == count && pose.turns.len() == count {
+                let mut dirty = vec![false; count];
+                let mut any = false;
+                for (k, (slot, flag)) in pose.nodes.iter_mut().zip(&mut dirty).enumerate() {
+                    let next = if still {
+                        to.own(k)
+                    } else {
+                        from.own(k).lerp(to.own(k), share)
+                    };
+                    if slot.distance_squared(next) > 1e-8 {
+                        *slot = next;
+                        *flag = true;
+                        any = true;
+                    }
+                }
+                if any {
+                    turns(lattice, pose, Some(&dirty));
+                }
+            } else {
+                pose.nodes.clear();
+                pose.nodes
+                    .extend((0..count).map(|k| from.own(k).lerp(to.own(k), share)));
+                turns(lattice, pose, None);
+            }
+        }
+    } else {
+        pose.nodes.clear();
+        let nodes = 0..from.nodes.len();
+        pose.nodes
+            .extend(nodes.map(|k| from.node(k).lerp(to.node(k), share)));
+        (pose.at, pose.turn) = frame(lattice, |k| pose.nodes[k], to.turn);
+        let back = pose.turn.inverse();
+        for node in &mut pose.nodes {
+            *node = back * (*node - pose.at);
+        }
+        turns(lattice, pose, None);
+    }
+    pose_wheels(lattice, from, to, share, pose);
+}
+
 /// Finds how what is around each node is turned, and where the panes are.
-fn turns(lattice: &Lattice, pose: &mut Pose) {
+fn turns(lattice: &Lattice, pose: &mut Pose, dirty: Option<&[bool]>) {
     pose.turns.resize(pose.nodes.len(), Quat::IDENTITY);
     for (k, near) in lattice.near.iter().enumerate() {
+        if let Some(dirty) = dirty
+            && !dirty[k]
+            && !near.iter().any(|&j| dirty[usize::from(j)])
+        {
+            continue;
+        }
         let (at, rest) = (pose.nodes[k], lattice.nodes[k].at);
         let mut shape = Mat3::ZERO;
         for &j in near {
@@ -1578,9 +1632,16 @@ fn turns(lattice: &Lattice, pose: &mut Pose) {
         }
         pose.turns[k] = rotation(shape, pose.turns[k], 3);
     }
+    let init_panes = pose.panes.len() != lattice.panes.len();
     pose.panes
         .resize(lattice.panes.len(), (Vec3::ZERO, Quat::IDENTITY));
     for (pane, place) in lattice.panes.iter().zip(&mut pose.panes) {
+        if !init_panes
+            && let Some(dirty) = dirty
+            && !pane.nodes.iter().any(|&k| dirty[usize::from(k)])
+        {
+            continue;
+        }
         *place = pane.fit(lattice, |k| pose.nodes[k], place.1).0;
     }
 }
