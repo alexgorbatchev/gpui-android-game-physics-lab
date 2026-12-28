@@ -988,6 +988,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S68",
+    name: "Seesaw launch",
+    description:
+      "A realistic 2.5D side-view catapult seesaw chain reaction in the Crash tab. Drop a 20 t steel anvil onto a hinged seesaw to fling a crumpling SUV, sedan or van into relay catapults, towering concrete dominoes or a canyon container stack.",
+    adjustments: [
+      ["Height", "Low, Mid or High raises the hanging 20 t steel anvil before release."],
+      ["Boost", "Cycles Normal, Strong or Max launch power off the catapult plank."],
+      ["Courses", "Double catapult, Domino relay and Canyon seesaw."],
+    ],
+    keywords: "crash side view 2.5d seesaw launch catapult anvil relay dominoes chain reaction crumple realistic car 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

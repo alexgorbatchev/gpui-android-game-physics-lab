@@ -10,7 +10,7 @@ use super::{
     Link,
     bomb::Bomb,
     plan::LOW,
-    side::{Alpine, Catapult, Shredder, Viaduct},
+    side::{Alpine, Catapult, Lever, Shredder, Viaduct},
 };
 use crate::crumple::{
     car::{Car, Tow},
@@ -1183,6 +1183,7 @@ pub enum Toy {
     Alpine(Alpine),
     Viaduct(Viaduct),
     Catapult(Catapult),
+    Lever(Lever),
 }
 
 impl Toy {
@@ -1207,6 +1208,7 @@ impl Toy {
             Self::Alpine(alpine) => alpine.step(cars, dt),
             Self::Viaduct(viaduct) => viaduct.step(cars, dt, gravity),
             Self::Catapult(catapult) => catapult.step(cars),
+            Self::Lever(lever) => lever.step(cars, dt, gravity),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1310,6 +1312,7 @@ impl Toy {
             Self::Alpine(alpine) => Some(&mut alpine.power),
             Self::Viaduct(viaduct) => Some(&mut viaduct.power),
             Self::Catapult(catapult) => Some(&mut catapult.power),
+            Self::Lever(lever) => Some(&mut lever.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1337,7 +1340,8 @@ impl Toy {
             | Self::Shredder(_)
             | Self::Alpine(_)
             | Self::Viaduct(_)
-            | Self::Catapult(_) => false,
+            | Self::Catapult(_)
+            | Self::Lever(_) => false,
         }
     }
 
@@ -1365,6 +1369,7 @@ impl Toy {
             Self::Press(press) => !press.presses,
             Self::Shredder(shredder) => !shredder.running,
             Self::Viaduct(viaduct) => !viaduct.gone || !viaduct.any_intact(),
+            Self::Lever(lever) => !lever.dropped || lever.planks.iter().all(|p| p.triggered),
             Self::Stack(stack) => {
                 stack.carries.is_none()
                     && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
@@ -1389,6 +1394,10 @@ impl Toy {
         if let (Self::Catapult(now), Self::Catapult(was)) = (&mut *self, &old) {
             now.tension = was.tension;
         }
+        if let (Self::Lever(now), Self::Lever(was)) = (&mut *self, &old) {
+            now.height = was.height;
+            now.sync_anvil();
+        }
         if let (Self::Drop(now), Self::Drop(was)) = (self, old) {
             (now.high, now.tilt) = (was.high, was.tilt);
             (now.spot, now.yaw) = (was.spot, was.yaw);
@@ -1402,6 +1411,7 @@ impl Toy {
             || matches!(self, Self::Alpine(alpine) if alpine.gone)
             || matches!(self, Self::Viaduct(viaduct) if viaduct.gone)
             || matches!(self, Self::Catapult(catapult) if catapult.gone)
+            || matches!(self, Self::Lever(lever) if lever.dropped)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
@@ -1422,6 +1432,7 @@ impl Toy {
             Self::Shredder(shredder) => shredder.kinematics(),
             Self::Alpine(alpine) => vec![alpine.lip_pose()],
             Self::Viaduct(viaduct) => viaduct.kinematics(),
+            Self::Lever(lever) => lever.kinematics(),
             _ => Vec::new(),
         }
     }
@@ -1438,6 +1449,7 @@ impl Toy {
     pub fn drain_blasts(&mut self) -> Vec<Vec3> {
         match self {
             Self::Viaduct(viaduct) => viaduct.drain_blasts(),
+            Self::Lever(lever) => lever.drain_blasts(),
             _ => Vec::new(),
         }
     }
@@ -1447,6 +1459,7 @@ impl Toy {
         match self {
             Self::Shredder(shredder) => shredder.links(body_pos),
             Self::Catapult(catapult) => catapult.links(),
+            Self::Lever(lever) => lever.links(body_pos),
             _ => Vec::new(),
         }
     }
@@ -1465,6 +1478,11 @@ impl Toy {
                 vec![(body, at, turn)]
             }
             Self::Viaduct(viaduct) => viaduct
+                .kinematics()
+                .into_iter()
+                .map(|(body, at, turn, _)| (body, at, turn))
+                .collect(),
+            Self::Lever(lever) => lever
                 .kinematics()
                 .into_iter()
                 .map(|(body, at, turn, _)| (body, at, turn))

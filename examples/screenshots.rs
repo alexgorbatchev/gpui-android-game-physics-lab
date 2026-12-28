@@ -3220,5 +3220,21 @@ fn sides() -> Vec<Shot> {
                 })
             },
         ),
+        still("lever", Rapier3d, Setup::Lever, 0, &[], 0.0),
+        still("lever-snap", Rapier3d, Setup::Lever, 0, &[11, 1], 2.0),
+        still("lever-done", Rapier3d, Setup::Lever, 0, &[11, 1], 4.8),
+        still("lever-domino", Rapier3d, Setup::Lever, 1, &[11, 1], 3.4),
+        shot("lever-clip", PHONE, Rapier3d, Setup::Lever, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let dropped = Cell::new(false);
+            film(driver, "lever-clip", 9.0, |lab, t| {
+                if !dropped.get() && t >= 0.35 {
+                    dropped.set(true);
+                    lab.sim.strike(11); // 10 t anvil
+                    lab.sim.strike(1); // Drop!
+                }
+            })
+        }),
     ]
 }

@@ -8,7 +8,7 @@ use bevy::math::{Quat, Vec2, Vec3, vec3};
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
-    side::{Alpine, Belt, Catapult, Pendulum, Shredder, Span, Stomp, Viaduct},
+    side::{Alpine, Belt, Catapult, Lever, Pendulum, Plank, Shredder, Span, Stomp, Viaduct},
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -37,6 +37,7 @@ pub enum Stand {
     Alpine(AlpineKind),
     Viaduct(ViaductKind),
     Catapult(CatapultKind),
+    Lever(LeverKind),
     Street,
     Wall,
     Pole,
@@ -95,6 +96,14 @@ pub enum CatapultKind {
     ScrapFortress,
 }
 
+/// Which realistic side-view seesaw chain-reaction layout is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeverKind {
+    DoubleCatapult,
+    DominoRelay,
+    CanyonSeesaw,
+}
+
 /// Framing bounds for a 2.5D side-view Crash scene.
 #[derive(Clone, Copy, Debug)]
 pub struct SideCam {
@@ -148,6 +157,11 @@ impl Stand {
                 Self::Catapult(CatapultKind::TwinTowers),
                 Self::Catapult(CatapultKind::ScrapFortress),
             ]),
+            Scene::Lever => pick(&[
+                Self::Lever(LeverKind::DoubleCatapult),
+                Self::Lever(LeverKind::DominoRelay),
+                Self::Lever(LeverKind::CanyonSeesaw),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -185,6 +199,7 @@ impl Stand {
                 | Self::Alpine(_)
                 | Self::Viaduct(_)
                 | Self::Catapult(_)
+                | Self::Lever(_)
         )
     }
 
@@ -197,6 +212,7 @@ impl Stand {
                 | Self::Alpine(_)
                 | Self::Viaduct(_)
                 | Self::Catapult(_)
+                | Self::Lever(_)
         )
     }
 
@@ -231,6 +247,13 @@ impl Stand {
                 y_bounds: (2.0, 22.0),
                 follow_dist: (32.0, 44.0),
             },
+            Self::Lever(_) => SideCam {
+                start_focus: Vec2::new(start.z - 4.2, start.y + 3.8),
+                start_dist: 54.0,
+                z_bounds: (-8.0, 70.0),
+                y_bounds: (2.0, 24.0),
+                follow_dist: (32.0, 44.0),
+            },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
                 start_dist: 37.5,
@@ -251,6 +274,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Alpine => &["Junker valley", "Container leap", "Mega jump"],
         Scene::Viaduct => &["Canyon viaduct", "Twin trestle", "Wide gorge"],
         Scene::Catapult => &["Container stack", "Twin towers", "Scrap fortress"],
+        Scene::Lever => &["Double catapult", "Domino relay", "Canyon seesaw"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -547,7 +571,8 @@ impl Stand {
             | Self::Shredder(_)
             | Self::Alpine(_)
             | Self::Viaduct(_)
-            | Self::Catapult(_) => &[Sedan, Van, Suv],
+            | Self::Catapult(_)
+            | Self::Lever(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -1344,6 +1369,110 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             }
             plan.toy = Toy::Catapult(Catapult::new(2.0, pad_y));
+        }
+        Stand::Lever(kind) => {
+            plan.cars.clear();
+            let add_seesaw = |plan: &mut Plan,
+                              z: f32,
+                              base_y: f32,
+                              half_z: f32,
+                              rider: usize,
+                              impulse: (f32, f32)| {
+                let pivot_y = base_y + 1.9;
+                // Concrete fulcrum pedestal beneath the plank center.
+                plan.add(
+                    Prop::Concrete,
+                    Shape::Cuboid(vec3(2.4, 0.85, 0.75)),
+                    vec3(0.0, base_y + 0.85, z),
+                    Quat::IDENTITY,
+                );
+                let plank = plan.add(
+                    Prop::Deck,
+                    Shape::Cuboid(vec3(3.2, 0.28, half_z)),
+                    vec3(0.0, pivot_y, z),
+                    Quat::from_rotation_x(0.20),
+                );
+                plan.recipe.bodies[plank].fixed = false;
+                plan.recipe.bodies[plank].guided = true;
+                Plank::new(plank, vec3(0.0, pivot_y, z), half_z, rider, impulse)
+            };
+
+            let base_y = if matches!(kind, LeverKind::CanyonSeesaw) {
+                6.0
+            } else {
+                0.0
+            };
+            if base_y > 0.0 {
+                plan.cliff(-10.0, 9.5, base_y, 4.0);
+            }
+            let half_z = 6.2;
+            let pivot_y = base_y + 1.9;
+            // Player's car perched on the front end (+z) of seesaw #1.
+            let front_y = pivot_y - (half_z * 0.62) * 0.20_f32.sin() + 0.35;
+            plan.car(0.0, front_y, half_z * 0.62, 0.0);
+
+            let anvil_z = -half_z * 0.72;
+            let anvil = plan.add(
+                Prop::Weight,
+                Shape::Cuboid(WEIGHT),
+                vec3(0.0, pivot_y + 9.5, anvil_z),
+                Quat::IDENTITY,
+            );
+            plan.recipe.bodies[anvil].fixed = false;
+            plan.recipe.bodies[anvil].guided = true;
+
+            let mut planks = Vec::new();
+            match kind {
+                LeverKind::DoubleCatapult => {
+                    // Primary seesaw flings the car onto a second relay seesaw holding a parked Sedan.
+                    planks.push(add_seesaw(&mut plan, 0.0, 0.0, half_z, 0, (9.5, 11.5)));
+                    let z2 = 27.0;
+                    planks.push(add_seesaw(&mut plan, z2, 0.0, 5.8, 1, (9.5, 13.0)));
+                    let front2_y = 1.9 - (5.8 * 0.62) * 0.20_f32.sin() + 0.35;
+                    plan.car(0.0, front2_y, z2 + 5.8 * 0.62, 0.0);
+                    plan.stack(0.0, 42.0);
+                    plan.car(0.0, 0.0, 48.0, FRAC_PI_2);
+                    plan.block(Prop::Container, 0.0, 55.0, vec3(1.22, 1.3, 4.0), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 61.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                LeverKind::DominoRelay => {
+                    // Primary seesaw flings car into a chain of five towering loose concrete dominoes.
+                    planks.push(add_seesaw(&mut plan, 0.0, 0.0, half_z, 0, (7.6, 14.0)));
+                    for k in 0..5 {
+                        let dz = 22.0 + k as f32 * 5.2;
+                        let dom = plan.add(
+                            Prop::Concrete,
+                            Shape::Cuboid(vec3(2.5, 3.2, 0.42)),
+                            vec3(0.0, 3.2, dz),
+                            Quat::IDENTITY,
+                        );
+                        plan.recipe.bodies[dom].fixed = false;
+                        plan.recipe.bodies[dom].density = 420.0;
+                    }
+                    plan.car(0.0, 0.0, 49.0, FRAC_PI_2);
+                    plan.stack(0.0, 55.0);
+                    plan.block(Prop::Target, 0.0, 62.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                LeverKind::CanyonSeesaw => {
+                    // Elevated cliff seesaw launches across the gorge into a stacked container tower.
+                    planks.push(add_seesaw(&mut plan, 0.0, base_y, half_z, 0, (8.2, 12.5)));
+                    for &(z, y) in &[(31.0, 0.0), (36.0, 0.0), (33.5, 2.6)] {
+                        let c = plan.add(
+                            Prop::Container,
+                            Shape::Cuboid(vec3(1.22, 1.3, 3.8)),
+                            vec3(0.0, y + 1.3, z),
+                            Quat::from_rotation_y(FRAC_PI_2),
+                        );
+                        plan.recipe.bodies[c].fixed = false;
+                        plan.recipe.bodies[c].density = 350.0;
+                    }
+                    plan.car(0.0, 5.2, 33.5, FRAC_PI_2);
+                    plan.stack(0.0, 43.0);
+                    plan.car(0.0, 0.0, 49.0, PI);
+                    plan.block(Prop::Target, 0.0, 58.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+            }
+            plan.toy = Toy::Lever(Lever::new(anvil, anvil_z, pivot_y, planks));
         }
         Stand::Street => road::lay(&mut plan),
     }

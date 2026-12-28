@@ -650,3 +650,199 @@ impl Catapult {
         out
     }
 }
+
+/// Anvil drop heights (meters above pivot) and boost labels for Seesaw launch.
+pub const ANVIL_HEIGHTS: [f32; 3] = [6.0, 9.5, 13.0];
+pub const ANVIL_LABELS: [&str; 3] = ["Normal ›", "Strong ›", "Max ›"];
+
+/// One hinged steel catapult seesaw plank.
+#[derive(Clone, Copy, Debug)]
+pub struct Plank {
+    pub body: usize,
+    pub pivot: Vec3,
+    pub half_z: f32,
+    pub pitch: f32,
+    pub target_pitch: f32,
+    pub triggered: bool,
+    /// Optional index into `cars` launched when this plank snaps.
+    pub rider: usize,
+    /// Launch velocity `(vy, vz)` given to `cars[rider]` when triggered.
+    pub impulse: (f32, f32),
+}
+
+impl Plank {
+    pub fn new(body: usize, pivot: Vec3, half_z: f32, rider: usize, impulse: (f32, f32)) -> Self {
+        Self {
+            body,
+            pivot,
+            half_z,
+            pitch: 0.20,
+            target_pitch: 0.20,
+            triggered: false,
+            rider,
+            impulse,
+        }
+    }
+
+    fn snap(&mut self, cars: &mut [Car], scale: f32) -> Vec3 {
+        self.triggered = true;
+        self.target_pitch = -0.22;
+        if let Some(car) = cars.get_mut(self.rider) {
+            car.handbrake = false;
+            car.push(vec3(0.0, self.impulse.0 * scale, self.impulse.1 * scale));
+        }
+        self.pivot + vec3(0.0, 0.4, -self.half_z * 0.72)
+    }
+
+    fn step(&mut self, dt: f32) {
+        if self.triggered && self.pitch > self.target_pitch {
+            self.pitch = (self.pitch - 1.4 * dt).max(self.target_pitch);
+        }
+    }
+
+    fn pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        let turn = Quat::from_rotation_x(self.pitch);
+        (self.body, self.pivot, turn, Vec3::ZERO)
+    }
+}
+
+/// Side-view heavy drop anvil and chain-reaction catapult seesaws.
+#[derive(Clone, Debug)]
+pub struct Lever {
+    /// Selected anvil mass tier (`0 = 5 t, 1 = 10 t, 2 = 20 t`).
+    pub power: usize,
+    /// Selected drop height (`0 = Low, 1 = Mid, 2 = High`).
+    pub height: usize,
+    pub dropped: bool,
+    pub anvil: usize,
+    pub anvil_at: Vec3,
+    pub anvil_vy: f32,
+    pub anvil_z: f32,
+    pub anvil_floor: f32,
+    pub gantry_y: f32,
+    pub planks: Vec<Plank>,
+    pub blasts: Vec<Vec3>,
+}
+
+impl Lever {
+    pub fn new(anvil: usize, anvil_z: f32, pivot_y: f32, planks: Vec<Plank>) -> Self {
+        let height = 1;
+        let gantry_y = pivot_y + 15.5;
+        Self {
+            power: 1,
+            height,
+            dropped: false,
+            anvil,
+            anvil_at: vec3(0.0, pivot_y + ANVIL_HEIGHTS[height], anvil_z),
+            anvil_vy: 0.0,
+            anvil_z,
+            anvil_floor: pivot_y + 1.1,
+            gantry_y,
+            planks,
+            blasts: Vec::new(),
+        }
+    }
+
+    pub fn cycle_height(&mut self) {
+        if !self.dropped {
+            self.height = (self.height + 1) % ANVIL_HEIGHTS.len();
+        }
+    }
+
+    pub fn sync_anvil(&mut self) {
+        if !self.dropped {
+            let base = self.planks[0].pivot.y;
+            self.anvil_at.y = base + ANVIL_HEIGHTS[self.power];
+        }
+    }
+
+    pub fn drop(&mut self) {
+        self.dropped = true;
+    }
+
+    fn strength(&self) -> f32 {
+        let mass = [0.80, 1.0, 1.24][self.power];
+        let drop = [0.88, 1.0, 1.14][self.height];
+        mass * drop
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) {
+        if !self.dropped {
+            return;
+        }
+        // Drop the steel anvil onto the back pad of the primary seesaw.
+        if !self.planks[0].triggered {
+            self.anvil_vy -= gravity * 1.35 * dt;
+            self.anvil_at.y += self.anvil_vy * dt;
+            if self.anvil_at.y <= self.anvil_floor {
+                self.anvil_at.y = self.anvil_floor;
+                self.anvil_vy = 0.0;
+                let scale = self.strength();
+                let burst = self.planks[0].snap(cars, scale);
+                self.blasts.push(burst);
+            }
+        }
+        // Trigger any secondary relay seesaw when the launched car hits its catch pad.
+        for i in 1..self.planks.len() {
+            if !self.planks[i].triggered {
+                let p = self.planks[i].pivot;
+                let catch_z = p.z - self.planks[i].half_z * 0.55;
+                let hit = cars.iter().enumerate().any(|(idx, car)| {
+                    idx != self.planks[i].rider
+                        && (car.at.z - catch_z).abs() < 4.5
+                        && car.at.y < p.y + 3.2
+                });
+                if hit {
+                    let burst = self.planks[i].snap(cars, 1.0);
+                    self.blasts.push(burst);
+                }
+            }
+        }
+        for plank in &mut self.planks {
+            plank.step(dt);
+        }
+    }
+
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        let mut out = Vec::with_capacity(1 + self.planks.len());
+        out.push((
+            self.anvil,
+            self.anvil_at,
+            Quat::IDENTITY,
+            vec3(0.0, self.anvil_vy, 0.0),
+        ));
+        out.extend(self.planks.iter().map(Plank::pose));
+        out
+    }
+
+    pub fn links(&self, body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
+        let mut out = Vec::new();
+        // Overhead yellow gantry tower behind the anvil drop zone.
+        out.push((
+            vec3(2.8, 0.0, self.anvil_z),
+            vec3(2.8, self.gantry_y, self.anvil_z),
+            0.24,
+            Link::Yellow,
+        ));
+        out.push((
+            vec3(2.8, self.gantry_y, self.anvil_z),
+            vec3(-0.8, self.gantry_y, self.anvil_z),
+            0.22,
+            Link::Yellow,
+        ));
+        if !self.dropped {
+            let at = body_pos(self.anvil);
+            out.push((
+                at + Vec3::Y * 0.65,
+                vec3(0.0, self.gantry_y, self.anvil_z),
+                0.04,
+                Link::Rope,
+            ));
+        }
+        out
+    }
+
+    pub fn drain_blasts(&mut self) -> Vec<Vec3> {
+        std::mem::take(&mut self.blasts)
+    }
+}

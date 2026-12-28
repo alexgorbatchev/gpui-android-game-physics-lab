@@ -305,6 +305,15 @@ export default {
       seconds: 9,
       poster: 0.40,
     },
+    S68: {
+      source: [
+        ...code("games/crash/side", "pub const ANVIL_HEIGHTS", "pub struct Lever"),
+      ],
+      scene: scene("lever-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.42,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],
