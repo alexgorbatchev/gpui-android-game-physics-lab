@@ -58,6 +58,8 @@ const MOVE: usize = 9;
 /// Whether a grenade goes off as real ones do, or as in a movie.
 const REAL: usize = 13;
 const FILM: usize = 14;
+/// Extra action toggle/trigger for side-view games (e.g. roof rocket / Boost!, Blow piers!).
+const EXTRA: usize = 15;
 /// In the panel: which model the cars follow, and which one the player has.
 const MODEL: usize = 0;
 const VEHICLE: usize = 1;
@@ -926,7 +928,7 @@ impl Crash {
                 let high = 3.2 + stack.count as f32 * 0.11;
                 return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
             }
-            Toy::Rush(_) | Toy::Launch(_) | Toy::Shredder(_) => {
+            Toy::Rush(_) | Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) => {
                 return (vec3(-0.6, 0.2, 75.5), 0.8);
             }
             Toy::Bomb(_) => {
@@ -987,6 +989,17 @@ impl Game for Crash {
         }
         if let Some((at, velocity)) = self.toy.step(self.aim, &mut self.cars, dt, gravity) {
             self.fire(field, at, velocity);
+        }
+        if let Some((at, drift)) = self.toy.exhaust(&self.cars) {
+            for _ in 0..3 {
+                let jitter = vec3(
+                    (self.dice.unit() - 0.5) * 0.28,
+                    (self.dice.unit() - 0.5) * 0.28,
+                    (self.dice.unit() - 0.5) * 0.28,
+                );
+                self.grain(Matter::Fire, at + jitter, drift, 0.22, 0.24);
+                self.grain(Matter::Smoke, at + jitter, drift * 0.5, 0.9, 0.34);
+            }
         }
         self.smolder(field, dt);
         let (mut blocks, bodies) = self.blocks(field);
@@ -1318,6 +1331,19 @@ impl Game for Crash {
                 three(["Normal", "Fast", "Overdrive"], shredder.power);
                 Some(if shredder.running { "Stop" } else { "Run line" })
             }
+            Toy::Alpine(alpine) => {
+                three(["Low", "Mid", "Steep"], alpine.power);
+                let mut rocket = Key::new(EXTRA, if alpine.gone { "Boost!" } else { "Rocket" });
+                rocket.on = if alpine.gone {
+                    alpine.firing
+                } else {
+                    alpine.armed
+                };
+                rocket.live = !alpine.gone || (alpine.fuel > 0.05 && !alpine.boosted);
+                rocket.apart = true;
+                toys.push(rocket);
+                Some("Drop in")
+            }
             Toy::Bomb(bomb) => {
                 three(NOOKS, bomb.nook);
                 for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
@@ -1349,6 +1375,7 @@ impl Game for Crash {
             act.live = match &self.toy {
                 Toy::Rush(rush) => !rush.gone,
                 Toy::Launch(launch) => !launch.gone,
+                Toy::Alpine(alpine) => !alpine.gone,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
                 Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
@@ -1428,6 +1455,12 @@ impl Game for Crash {
             bomb.film = key == FILM;
             return;
         }
+        if key == EXTRA {
+            if let Toy::Alpine(alpine) = &mut self.toy {
+                alpine.toggle_or_boost();
+            }
+            return;
+        }
         if (POWER..POWER + 3).contains(&key) {
             let power = key - POWER;
             if let Some(now) = self.toy.power() {
@@ -1467,6 +1500,7 @@ impl Game for Crash {
             Toy::Rush(rush) => rush.go(&mut self.cars),
             Toy::Launch(launch) => launch.go(&mut self.cars),
             Toy::Shredder(shredder) => shredder.toggle(&mut self.cars),
+            Toy::Alpine(alpine) => alpine.go(&mut self.cars),
             Toy::Winch(winch) if !winch.rests() => winch.let_go(),
             toy => toy.strike(),
         }
@@ -1525,7 +1559,7 @@ impl Game for Crash {
             Toy::Winch(_) => (0.4, 0.34),
             Toy::Stack(_) => (0.62, 0.12),
             Toy::Rush(_) => (3.0, 0.42),
-            Toy::Launch(_) | Toy::Shredder(_) => (-FRAC_PI_2, 0.08),
+            Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) => (-FRAC_PI_2, 0.08),
             Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
@@ -1656,6 +1690,7 @@ impl Game for Crash {
             Stand::Shredder(_) => {
                 Some("Pick a belt speed and feed the car down the shredder line.")
             }
+            Stand::Alpine(_) => Some("Set the lip angle, drop in, and tap Boost! in mid-air."),
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1707,7 +1742,7 @@ impl Game for Crash {
         } else if let Toy::Rush(_) = &self.toy {
             let hit = view.to.cars.iter().filter(|car| car.hurt()).count();
             facts.push(("Wrecked", format!("{hit} of {}", self.cars.len())));
-        } else if let Toy::Launch(_) | Toy::Shredder(_) = &self.toy {
+        } else if let Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) = &self.toy {
             let z = view.to.cars[0].moment.stood().0.z;
             let dist = (z - self.start_z).max(0.0).round() as u32;
             facts.push(("Dist", format!("{dist} m")));

@@ -949,6 +949,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S65",
+    name: "Alpine jump",
+    description:
+      "A realistic 2.5D side-view ski jump in the Crash tab. Drop a crumpling SUV, sedan or van down a high curved concrete ramp off an adjustable kicker lip with roof rocket boost, soaring over distance pylons, stacked containers and parked junker cars.",
+    adjustments: [
+      ["Lip", "Low, Mid or Steep tilts the launch ramp live before drop-in."],
+      ["Rocket", "Fires down the in-run and reserves fuel for a mid-air Boost! push."],
+      ["Valleys", "Junker valley, Container leap and Mega jump."],
+    ],
+    keywords: "crash side view 2.5d alpine ski jump ramp kicker lip rocket boost flight landing junkers containers crumple realistic car 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

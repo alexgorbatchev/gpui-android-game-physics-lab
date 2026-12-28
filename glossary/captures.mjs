@@ -278,6 +278,15 @@ export default {
       seconds: 9,
       poster: 0.48,
     },
+    S65: {
+      source: [
+        ...code("games/crash/side", "pub const LIPS", "pub struct Alpine"),
+      ],
+      scene: scene("alpine-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.42,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

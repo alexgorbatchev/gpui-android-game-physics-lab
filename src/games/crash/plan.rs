@@ -8,7 +8,7 @@ use bevy::math::{Quat, Vec2, Vec3, vec3};
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
-    side::{Belt, Pendulum, Shredder, Stomp},
+    side::{Alpine, Belt, Pendulum, Shredder, Stomp},
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -34,6 +34,7 @@ pub enum Stand {
     Grenade,
     Cliff(CliffKind),
     Shredder(ShredderKind),
+    Alpine(AlpineKind),
     Street,
     Wall,
     Pole,
@@ -66,6 +67,14 @@ pub enum ShredderKind {
     StompLine,
     PendulumGauntlet,
     TwoTier,
+}
+
+/// Which realistic side-view alpine jump valley is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlpineKind {
+    JunkerValley,
+    ContainerLeap,
+    MegaJump,
 }
 
 /// Framing bounds for a 2.5D side-view Crash scene.
@@ -106,6 +115,11 @@ impl Stand {
                 Self::Shredder(ShredderKind::PendulumGauntlet),
                 Self::Shredder(ShredderKind::TwoTier),
             ]),
+            Scene::Alpine => pick(&[
+                Self::Alpine(AlpineKind::JunkerValley),
+                Self::Alpine(AlpineKind::ContainerLeap),
+                Self::Alpine(AlpineKind::MegaJump),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -136,13 +150,13 @@ impl Stand {
     pub fn tears(self) -> bool {
         matches!(
             self,
-            Self::Winch | Self::Grenade | Self::Cliff(_) | Self::Shredder(_)
+            Self::Winch | Self::Grenade | Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_)
         )
     }
 
     /// Whether the scene runs as a 2.5D side-scroller camera along the z-y plane.
     pub fn side_view(self) -> bool {
-        matches!(self, Self::Cliff(_) | Self::Shredder(_))
+        matches!(self, Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_))
     }
 
     /// Camera framing and tracking bounds for side-view scenes.
@@ -154,6 +168,13 @@ impl Stand {
                 z_bounds: (-4.0, 76.0),
                 y_bounds: (2.2, 14.5),
                 follow_dist: (30.0, 39.0),
+            },
+            Self::Alpine(_) => SideCam {
+                start_focus: Vec2::new(start.z + 4.5, start.y - 3.5),
+                start_dist: 52.0,
+                z_bounds: (-12.0, 128.0),
+                y_bounds: (2.0, 34.0),
+                follow_dist: (34.0, 50.0),
             },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
@@ -172,6 +193,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Drop => &["On the ground", "On another car", "On bollards"],
         Scene::Cliff => &["Stepped cliff", "Container chute", "Sky ramp"],
         Scene::Shredder => &["Stomp line", "Pendulum gauntlet", "Two-tier shredder"],
+        Scene::Alpine => &["Junker valley", "Container leap", "Mega jump"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -464,7 +486,7 @@ impl Stand {
         use Make::{Sedan, Suv, Van};
         match self {
             Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
-            Self::Cliff(_) | Self::Shredder(_) => &[Sedan, Van, Suv],
+            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -936,6 +958,118 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             }
             plan.toy = Toy::Shredder(Shredder::new(belts, stomps, pendulums));
+        }
+        Stand::Alpine(kind) => {
+            plan.cars.clear();
+            // Far-side distance posts every 20 m along the landing valley.
+            for k in 0..6 {
+                let z = 30.0 + k as f32 * 20.0;
+                plan.add(
+                    Prop::Post,
+                    Shape::Cuboid(vec3(0.24, 1.8, 0.24)),
+                    vec3(4.2, 1.8, z),
+                    Quat::IDENTITY,
+                );
+            }
+            // High launch tower + smooth curved downhill ski-jump in-run.
+            let drop_h = match kind {
+                AlpineKind::JunkerValley => 19.0,
+                AlpineKind::ContainerLeap => 21.0,
+                AlpineKind::MegaJump => 25.0,
+            };
+            let lip_y = match kind {
+                AlpineKind::MegaJump => 9.5,
+                _ => 7.0,
+            };
+            // Top start deck + solid concrete support tower under the ramp.
+            plan.cliff(-20.0, -10.0, drop_h, 4.0);
+            plan.car(0.0, drop_h, -13.5, 0.0);
+
+            // Smooth 5-segment concave in-run transitioning from top deck down to lip_y at z = 18.
+            let segs = 5;
+            let z0 = -10.0;
+            let z1 = 18.0;
+            let span_z = (z1 - z0) / segs as f32;
+            let mut prev_y = drop_h;
+            for i in 0..segs {
+                let t = (i + 1) as f32 / segs as f32;
+                // Smooth steep-to-flat curve: (1 - t)^1.85
+                let next_y = lip_y + (drop_h - lip_y) * (1.0 - t).powf(1.85);
+                let z_start = z0 + i as f32 * span_z;
+                plan.ramp(0.0, z_start, (span_z, prev_y, next_y - prev_y), 3.8);
+                // Concrete support pillar under the middle of each span.
+                if next_y > 1.0 {
+                    plan.cliff(z_start + 0.6, z_start + span_z - 0.6, next_y - 0.4, 3.6);
+                }
+                prev_y = next_y;
+            }
+            // Guided adjustable kicker lip hinged at (0, lip_y, 18.0).
+            let lip_half = vec3(3.8, 0.4, 3.2);
+            let lip_hinge = vec3(0.0, lip_y, z1);
+            let lip_body = plan.add(
+                Prop::Ramp,
+                Shape::Cuboid(lip_half),
+                lip_hinge + vec3(0.0, -lip_half.y, lip_half.z),
+                Quat::IDENTITY,
+            );
+            plan.recipe.bodies[lip_body].fixed = false;
+            plan.recipe.bodies[lip_body].guided = true;
+
+            match kind {
+                AlpineKind::JunkerValley => {
+                    // Valley of stacked barrels, crates, and parked junker cars.
+                    plan.stack(0.0, 44.0);
+                    plan.car(0.0, 0.0, 54.0, FRAC_PI_2);
+                    plan.crate_at(-0.5, 0.0, 62.0, 0.55, 0.05);
+                    plan.crate_at(0.5, 0.0, 62.0, 0.55, -0.08);
+                    plan.crate_at(0.0, 1.1, 62.0, 0.55, 0.02);
+                    plan.car(0.0, 0.0, 69.0, PI);
+                    plan.stack(0.0, 78.0);
+                    plan.car(0.0, 0.0, 86.0, FRAC_PI_2);
+                    plan.block(Prop::Container, 0.0, 98.0, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 106.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                AlpineKind::ContainerLeap => {
+                    // Corrugated container obstacles to clear or smash through, with barrels on top.
+                    for &(z, height) in &[(42.0, 1.3), (54.0, 2.6), (66.0, 1.3)] {
+                        plan.add(
+                            Prop::Container,
+                            Shape::Cuboid(vec3(1.22, 1.3, 4.0)),
+                            vec3(0.0, 1.3, z),
+                            Quat::from_rotation_y(FRAC_PI_2),
+                        );
+                        if height > 2.0 {
+                            plan.add(
+                                Prop::Container,
+                                Shape::Cuboid(vec3(1.22, 1.3, 4.0)),
+                                vec3(0.0, 3.9, z),
+                                Quat::from_rotation_y(FRAC_PI_2),
+                            );
+                            plan.barrel(-0.5, 5.2, z);
+                            plan.barrel(0.5, 5.2, z);
+                        } else {
+                            plan.crate_at(0.0, 2.6, z, 0.5, 0.05);
+                        }
+                    }
+                    plan.car(0.0, 0.0, 78.0, FRAC_PI_2);
+                    plan.car(0.0, 0.0, 86.0, PI);
+                    plan.block(Prop::Target, 0.0, 98.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                AlpineKind::MegaJump => {
+                    // Mid-flight quarry mesa + distant massive junkyard landing.
+                    plan.cliff(54.0, 66.0, 6.2, 4.2);
+                    plan.car(0.0, 6.2, 60.0, FRAC_PI_2);
+                    for &(x, z) in &[(-0.6, 56.5), (0.6, 56.5)] {
+                        plan.barrel(x, 6.2, z);
+                    }
+                    plan.stack(0.0, 82.0);
+                    plan.car(0.0, 0.0, 92.0, FRAC_PI_2);
+                    plan.car(0.0, 0.0, 102.0, PI);
+                    plan.block(Prop::Container, 0.0, 114.0, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 122.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+            }
+            plan.toy = Toy::Alpine(Alpine::new(lip_body, lip_hinge, lip_half));
         }
         Stand::Street => road::lay(&mut plan),
     }

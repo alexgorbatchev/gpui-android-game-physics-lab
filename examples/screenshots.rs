@@ -3162,5 +3162,25 @@ fn sides() -> Vec<Shot> {
                 })
             },
         ),
+        still("alpine", Rapier3d, Setup::Alpine, 0, &[], 0.0),
+        still("alpine-air", Rapier3d, Setup::Alpine, 0, &[11, 1], 2.4),
+        still("alpine-land", Rapier3d, Setup::Alpine, 0, &[11, 1], 5.6),
+        still("alpine-leap", Rapier3d, Setup::Alpine, 1, &[12, 1], 2.8),
+        still("alpine-mega", Rapier3d, Setup::Alpine, 2, &[11, 1], 3.2),
+        shot("alpine-clip", PHONE, Rapier3d, Setup::Alpine, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let step = Cell::new(0u8);
+            film(driver, "alpine-clip", 9.0, |lab, t| {
+                if step.get() == 0 && t >= 0.35 {
+                    step.set(1);
+                    lab.sim.strike(11); // Mid lip
+                    lab.sim.strike(1); // Drop in
+                } else if step.get() == 1 && t >= 2.2 {
+                    step.set(2);
+                    lab.sim.strike(15); // Mid-air Boost!
+                }
+            })
+        }),
     ]
 }

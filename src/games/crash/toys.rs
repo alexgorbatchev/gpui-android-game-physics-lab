@@ -6,7 +6,12 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3, vec3};
 
-use super::{Link, bomb::Bomb, plan::LOW, side::Shredder};
+use super::{
+    Link,
+    bomb::Bomb,
+    plan::LOW,
+    side::{Alpine, Shredder},
+};
 use crate::crumple::{
     car::{Car, Tow},
     make::Make,
@@ -1175,6 +1180,7 @@ pub enum Toy {
     Bomb(Bomb),
     Launch(Launch),
     Shredder(Shredder),
+    Alpine(Alpine),
 }
 
 impl Toy {
@@ -1196,6 +1202,7 @@ impl Toy {
             Self::Stack(stack) => stack.step(cars, dt, gravity),
             Self::Rush(rush) => rush.step(cars, dt),
             Self::Shredder(shredder) => shredder.step(cars, dt),
+            Self::Alpine(alpine) => alpine.step(cars, dt),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1296,6 +1303,7 @@ impl Toy {
             Self::Rush(rush) => Some(&mut rush.power),
             Self::Launch(launch) => Some(&mut launch.power),
             Self::Shredder(shredder) => Some(&mut shredder.power),
+            Self::Alpine(alpine) => Some(&mut alpine.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1316,16 +1324,19 @@ impl Toy {
             Self::Drop(drop) => drop.holds,
             Self::Press(press) => !press.presses && press.down <= 0.0,
             Self::Bomb(bomb) => bomb.waits(),
-            Self::None | Self::Stack(_) | Self::Rush(_) | Self::Launch(_) | Self::Shredder(_) => {
-                false
-            }
+            Self::None
+            | Self::Stack(_)
+            | Self::Rush(_)
+            | Self::Launch(_)
+            | Self::Shredder(_)
+            | Self::Alpine(_) => false,
         }
     }
 
     /// Whether the toy itself has finished moving and needs no further ticks.
     pub fn resting(&self) -> bool {
         match self {
-            Self::None | Self::Rush(_) | Self::Launch(_) => true,
+            Self::None | Self::Rush(_) | Self::Launch(_) | Self::Alpine(_) => true,
             Self::Arm(arm) => {
                 matches!(arm.phase, Phase::Rest) && !arm.fires && arm.post.roll.is_none()
             }
@@ -1361,6 +1372,9 @@ impl Toy {
         if let (Self::Bomb(now), Self::Bomb(was)) = (&mut *self, &old) {
             now.film = was.film;
         }
+        if let (Self::Alpine(now), Self::Alpine(was)) = (&mut *self, &old) {
+            now.armed = was.armed;
+        }
         if let (Self::Drop(now), Self::Drop(was)) = (self, old) {
             (now.high, now.tilt) = (was.high, was.tilt);
             (now.spot, now.yaw) = (was.spot, was.yaw);
@@ -1371,6 +1385,7 @@ impl Toy {
     pub fn rolling(&self) -> bool {
         matches!(self, Self::Launch(launch) if launch.gone)
             || matches!(self, Self::Shredder(shredder) if shredder.running)
+            || matches!(self, Self::Alpine(alpine) if alpine.gone)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
@@ -1389,7 +1404,16 @@ impl Toy {
                 Vec3::Y * press.pace(),
             )],
             Self::Shredder(shredder) => shredder.kinematics(),
+            Self::Alpine(alpine) => vec![alpine.lip_pose()],
             _ => Vec::new(),
+        }
+    }
+
+    /// Rocket or booster exhaust `(position, velocity)` when active.
+    pub fn exhaust(&self, cars: &[Car]) -> Option<(Vec3, Vec3)> {
+        match self {
+            Self::Alpine(alpine) => alpine.exhaust(cars),
+            _ => None,
         }
     }
 
@@ -1410,6 +1434,10 @@ impl Toy {
                 .into_iter()
                 .map(|(body, at, turn, _)| (body, at, turn))
                 .collect(),
+            Self::Alpine(alpine) => {
+                let (body, at, turn, _) = alpine.lip_pose();
+                vec![(body, at, turn)]
+            }
             Self::Bomb(bomb) => {
                 let (at, turn) = bomb.place();
                 vec![(bomb.body, at, turn)]

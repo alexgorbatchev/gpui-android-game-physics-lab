@@ -257,3 +257,111 @@ impl Shredder {
         out
     }
 }
+
+/// Lip angles for Alpine jump: Low, Mid, Steep (radians above horizontal).
+pub const LIPS: [f32; 3] = [0.15, 0.24, 0.34];
+
+/// Side-view alpine ski jump: tilting kicker lip, downhill drop-in, and roof rocket boost.
+#[derive(Clone, Debug)]
+pub struct Alpine {
+    /// Selected kicker lip angle index (`0..3`).
+    pub power: usize,
+    /// Whether the roof rocket is armed (before launch).
+    pub armed: bool,
+    /// Whether the car has dropped in.
+    pub gone: bool,
+    /// Whether the mid-air boost button has been pressed.
+    pub boosted: bool,
+    /// Remaining rocket fuel, in seconds.
+    pub fuel: f32,
+    /// Whether the rocket is firing on this step.
+    pub firing: bool,
+    /// Guided kicker lip body ID and its front-bottom hinge pivot `(z, y)` and half-extents.
+    pub lip_body: usize,
+    pub lip_hinge: Vec3,
+    pub lip_half: Vec3,
+    /// Peak height achieved during the jump.
+    pub peak_y: f32,
+    /// Elapsed time since drop-in.
+    pub elapsed: f32,
+}
+
+impl Alpine {
+    pub fn new(lip_body: usize, lip_hinge: Vec3, lip_half: Vec3) -> Self {
+        Self {
+            power: 1,
+            armed: true,
+            gone: false,
+            boosted: false,
+            fuel: 2.2,
+            firing: false,
+            lip_body,
+            lip_hinge,
+            lip_half,
+            peak_y: 0.0,
+            elapsed: 0.0,
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        cars[0].handbrake = false;
+        cars[0].boost(vec3(0.0, -1.5, 11.5));
+    }
+
+    pub fn toggle_or_boost(&mut self) {
+        if !self.gone {
+            self.armed = !self.armed;
+        } else if self.fuel > 0.05 {
+            self.boosted = true;
+        }
+    }
+
+    pub fn lip_pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        let angle = LIPS[self.power];
+        let turn = Quat::from_rotation_x(-angle);
+        // Hinge sits at the lower-back top edge of the lip slab.
+        let at = self.lip_hinge + turn * vec3(0.0, -self.lip_half.y, self.lip_half.z);
+        (self.lip_body, at, turn, Vec3::ZERO)
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32) {
+        self.firing = false;
+        if !self.gone {
+            return;
+        }
+        self.elapsed += dt;
+        let car = &mut cars[0];
+        car.handbrake = false;
+        self.peak_y = self.peak_y.max(car.at.y);
+
+        // Downhill in-run boost while armed (burns up to 1.1s, reserving 1.1s for mid-air Boost!).
+        let on_ramp = car.at.z < self.lip_hinge.z + self.lip_half.z * 2.0;
+        let auto_burn = self.armed && on_ramp && self.fuel > 1.1;
+        let air_burn = self.boosted && self.fuel > 0.0;
+        if auto_burn || air_burn {
+            self.firing = true;
+            self.fuel = (self.fuel - dt).max(0.0);
+            let fwd = (car.turn * Vec3::Z).normalize_or(Vec3::Z);
+            let thrust = if air_burn {
+                // Mid-air boost adds forward carry plus slight nose lift.
+                (fwd * 0.85 + Vec3::Y * 0.28).normalize() * 18.5
+            } else {
+                fwd * 15.0
+            };
+            car.boost(thrust * dt);
+        }
+    }
+
+    pub fn exhaust(&self, cars: &[Car]) -> Option<(Vec3, Vec3)> {
+        if !self.firing {
+            return None;
+        }
+        let car = &cars[0];
+        let back = -(car.turn * Vec3::Z);
+        let at = car.at + car.turn * vec3(0.0, 0.95, -1.7);
+        Some((at, back * 14.0 + car.velocity * 0.4))
+    }
+}
