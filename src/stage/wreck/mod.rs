@@ -654,15 +654,9 @@ impl Wreck {
             if shown.drawn.as_ref() == Some(&drawn) && shown.braking == to.braking {
                 continue;
             }
-            // Stagger panel mesh rebuilds across frames for crowded and multi-car side-view scenes
-            // while keeping rigid transforms and wheels at full frame rate.
-            let stride = if crash.cars.len() > MANY {
-                4
-            } else if crash.stand.side_view() && crash.cars.len() > 1 {
-                2
-            } else {
-                1
-            };
+            // Stagger panel mesh rebuilds across frames for crowded scenes (> MANY cars) while
+            // updating rigid transforms and wheels every frame at full frame rate.
+            let stride = if crash.cars.len() > MANY { 4 } else { 1 };
             let mode_changed = shown
                 .drawn
                 .as_ref()

@@ -397,7 +397,7 @@
     "src/crumple/health.rs": "44ce4aa850c8",
     "src/crumple/lattice.rs": "7e0aa7b1fcc6",
     "src/crumple/make.rs": "2161abcf090d",
-    "src/stage/wreck/mod.rs": "aa2ed6c0369f",
+    "src/stage/wreck/mod.rs": "4e29469a231a",
     "src/stage/wreck/skin.rs": "32a616cab00a",
     "src/stage/wreck/glass.rs": "df8993706ed6",
     "src/stage/wreck/props.rs": "c150369f3e07"
@@ -448,12 +448,12 @@
   "S52": {
     "src/games/crash/toys.rs#impl Stack {": "f940d71c37dd",
     "src/stage/wreck/machine.rs#fn weight(": "a760f9cad94d",
-    "src/crumple/light.rs": "1b9af74d9e6d"
+    "src/crumple/light.rs": "9f31d32974d5"
   },
   "S53": {
     "src/games/crash/toys.rs#impl Rush {": "196561e3632b",
     "src/games/crash/toys.rs#pub const SPEEDS: ": "f133948091dd",
-    "src/crumple/light.rs": "1b9af74d9e6d"
+    "src/crumple/light.rs": "9f31d32974d5"
   },
   "S54": {
     "src/games/crash/bomb.rs": "5a8c5cf6e30f",
