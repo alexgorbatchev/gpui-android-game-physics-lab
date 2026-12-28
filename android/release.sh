@@ -17,7 +17,7 @@ source android/env.sh
 metadata=$(cargo metadata --locked --format-version 1)
 package() { jq -er --arg name "$1" ".packages[] | select(.name==\$name) | $2" <<< "$metadata"; }
 version=$(package gpui-android-game-physics-lab .version)
-updater=$(dirname "$(package gpui-mobile-updater .manifest_path)")
+updater=$(dirname "$(package android-updater-kit .manifest_path)")
 tag=v$version
 if git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
     fail "$tag exists; raise the version in Cargo.toml"

@@ -15,7 +15,7 @@ use android_activity::AndroidApp;
 use bevy::math::{Vec2, Vec3};
 use gpui::AppContext as _;
 use gpui_mobile::android::{host, jni};
-use gpui_mobile_updater::Updater;
+use android_updater_kit::Updater;
 
 use crate::{
     feel::Feel, lab::Lab, records::Records, saves, scene::Scene, settings::Engine,

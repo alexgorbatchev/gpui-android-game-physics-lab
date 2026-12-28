@@ -30,7 +30,7 @@ use gpui_android_game_physics_lab::{
     ui,
     update::Updates,
 };
-use gpui_mobile_updater::{Notes, Reason, State, Update};
+use android_updater_kit::{Notes, Reason, State, Update};
 use gpui_screenshots::{Driver, Runner, Scene};
 use parking::{Leg, Pilot};
 

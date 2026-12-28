@@ -19,7 +19,7 @@ log = "0.4"
 gpui = { package = "gpui-pre", version = "0.3", default-features = false }
 gpui_wgpu = { package = "gpui-pre-wgpu", version = "0.3" }
 # Its `State` draws the update card, which also builds on the desktop.
-gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "9063cab51edcafcc87c1f062a4abc83e875f639c" }
+android-updater-kit = { git = "https://github.com/alexgorbatchev/android-updater-kit", rev = "95dd1982ffc7bf4a28c6a30eb1dcdfd9901c4088" }
 ely-core = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components", rev = "dd727f4dc3ff26c5aa0b233ac23cac7b5f41d6f6", default-features = false, features = ["fonts"] }
 rapier2d = "0.36.1"
 rapier3d = "0.36.1"

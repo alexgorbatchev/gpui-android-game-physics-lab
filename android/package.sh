@@ -13,7 +13,7 @@ jar=$(latest "$ANDROID_HOME/platforms")/android.jar
 cargo metadata --locked --format-version 1 --filter-platform "$target" > "$work/metadata.json"
 mobile=$(jq -er '.packages[] | select(.name=="gpui-pre-mobile") | .manifest_path' "$work/metadata.json")
 version=$(jq -er '.packages[] | select(.name=="gpui-android-game-physics-lab") | .version' "$work/metadata.json")
-updater=$(jq -er '.packages[] | select(.name=="gpui-mobile-updater") | .manifest_path' "$work/metadata.json")
+updater=$(jq -er '.packages[] | select(.name=="android-updater-kit") | .manifest_path' "$work/metadata.json")
 # Every release needs a higher number: 1.2.3 becomes 10203.
 IFS=. read -r major minor patch <<< "$version"
 code=$((major * 10000 + minor * 100 + patch))

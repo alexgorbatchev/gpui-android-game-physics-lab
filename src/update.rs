@@ -2,7 +2,7 @@
 
 use ely_core::theme::{ActiveTheme, Radius, TextSize};
 use gpui::{App, ClickEvent, Entity, IntoElement, MouseButton, div, prelude::*, px, relative};
-use gpui_mobile_updater::{Note, Reason, State};
+use android_updater_kit::{Note, Reason, State};
 
 use crate::{
     lab::Lab,
