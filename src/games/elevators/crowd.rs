@@ -518,8 +518,8 @@ pub fn day(plan: &Plan, crowd: f32, luck: &mut Luck) -> Vec<Person> {
             .rev()
             .filter(|floor| floor % (top / 4).max(1) == k)
         {
-            for side in 0..2 {
-                let seat = luck.pick(plan.rooms[floor][side].seats().len());
+            for (side, room) in plan.rooms[floor].iter().enumerate() {
+                let seat = luck.pick(room.seats().len());
                 one.plan(hour, Some(Spot { floor, side, seat }), Cargo::Trolley);
                 hour += 0.22;
             }
