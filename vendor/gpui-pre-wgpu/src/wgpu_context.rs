@@ -1,4 +1,4 @@
-// Modified for gpui-android-game-physics-lab: request the adapter's full limits, texture formats and timestamps, and let error callbacks be reinstalled.
+// Modified for gpui-android-game-physics-lab: request the adapter's full limits, texture formats and timestamps, let error callbacks be reinstalled, and route Adreno 5xx Vulkan through texture-backed globals/instances.
 // Modified for gpui-pre (snapshot of zed@08cbb88): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
@@ -757,8 +757,17 @@ impl WgpuContext {
         self.backend
     }
 
+    /// Adreno 5xx Vulkan drivers (e.g. Adreno 540 on Snapdragon 835) intermittently
+    /// drop draws that read storage or uniform buffers, while `Rgba32Uint` texture
+    /// loads stay intact. Route both instance data and globals through uint textures.
+    pub fn uses_texture_globals(&self) -> bool {
+        matches!(self.backend, WgpuBackend::Native(wgpu::Backend::Vulkan))
+            && self.adapter.get_info().name.contains("Adreno (TM) 5")
+    }
+
     pub fn uses_webgl_instance_data(&self) -> bool {
-        matches!(self.backend, WgpuBackend::Gl) && cfg!(target_family = "wasm")
+        (matches!(self.backend, WgpuBackend::Gl) && cfg!(target_family = "wasm"))
+            || self.uses_texture_globals()
     }
 
     pub fn supports_dual_source_blending(&self) -> bool {

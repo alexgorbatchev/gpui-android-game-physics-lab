@@ -27,6 +27,11 @@ pub fn set_underlay(underlay: Option<Underlay>) {
     UNDERLAY.with(|slot| *slot.borrow_mut() = underlay);
 }
 
+/// Whether an underlay is currently set on this thread.
+pub(crate) fn has_underlay() -> bool {
+    UNDERLAY.with(|slot| slot.borrow().is_some())
+}
+
 /// How many frames drew an underlay on this thread.
 pub fn underlay_frames() -> u64 {
     DRAWN.get()
