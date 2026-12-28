@@ -846,3 +846,262 @@ impl Lever {
         std::mem::take(&mut self.blasts)
     }
 }
+
+/// One spinning steel paddle inside Drop shaft.
+#[derive(Clone, Copy, Debug)]
+pub struct Paddle {
+    pub body: usize,
+    pub at: Vec3,
+    pub angle: f32,
+    pub omega: f32,
+}
+
+impl Paddle {
+    pub fn new(body: usize, at: Vec3, omega: f32) -> Self {
+        Self {
+            body,
+            at,
+            angle: 0.0,
+            omega,
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        self.angle = (self.angle + self.omega * dt).rem_euclid(TAU);
+    }
+
+    fn pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        (
+            self.body,
+            self.at,
+            Quat::from_rotation_x(self.angle),
+            vec3(0.0, self.omega.abs() * 2.0, self.omega * 1.6),
+        )
+    }
+}
+
+/// One reciprocating horizontal hydraulic crusher jaw inside Drop shaft.
+#[derive(Clone, Copy, Debug)]
+pub struct Jaw {
+    pub body: usize,
+    pub side: f32,
+    pub y: f32,
+    pub outer_z: f32,
+    pub inner_z: f32,
+    pub phase: f32,
+    pub z: f32,
+    pub vz: f32,
+}
+
+impl Jaw {
+    pub fn new(body: usize, side: f32, y: f32, outer_z: f32, inner_z: f32, phase: f32) -> Self {
+        let mut j = Self {
+            body,
+            side,
+            y,
+            outer_z,
+            inner_z,
+            phase,
+            z: outer_z,
+            vz: 0.0,
+        };
+        j.eval(0.0);
+        j
+    }
+
+    fn eval(&mut self, rate: f32) {
+        let s = 0.5 - 0.5 * (self.phase * TAU).cos();
+        let ds = 0.5 * TAU * rate * (self.phase * TAU).sin();
+        self.z = self.outer_z + (self.inner_z - self.outer_z) * s;
+        self.vz = (self.inner_z - self.outer_z) * ds;
+    }
+
+    fn step(&mut self, dt: f32) {
+        const RATE: f32 = 0.45;
+        self.phase = (self.phase + RATE * dt).rem_euclid(1.0);
+        self.eval(RATE);
+    }
+
+    fn pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        let turn = Quat::from_rotation_x(if self.side > 0.0 {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            -std::f32::consts::FRAC_PI_2
+        });
+        (
+            self.body,
+            vec3(0.0, self.y, self.z),
+            turn,
+            vec3(0.0, 0.0, self.vz),
+        )
+    }
+}
+
+/// One retractable release trapdoor at the top of Drop shaft.
+#[derive(Clone, Copy, Debug)]
+pub struct Trap {
+    pub body: usize,
+    pub at: Vec3,
+    pub delay: f32,
+    pub open: bool,
+}
+
+/// Side-view vertical Plinko crusher shaft with 3-car drop wave, 20 t overhead block, and floor blast.
+#[derive(Clone, Debug)]
+pub struct Chute {
+    pub dropped: bool,
+    pub elapsed: f32,
+    pub anvil: usize,
+    pub anvil_y: f32,
+    pub anvil_vy: f32,
+    pub anvil_falling: bool,
+    pub charges: usize,
+    pub traps: Vec<Trap>,
+    pub paddles: Vec<Paddle>,
+    pub jaws: Vec<Jaw>,
+    pub blasts: Vec<Vec3>,
+}
+
+impl Chute {
+    pub fn new(anvil: usize, traps: Vec<Trap>, paddles: Vec<Paddle>, jaws: Vec<Jaw>) -> Self {
+        Self {
+            dropped: false,
+            elapsed: 0.0,
+            anvil,
+            anvil_y: 21.8,
+            anvil_vy: 0.0,
+            anvil_falling: false,
+            charges: 2,
+            traps,
+            paddles,
+            jaws,
+            blasts: Vec::new(),
+        }
+    }
+
+    pub fn drop_cars(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.dropped, true) {
+            return;
+        }
+        for car in cars {
+            car.handbrake = false;
+            car.wake();
+        }
+    }
+
+    pub fn drop_anvil(&mut self) {
+        self.dropped = true;
+        self.anvil_falling = true;
+    }
+
+    pub fn floor_blast(&mut self, cars: &mut [Car]) {
+        if self.charges == 0 {
+            return;
+        }
+        self.charges -= 1;
+        self.blasts.push(vec3(0.0, 0.8, -2.0));
+        self.blasts.push(vec3(0.0, 0.8, 2.0));
+        for (k, car) in cars.iter_mut().enumerate() {
+            if car.at.y < 10.0 {
+                car.handbrake = false;
+                let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                car.boost(vec3(0.0, 15.5, side * 3.8));
+            }
+        }
+        if self.anvil_y < 6.0 {
+            self.anvil_vy = 11.0;
+        }
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) {
+        if !self.dropped {
+            return;
+        }
+        self.elapsed += dt;
+        for (k, trap) in self.traps.iter_mut().enumerate() {
+            if !trap.open && self.elapsed >= trap.delay {
+                trap.open = true;
+                if let Some(car) = cars.get_mut(k) {
+                    car.handbrake = false;
+                    let nudge = if k % 2 == 0 { 1.8 } else { -1.8 };
+                    car.boost(vec3(0.0, -1.5, nudge));
+                }
+            }
+        }
+        for paddle in &mut self.paddles {
+            paddle.step(dt);
+        }
+        for jaw in &mut self.jaws {
+            jaw.step(dt);
+        }
+        if !self.anvil_falling && self.elapsed >= 5.2 {
+            self.anvil_falling = true;
+        }
+        if self.anvil_falling {
+            self.anvil_vy -= gravity * 1.15 * dt;
+            self.anvil_y += self.anvil_vy * dt;
+            if self.anvil_y < 1.1 {
+                self.anvil_y = 1.1;
+                self.anvil_vy = 0.0;
+            }
+        }
+    }
+
+    pub fn pressing(&self) -> bool {
+        self.dropped
+            && (self.anvil_vy < -1.0
+                || !self.paddles.is_empty()
+                || self.jaws.iter().any(|j| j.vz.abs() > 1.0))
+    }
+
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        let mut out =
+            Vec::with_capacity(1 + self.traps.len() + self.paddles.len() + self.jaws.len());
+        out.push((
+            self.anvil,
+            vec3(0.0, self.anvil_y, 0.0),
+            Quat::IDENTITY,
+            vec3(0.0, self.anvil_vy, 0.0),
+        ));
+        for trap in &self.traps {
+            // Closed trapdoor holds the car; opened trapdoor drops out of sight below ground.
+            let pos = if trap.open {
+                vec3(0.0, -30.0, trap.at.z)
+            } else {
+                trap.at
+            };
+            out.push((trap.body, pos, Quat::IDENTITY, Vec3::ZERO));
+        }
+        out.extend(self.paddles.iter().map(Paddle::pose));
+        out.extend(self.jaws.iter().map(Jaw::pose));
+        out
+    }
+
+    pub fn links(&self, body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
+        let mut out = Vec::new();
+        let top = 24.5;
+        // Overhead crane gantry framing the top of the shaft.
+        out.push((
+            vec3(2.8, top, -8.5),
+            vec3(2.8, top, 8.5),
+            0.24,
+            Link::Yellow,
+        ));
+        if !self.anvil_falling {
+            let at = body_pos(self.anvil);
+            for dz in [-1.2, 1.2] {
+                out.push((
+                    at + vec3(0.0, 0.65, dz),
+                    vec3(0.0, top, dz),
+                    0.04,
+                    Link::Rope,
+                ));
+            }
+        }
+        out
+    }
+
+    pub fn drain_blasts(&mut self) -> Vec<Vec3> {
+        std::mem::take(&mut self.blasts)
+    }
+}

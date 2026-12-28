@@ -314,6 +314,15 @@ export default {
       seconds: 9,
       poster: 0.42,
     },
+    S69: {
+      source: [
+        ...code("games/crash/side", "pub struct Paddle", "pub struct Chute"),
+      ],
+      scene: scene("chute-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.45,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

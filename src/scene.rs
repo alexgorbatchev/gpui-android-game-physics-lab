@@ -744,6 +744,7 @@ pub enum Scene {
     Viaduct,
     Catapult,
     Lever,
+    Chute,
     Street,
     Crash,
     Stunts,
@@ -755,7 +756,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 65] = [
+    pub const ALL: [Self; 66] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -813,6 +814,7 @@ impl Scene {
         Self::Viaduct,
         Self::Catapult,
         Self::Lever,
+        Self::Chute,
         Self::Street,
         Self::Crash,
         Self::Stunts,
@@ -877,6 +879,7 @@ impl Scene {
             | Self::Viaduct
             | Self::Catapult
             | Self::Lever
+            | Self::Chute
             | Self::Street
             | Self::Crash
             | Self::Stunts
@@ -950,6 +953,7 @@ impl Scene {
             Self::Viaduct => "Bridge drop",
             Self::Catapult => "Car catapult",
             Self::Lever => "Seesaw launch",
+            Self::Chute => "Drop shaft",
             Self::Street => "Road",
             Self::Crash => "Crash test",
             Self::Stunts => "Stunts",
@@ -1009,6 +1013,7 @@ impl Scene {
                 | Self::Viaduct
                 | Self::Catapult
                 | Self::Lever
+                | Self::Chute
                 | Self::Street
                 | Self::Crash
                 | Self::Stunts

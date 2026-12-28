@@ -934,7 +934,8 @@ impl Crash {
             | Toy::Alpine(_)
             | Toy::Viaduct(_)
             | Toy::Catapult(_)
-            | Toy::Lever(_) => {
+            | Toy::Lever(_)
+            | Toy::Chute(_) => {
                 return (vec3(-0.6, 0.2, 75.5), 0.8);
             }
             Toy::Bomb(_) => {
@@ -1386,6 +1387,16 @@ impl Game for Crash {
                 toys.push(boost);
                 Some("Drop!")
             }
+            Toy::Chute(chute) => {
+                let mut anvil = Key::new(WEIGH, "Drop 20 t");
+                anvil.live = !chute.anvil_falling;
+                toys.push(anvil);
+                let mut blast = Key::new(EXTRA, format!("Blast! ({})", chute.charges));
+                blast.live = chute.dropped && chute.charges > 0;
+                blast.apart = true;
+                toys.push(blast);
+                Some("Drop cars")
+            }
             Toy::Bomb(bomb) => {
                 three(NOOKS, bomb.nook);
                 for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
@@ -1421,6 +1432,7 @@ impl Game for Crash {
                 Toy::Viaduct(viaduct) => !viaduct.gone,
                 Toy::Catapult(catapult) => !catapult.gone,
                 Toy::Lever(lever) => !lever.dropped,
+                Toy::Chute(chute) => !chute.dropped,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
                 Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
@@ -1509,6 +1521,7 @@ impl Game for Crash {
                 }
                 Toy::Catapult(catapult) => catapult.cycle_tension(),
                 Toy::Lever(lever) => lever.cycle_height(),
+                Toy::Chute(chute) => chute.floor_blast(&mut self.cars),
                 _ => {}
             }
             return;
@@ -1559,6 +1572,13 @@ impl Game for Crash {
             Toy::Viaduct(viaduct) => viaduct.go(&mut self.cars),
             Toy::Catapult(catapult) => catapult.go(&mut self.cars),
             Toy::Lever(lever) => lever.drop(),
+            Toy::Chute(chute) => {
+                if key == WEIGH {
+                    chute.drop_anvil();
+                } else {
+                    chute.drop_cars(&mut self.cars);
+                }
+            }
             Toy::Winch(winch) if !winch.rests() => winch.let_go(),
             toy => toy.strike(),
         }
@@ -1622,7 +1642,8 @@ impl Game for Crash {
             | Toy::Alpine(_)
             | Toy::Viaduct(_)
             | Toy::Catapult(_)
-            | Toy::Lever(_) => (-FRAC_PI_2, 0.08),
+            | Toy::Lever(_)
+            | Toy::Chute(_) => (-FRAC_PI_2, 0.08),
             Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
@@ -1761,6 +1782,9 @@ impl Game for Crash {
             Stand::Lever(_) => {
                 Some("Set the 20 t anvil drop height and boost, then drop it onto the seesaw.")
             }
+            Stand::Chute(_) => {
+                Some("Drop the cars down the shaft, slam the 20 t block, or trigger Blast!")
+            }
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1824,6 +1848,18 @@ impl Game for Crash {
                 "Spans",
                 format!("{}/{}", viaduct.blown_count(), viaduct.spans.len()),
             ));
+        } else if let Toy::Chute(chute) = &self.toy {
+            let pit = view
+                .to
+                .cars
+                .iter()
+                .filter(|car| car.moment.stood().0.y < 4.5)
+                .count();
+            facts.push(("In pit", format!("{pit} of {}", self.cars.len())));
+            facts.push(("Blasts", chute.charges.to_string()));
+            if let Some((_, jolt)) = self.impact {
+                facts.push(("Peak", format!("{jolt:.0} g")));
+            }
         } else if let Toy::Launch(_)
         | Toy::Shredder(_)
         | Toy::Alpine(_)

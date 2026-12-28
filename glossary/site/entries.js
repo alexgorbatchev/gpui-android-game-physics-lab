@@ -1001,6 +1001,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S69",
+    name: "Drop shaft",
+    description:
+      "A realistic 2.5D side-view vertical scrap chute in the Crash tab. Release a three-car wave of crumpling SUVs, sedans and vans through angled steel baffles, Plinko pins, spinning paddles or hydraulic jaws, drop a 20 t overhead crusher block onto the heap, and fire floor blasts to throw the wreckage back up the shaft.",
+    adjustments: [
+      ["Layouts", "Plinko chute, Paddle shaft and Crusher jaws."],
+      ["Anvil", "Drop 20 t releases the overhead steel crusher block early or automatically after the wave."],
+      ["Blast", "Two upward floor charges fling the cars in the pit back into the hazards."],
+    ],
+    keywords: "crash side view 2.5d drop shaft chute plinko pins paddles hydraulic jaws crusher anvil floor blast crumple realistic car 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

@@ -8,7 +8,10 @@ use bevy::math::{Quat, Vec2, Vec3, vec3};
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
-    side::{Alpine, Belt, Catapult, Lever, Pendulum, Plank, Shredder, Span, Stomp, Viaduct},
+    side::{
+        Alpine, Belt, Catapult, Chute, Jaw, Lever, Paddle, Pendulum, Plank, Shredder, Span, Stomp,
+        Trap, Viaduct,
+    },
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -38,6 +41,7 @@ pub enum Stand {
     Viaduct(ViaductKind),
     Catapult(CatapultKind),
     Lever(LeverKind),
+    Chute(ChuteKind),
     Street,
     Wall,
     Pole,
@@ -104,6 +108,14 @@ pub enum LeverKind {
     CanyonSeesaw,
 }
 
+/// Which realistic side-view vertical drop shaft layout is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChuteKind {
+    PlinkoChute,
+    PaddleShaft,
+    JawsPit,
+}
+
 /// Framing bounds for a 2.5D side-view Crash scene.
 #[derive(Clone, Copy, Debug)]
 pub struct SideCam {
@@ -162,6 +174,11 @@ impl Stand {
                 Self::Lever(LeverKind::DominoRelay),
                 Self::Lever(LeverKind::CanyonSeesaw),
             ]),
+            Scene::Chute => pick(&[
+                Self::Chute(ChuteKind::PlinkoChute),
+                Self::Chute(ChuteKind::PaddleShaft),
+                Self::Chute(ChuteKind::JawsPit),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -200,6 +217,7 @@ impl Stand {
                 | Self::Viaduct(_)
                 | Self::Catapult(_)
                 | Self::Lever(_)
+                | Self::Chute(_)
         )
     }
 
@@ -213,6 +231,7 @@ impl Stand {
                 | Self::Viaduct(_)
                 | Self::Catapult(_)
                 | Self::Lever(_)
+                | Self::Chute(_)
         )
     }
 
@@ -254,6 +273,13 @@ impl Stand {
                 y_bounds: (2.0, 24.0),
                 follow_dist: (32.0, 44.0),
             },
+            Self::Chute(_) => SideCam {
+                start_focus: Vec2::new(0.0, 11.2),
+                start_dist: 60.0,
+                z_bounds: (0.0, 0.0),
+                y_bounds: (8.5, 13.5),
+                follow_dist: (56.0, 60.0),
+            },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
                 start_dist: 37.5,
@@ -275,6 +301,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Viaduct => &["Canyon viaduct", "Twin trestle", "Wide gorge"],
         Scene::Catapult => &["Container stack", "Twin towers", "Scrap fortress"],
         Scene::Lever => &["Double catapult", "Domino relay", "Canyon seesaw"],
+        Scene::Chute => &["Plinko chute", "Paddle shaft", "Crusher jaws"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -572,7 +599,8 @@ impl Stand {
             | Self::Alpine(_)
             | Self::Viaduct(_)
             | Self::Catapult(_)
-            | Self::Lever(_) => &[Sedan, Van, Suv],
+            | Self::Lever(_)
+            | Self::Chute(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -1473,6 +1501,151 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             }
             plan.toy = Toy::Lever(Lever::new(anvil, anvil_z, pivot_y, planks));
+        }
+        Stand::Chute(kind) => {
+            plan.cars.clear();
+            // Towering concrete walls forming the vertical scrap chute (`z = -8.2..+8.2`).
+            for side in [-1.0, 1.0] {
+                plan.add(
+                    Prop::Cliff,
+                    Shape::Cuboid(vec3(3.8, 12.5, 1.2)),
+                    vec3(0.0, 12.5, side * 8.6),
+                    Quat::IDENTITY,
+                );
+            }
+            // Three staggered release bays below the 20 t overhead block.
+            let mut traps = Vec::new();
+            for (k, &(z, y, delay)) in [(-2.6, 14.8, 0.0), (2.6, 16.6, 0.65), (-0.5, 18.6, 1.3)]
+                .iter()
+                .enumerate()
+            {
+                let trap_at = vec3(0.0, y - 0.25, z);
+                let body = plan.add(
+                    Prop::Crown,
+                    Shape::Cuboid(vec3(2.8, 0.25, 2.5)),
+                    trap_at,
+                    Quat::IDENTITY,
+                );
+                plan.recipe.bodies[body].fixed = false;
+                plan.recipe.bodies[body].guided = true;
+                traps.push(Trap {
+                    body,
+                    at: trap_at,
+                    delay,
+                    open: false,
+                });
+                let yaw = if k % 2 == 0 { 0.0 } else { PI };
+                plan.car(0.0, y, z, yaw);
+            }
+
+            // Overhead 20 t crusher anvil poised above the shaft.
+            let anvil = plan.add(
+                Prop::Weight,
+                Shape::Cuboid(vec3(2.2, 0.85, 3.2)),
+                vec3(0.0, 21.8, 0.0),
+                Quat::IDENTITY,
+            );
+            plan.recipe.bodies[anvil].fixed = false;
+            plan.recipe.bodies[anvil].guided = true;
+
+            let mut paddles = Vec::new();
+            let mut jaws = Vec::new();
+            match kind {
+                ChuteKind::PlinkoChute => {
+                    // Alternating angled steel wall baffles + horizontal steel Plinko pins.
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 3.2)),
+                        vec3(0.0, 11.4, -4.8),
+                        Quat::from_rotation_x(0.42),
+                    );
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 3.2)),
+                        vec3(0.0, 8.0, 4.8),
+                        Quat::from_rotation_x(-0.42),
+                    );
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 3.0)),
+                        vec3(0.0, 4.6, -4.8),
+                        Quat::from_rotation_x(0.42),
+                    );
+                    // Horizontal Plinko pins spanning x across the shaft.
+                    for &(y, z) in &[(9.8, 0.0), (6.5, -1.6), (6.5, 2.0), (3.4, 1.4)] {
+                        plan.add(
+                            Prop::Post,
+                            Shape::Cuboid(vec3(3.2, 0.38, 0.38)),
+                            vec3(0.0, y, z),
+                            Quat::IDENTITY,
+                        );
+                    }
+                    for &(x, z) in &[(-0.5, -2.2), (0.5, 0.0), (-0.4, 2.2), (0.4, 3.6)] {
+                        plan.barrel(x, 0.0, z);
+                    }
+                }
+                ChuteKind::PaddleShaft => {
+                    // Two counter-rotating steel striker paddles + angled top funnels.
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 2.6)),
+                        vec3(0.0, 12.6, -5.0),
+                        Quat::from_rotation_x(0.48),
+                    );
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 2.6)),
+                        vec3(0.0, 12.6, 5.0),
+                        Quat::from_rotation_x(-0.48),
+                    );
+                    for &(y, z, omega) in &[(9.6, -1.4, 2.4), (5.6, 1.6, -2.7)] {
+                        let body = plan.add(
+                            Prop::Crown,
+                            Shape::Cuboid(vec3(2.8, 0.35, 3.1)),
+                            vec3(0.0, y, z),
+                            Quat::IDENTITY,
+                        );
+                        plan.recipe.bodies[body].fixed = false;
+                        plan.recipe.bodies[body].guided = true;
+                        paddles.push(Paddle::new(body, vec3(0.0, y, z), omega));
+                    }
+                    for &(x, z) in &[(-0.5, -1.5), (0.5, 1.5)] {
+                        plan.barrel(x, 0.0, z);
+                    }
+                }
+                ChuteKind::JawsPit => {
+                    // Twin reciprocating horizontal hydraulic jaws clamping across the shaft!
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 2.6)),
+                        vec3(0.0, 12.4, -5.0),
+                        Quat::from_rotation_x(0.45),
+                    );
+                    plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(3.2, 0.35, 2.6)),
+                        vec3(0.0, 12.4, 5.0),
+                        Quat::from_rotation_x(-0.45),
+                    );
+                    for &(y, phase) in &[(8.8, 0.0), (4.6, 0.5)] {
+                        for side in [-1.0, 1.0] {
+                            let body = plan.add(
+                                Prop::Plate,
+                                Shape::Cuboid(vec3(2.2, 0.45, 1.6)),
+                                vec3(0.0, y, side * 5.8),
+                                Quat::IDENTITY,
+                            );
+                            plan.recipe.bodies[body].fixed = false;
+                            plan.recipe.bodies[body].guided = true;
+                            jaws.push(Jaw::new(body, side, y, side * 5.8, side * 1.9, phase));
+                        }
+                    }
+                    for &(x, z) in &[(-0.5, -1.2), (0.5, 1.2)] {
+                        plan.barrel(x, 0.0, z);
+                    }
+                }
+            }
+            plan.toy = Toy::Chute(Chute::new(anvil, traps, paddles, jaws));
         }
         Stand::Street => road::lay(&mut plan),
     }

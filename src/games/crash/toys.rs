@@ -10,7 +10,7 @@ use super::{
     Link,
     bomb::Bomb,
     plan::LOW,
-    side::{Alpine, Catapult, Lever, Shredder, Viaduct},
+    side::{Alpine, Catapult, Chute, Lever, Shredder, Viaduct},
 };
 use crate::crumple::{
     car::{Car, Tow},
@@ -1184,6 +1184,7 @@ pub enum Toy {
     Viaduct(Viaduct),
     Catapult(Catapult),
     Lever(Lever),
+    Chute(Chute),
 }
 
 impl Toy {
@@ -1209,6 +1210,7 @@ impl Toy {
             Self::Viaduct(viaduct) => viaduct.step(cars, dt, gravity),
             Self::Catapult(catapult) => catapult.step(cars),
             Self::Lever(lever) => lever.step(cars, dt, gravity),
+            Self::Chute(chute) => chute.step(cars, dt, gravity),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1341,7 +1343,8 @@ impl Toy {
             | Self::Alpine(_)
             | Self::Viaduct(_)
             | Self::Catapult(_)
-            | Self::Lever(_) => false,
+            | Self::Lever(_)
+            | Self::Chute(_) => false,
         }
     }
 
@@ -1370,6 +1373,7 @@ impl Toy {
             Self::Shredder(shredder) => !shredder.running,
             Self::Viaduct(viaduct) => !viaduct.gone || !viaduct.any_intact(),
             Self::Lever(lever) => !lever.dropped || lever.planks.iter().all(|p| p.triggered),
+            Self::Chute(chute) => !chute.dropped,
             Self::Stack(stack) => {
                 stack.carries.is_none()
                     && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
@@ -1412,12 +1416,14 @@ impl Toy {
             || matches!(self, Self::Viaduct(viaduct) if viaduct.gone)
             || matches!(self, Self::Catapult(catapult) if catapult.gone)
             || matches!(self, Self::Lever(lever) if lever.dropped)
+            || matches!(self, Self::Chute(chute) if chute.dropped)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
     pub fn presses(&self) -> bool {
         matches!(self, Self::Press(press) if press.pace() < 0.0)
             || matches!(self, Self::Shredder(shredder) if shredder.pressing())
+            || matches!(self, Self::Chute(chute) if chute.pressing())
     }
 
     /// Animated heavy kinematic bodies `(body, at, turn, velocity)` that override physics poses.
@@ -1433,6 +1439,7 @@ impl Toy {
             Self::Alpine(alpine) => vec![alpine.lip_pose()],
             Self::Viaduct(viaduct) => viaduct.kinematics(),
             Self::Lever(lever) => lever.kinematics(),
+            Self::Chute(chute) => chute.kinematics(),
             _ => Vec::new(),
         }
     }
@@ -1450,6 +1457,7 @@ impl Toy {
         match self {
             Self::Viaduct(viaduct) => viaduct.drain_blasts(),
             Self::Lever(lever) => lever.drain_blasts(),
+            Self::Chute(chute) => chute.drain_blasts(),
             _ => Vec::new(),
         }
     }
@@ -1460,6 +1468,7 @@ impl Toy {
             Self::Shredder(shredder) => shredder.links(body_pos),
             Self::Catapult(catapult) => catapult.links(),
             Self::Lever(lever) => lever.links(body_pos),
+            Self::Chute(chute) => chute.links(body_pos),
             _ => Vec::new(),
         }
     }
@@ -1483,6 +1492,11 @@ impl Toy {
                 .map(|(body, at, turn, _)| (body, at, turn))
                 .collect(),
             Self::Lever(lever) => lever
+                .kinematics()
+                .into_iter()
+                .map(|(body, at, turn, _)| (body, at, turn))
+                .collect(),
+            Self::Chute(chute) => chute
                 .kinematics()
                 .into_iter()
                 .map(|(body, at, turn, _)| (body, at, turn))

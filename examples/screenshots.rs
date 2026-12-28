@@ -3236,5 +3236,25 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("chute", Rapier3d, Setup::Chute, 0, &[], 0.0),
+        still("chute-mid", Rapier3d, Setup::Chute, 0, &[1], 2.8),
+        still("chute-jaws", Rapier3d, Setup::Chute, 2, &[1], 3.0),
+        shot("chute-clip", PHONE, Rapier3d, Setup::Chute, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let step = Cell::new(0u8);
+            film(driver, "chute-clip", 9.0, |lab, t| {
+                if step.get() == 0 && t >= 0.35 {
+                    step.set(1);
+                    lab.sim.strike(1); // Drop cars
+                } else if step.get() == 1 && t >= 4.2 {
+                    step.set(2);
+                    lab.sim.strike(8); // Drop 20 t
+                } else if step.get() == 2 && t >= 6.4 {
+                    step.set(3);
+                    lab.sim.strike(15); // Floor Blast!
+                }
+            })
+        }),
     ]
 }
