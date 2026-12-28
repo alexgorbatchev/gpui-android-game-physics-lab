@@ -26,7 +26,7 @@ const HEAVY: f32 = 0.018;
 /// tangent of the angle.
 const ALONG: f32 = 0.11;
 const ACROSS: f32 = 0.16;
-/// Of a tire that is flat against its rim, in newtons a meter.
+/// Of a tire compressed against its rim, in newtons a meter.
 const RIM: f32 = 1.8e6;
 /// What a wheel bears before it folds.
 pub(super) const BURST: f32 = 45_000.0;
@@ -35,9 +35,6 @@ const WALLS: f32 = 0.06;
 /// How far a spring gives either way before it hits its stop, and how hard that is.
 pub(super) const TRAVEL: f32 = 0.085;
 pub(super) const STOP: f32 = 4.0e5;
-/// How far a tire without air gives, and how much of its grip is left.
-const LIMP: f32 = 0.02;
-const SLIPPERY: f32 = 0.42;
 /// The furthest front wheels turn, in radians, and how fast hands turn them.
 const LOCK: f32 = 0.61;
 const HANDS: f32 = 1.5;
@@ -79,13 +76,6 @@ pub struct Wheel {
     pub(super) lift: f32,
 }
 
-impl Figures {
-    /// How large a tire is, with air in it or without.
-    pub(super) fn size_of(&self, flat: bool) -> f32 {
-        if flat { self.flat } else { self.tire }
-    }
-}
-
 impl Wheel {
     /// What the ground gives a tire that is pressed to it with `press`, along and across, while
     /// it goes over it at `(vl, vs)`. All in newton seconds.
@@ -97,13 +87,11 @@ impl Wheel {
         press: f32,
         light: f32,
         (vl, vs): (f32, f32),
-        flat: bool,
         h: f32,
     ) -> (f32, f32) {
         let slip = self.rate * tire - vl;
         let load = press / h;
         let hold = grip * (1.0 - HEAVY * (load - usual) / 1_000.0).clamp(0.6, 1.08) * press;
-        let hold = if flat { hold * SLIPPERY } else { hold };
         let pace = vl.abs().max(2.0);
         self.share = slip / pace;
         // The magic formula: both ways share what the tire can hold.
@@ -735,8 +723,7 @@ impl Car {
             let [a, b] = [corner.upper, corner.lower].map(|k| car.soft.velocity(k as usize));
             a * 0.42 + b * 0.58
         };
-        let flat = self.health.flat[k];
-        let (size, walls) = (figures.size_of(flat), if flat { LIMP } else { WALLS });
+        let (size, walls) = (figures.tire, WALLS);
         // The ground, and then whatever else it stands on or runs into.
         let lean = axis.y.abs();
         let deep = size * (1.0 - lean * lean).sqrt() + figures.tread * lean - at.y;
@@ -755,10 +742,6 @@ impl Car {
             let into = -velocity.dot(out);
             let force =
                 figures.bouncy * deep.min(walls) + RIM * (deep - walls).max(0.0) + 2_400.0 * into;
-            if deep > WALLS + 0.022 && into > 2.0 {
-                // The rim cut through.
-                self.health.burst(k);
-            }
             // No more than what stops the wheel within two steps.
             let light = self.soft.light(corner.upper as usize) / 2.0;
             let most = (into.max(0.0) + (deep / h * 0.15).min(0.5)) / light;
@@ -767,7 +750,7 @@ impl Car {
             let side = out.cross(ahead);
             let (vl, vs) = (velocity.dot(ahead), velocity.dot(side));
             let wheel = &mut self.wheels[k];
-            let (long, wide) = wheel.grip(figures, press, light, (vl, vs), flat, h);
+            let (long, wide) = wheel.grip(figures, press, light, (vl, vs), h);
             wheel.foot = Some(at - out * (size - deep));
             self.load(k, out * press, ahead * long, side * wide);
             if let Some(block) = blocks.get_mut(j) {
@@ -992,13 +975,13 @@ impl Car {
         }
     }
 
-    /// Finds torn metal that rubs on a tire.
+    /// Slows a wheel when torn metal rubs on its tire.
     fn rub(&mut self, dt: f32) {
         let lattice = self.lattice();
         let Figures { tire, tread, .. } = self.figures();
         for k in 0..4 {
             let fast = self.wheels[k].rate.abs() * tire;
-            if self.wheels[k].lost || self.health.flat[k] || fast < 1.0 {
+            if self.wheels[k].lost || fast < 1.0 {
                 continue;
             }
             let (hub, turn) = self.axle(k);
@@ -1013,7 +996,6 @@ impl Car {
             });
             if cuts {
                 self.wheels[k].rate *= 1.0 - (3.0 * dt).min(1.0);
-                self.health.rub(k, fast * dt);
             }
         }
     }

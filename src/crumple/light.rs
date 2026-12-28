@@ -839,7 +839,7 @@ fn roll(
         if car.wheels[k].lost {
             continue;
         }
-        let size = figures.size_of(car.health.flat[k]);
+        let size = figures.tire;
         let (at, turn) = car.axle(k);
         // As far down as its spring lets it.
         let low = at - up * (before[k] + TRAVEL);
@@ -924,8 +924,7 @@ fn roll(
             let over = (velocity.dot(foot.along), velocity.dot(foot.side));
             let press = foot.force * h;
             // Each stops its share of the car.
-            let flat = car.health.flat[foot.wheel];
-            let (long, wide) = wheel.grip(figures, press, body.light * 4.0, over, flat, h);
+            let (long, wide) = wheel.grip(figures, press, body.light * 4.0, over, h);
             wheel.foot = Some(foot.at);
             let push = foot.out * press + foot.along * long + foot.side * wide;
             body.push(foot.off, push);

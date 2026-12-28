@@ -1,6 +1,5 @@
 //! What damage does to a car beyond its looks: a radiator that leaks until the engine seizes,
-//! steering that is bent, tires that torn metal cuts, and doors that no longer shut. And a list
-//! of all that is wrong with it.
+//! steering that is bent, and doors that no longer shut. And a list of all that is wrong with it.
 
 use super::{
     car::Shot,
@@ -25,8 +24,6 @@ pub const HOT: f32 = 112.0;
 const SEIZES: f32 = 150.0;
 /// How bent what is around the radiator must be for it to leak.
 const LEAKS: f32 = 0.12;
-/// How far bent metal rubs along a tire before it is through, in meters.
-const TOUGH: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Health {
@@ -41,9 +38,6 @@ pub struct Health {
     pub pull: f32,
     /// How much of the cabin's room is left.
     pub room: f32,
-    /// How far through each tire is, and which are flat.
-    cut: [f32; 4],
-    pub flat: [bool; 4],
     pub gates: [Held; 6],
 }
 
@@ -57,8 +51,6 @@ impl Default for Health {
             stuck: 0.0,
             pull: 0.0,
             room: 1.0,
-            cut: [0.0; 4],
-            flat: [false; 4],
             gates: [Held::Shut; 6],
         }
     }
@@ -82,16 +74,6 @@ impl Health {
     /// How much of its power the engine has left.
     pub fn power(&self) -> f32 {
         1.0 - 0.65 * ((self.heat - HOT) / (SEIZES - HOT)).clamp(0.0, 1.0)
-    }
-
-    /// Metal goes `far` meters along a tire. Says whether that is the end of it.
-    pub fn rub(&mut self, wheel: usize, far: f32) -> bool {
-        self.cut[wheel] += far / TOUGH;
-        self.cut[wheel] >= 1.0 && self.burst(wheel)
-    }
-
-    pub fn burst(&mut self, wheel: usize) -> bool {
-        !std::mem::replace(&mut self.flat[wheel], true)
     }
 }
 
@@ -203,8 +185,6 @@ pub fn works(shot: &Shot) -> Vec<Line> {
     for (k, part) in WHEELS.into_iter().enumerate() {
         let state = if wear.lost[k] {
             ("Came off", Grade::Gone)
-        } else if health.flat[k] {
-            ("Flat tire", Grade::Bad)
         } else {
             ("Fine", Grade::Fine)
         };

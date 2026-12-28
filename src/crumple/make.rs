@@ -55,8 +55,6 @@ pub struct Figures {
     pub tire: f32,
     /// Half the width of a tire.
     pub tread: f32,
-    /// How large a tire is without air.
-    pub flat: f32,
     /// In kilograms: all of it, the motor, and each end of an upright with half of the wheel.
     pub mass: f32,
     pub motor: f32,
@@ -228,7 +226,6 @@ const SUV: Figures = Figures {
     hubs: hubs(0.812, 0.3526, 1.3375),
     tire: 0.349,
     tread: 0.113,
-    flat: 0.28,
     mass: 1620.0,
     motor: 240.0,
     upright: 19.0,
@@ -284,7 +281,6 @@ const SEDAN: Figures = Figures {
     hubs: hubs(0.7875, 0.3156, 1.395),
     tire: 0.312,
     tread: 0.107,
-    flat: 0.255,
     mass: 1510.0,
     motor: 215.0,
     upright: 17.0,
@@ -351,7 +347,6 @@ const VAN: Figures = Figures {
     hubs: hubs(0.832, 0.3643, 1.834),
     tire: 0.36,
     tread: 0.12,
-    flat: 0.28,
     mass: 2450.0,
     motor: 300.0,
     upright: 26.0,

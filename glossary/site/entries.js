@@ -809,7 +809,7 @@ export const entries = [
     code: "S54",
     name: "Grenade",
     description:
-      "A hand grenade by the car. A tap chooses where it lies, also on the hood or the roof, and Under and Inside put it below the floor or among the seats. Pull the pin sets it off after a moment, in slow motion. Real does what a real one does: a short flash, gray smoke and dust, broken windows, flat tires and doors full of holes. Movie adds a ball of fire that throws the car over and leaves it burning. The line at the top counts the holes.",
+      "A hand grenade by the car. A tap chooses where it lies, also on the hood or the roof, and Under and Inside put it below the floor or among the seats. Pull the pin sets it off after a moment, in slow motion. Real does what a real one does: a short flash, gray smoke and dust, broken windows and doors full of holes. Movie adds a ball of fire that throws the car over and leaves it burning. The line at the top counts the holes.",
     adjustments: [
       ["Real", "As strong as 200 g of TNT, with 1,500 splinters at 1,900 m/s. The holes are drawn a little larger than they would be."],
       ["Movie", "The same blast, with a push of its own that takes the car a few meters up. It burns for 24 seconds."],
@@ -1230,7 +1230,7 @@ export const entries = [
       ["Height", "About half of the scene, with the car above it; on a wide screen it is beside the car."],
       ["Order", "Always the same; the worst parts could come first."],
     ],
-    keywords: "status list engine coolant radiator leak temperature steering flat tire doors panel tabs",
+    keywords: "status list engine coolant radiator leak temperature steering doors panel tabs",
   },
   {
     code: "P08",

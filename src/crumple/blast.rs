@@ -410,17 +410,16 @@ impl Car {
                 let hits = far > 0.0
                     && miss.y.hypot(miss.z) < figures.tire
                     && miss.x.abs() < figures.tread;
-                hits.then_some((far, k))
+                hits.then_some(far)
             });
             let size = 0.0045 + 0.0085 * dice.unit().powi(2);
             // How many sheets it gets through.
             let mut left = 1.0 + 2.2 * dice.unit();
             let mut hit = false;
             for (far, panel, t, share) in hits.next().unwrap_or_default() {
-                if let Some((near, wheel)) = tire
+                if let Some(near) = tire
                     && near < far
                 {
-                    self.health.burst(wheel);
                     return false;
                 }
                 let piece = panels[panel];
@@ -462,8 +461,7 @@ impl Car {
                     return false;
                 }
             }
-            if let Some((_, wheel)) = tire {
-                self.health.burst(wheel);
+            if tire.is_some() {
                 return false;
             }
             !hit
