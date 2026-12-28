@@ -739,6 +739,7 @@ pub enum Scene {
     Pileup,
     Grenade,
     Cliff,
+    Shredder,
     Street,
     Crash,
     Stunts,
@@ -750,7 +751,7 @@ pub enum Scene {
 }
 
 impl Scene {
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 61] = [
         Self::Pile,
         Self::Machine,
         Self::Pyramid,
@@ -803,6 +804,7 @@ impl Scene {
         Self::Pileup,
         Self::Grenade,
         Self::Cliff,
+        Self::Shredder,
         Self::Street,
         Self::Crash,
         Self::Stunts,
@@ -862,6 +864,7 @@ impl Scene {
             | Self::Pileup
             | Self::Grenade
             | Self::Cliff
+            | Self::Shredder
             | Self::Street
             | Self::Crash
             | Self::Stunts
@@ -930,6 +933,7 @@ impl Scene {
             Self::Pileup => "Pile-up",
             Self::Grenade => "Grenade",
             Self::Cliff => "Cliff drop",
+            Self::Shredder => "Shredder line",
             Self::Street => "Road",
             Self::Crash => "Crash test",
             Self::Stunts => "Stunts",
@@ -984,6 +988,7 @@ impl Scene {
                 | Self::Pileup
                 | Self::Grenade
                 | Self::Cliff
+                | Self::Shredder
                 | Self::Street
                 | Self::Crash
                 | Self::Stunts

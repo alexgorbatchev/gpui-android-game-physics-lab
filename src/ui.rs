@@ -346,14 +346,21 @@ impl Lab {
                 ]
             }
             Tab::Wreck => {
-                let drive_start = all
+                let side_start = all
                     .iter()
                     .position(|&s| s == Scene::Cliff)
                     .unwrap_or(all.len());
-                let (machines, driving) = all.split_at(drive_start);
+                let drive_start = all
+                    .iter()
+                    .position(|&s| s == Scene::Street)
+                    .unwrap_or(all.len());
+                let machines = all[..side_start].to_vec();
+                let side = all[side_start..drive_start].to_vec();
+                let driving = all[drive_start..].to_vec();
                 vec![
-                    grid(Some("Crash machines"), machines.to_vec()),
-                    grid(Some("Side-view & driving"), driving.to_vec()),
+                    grid(Some("Crash machines"), machines),
+                    grid(Some("Side-view mayhem"), side),
+                    grid(Some("Driving"), driving),
                 ]
             }
             _ => vec![grid(None, all)],

@@ -3,11 +3,12 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use bevy::math::{Quat, Vec3, vec3};
+use bevy::math::{Quat, Vec2, Vec3, vec3};
 
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
+    side::{Belt, Pendulum, Shredder, Stomp},
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -32,6 +33,7 @@ pub enum Stand {
     Pileup,
     Grenade,
     Cliff(CliffKind),
+    Shredder(ShredderKind),
     Street,
     Wall,
     Pole,
@@ -58,6 +60,24 @@ pub enum CliffKind {
     Ramp,
 }
 
+/// Which realistic side-view shredder factory layout is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShredderKind {
+    StompLine,
+    PendulumGauntlet,
+    TwoTier,
+}
+
+/// Framing bounds for a 2.5D side-view Crash scene.
+#[derive(Clone, Copy, Debug)]
+pub struct SideCam {
+    pub start_focus: Vec2,
+    pub start_dist: f32,
+    pub z_bounds: (f32, f32),
+    pub y_bounds: (f32, f32),
+    pub follow_dist: (f32, f32),
+}
+
 impl Stand {
     pub fn of(scene: Scene, level: usize) -> Self {
         let pick = |all: &[Self]| all[level % all.len()];
@@ -80,6 +100,11 @@ impl Stand {
                 Self::Cliff(CliffKind::Terraces),
                 Self::Cliff(CliffKind::Chute),
                 Self::Cliff(CliffKind::Ramp),
+            ]),
+            Scene::Shredder => pick(&[
+                Self::Shredder(ShredderKind::StompLine),
+                Self::Shredder(ShredderKind::PendulumGauntlet),
+                Self::Shredder(ShredderKind::TwoTier),
             ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
@@ -109,12 +134,35 @@ impl Stand {
 
     /// Whether the cars must come apart, which light ones do not.
     pub fn tears(self) -> bool {
-        matches!(self, Self::Winch | Self::Grenade | Self::Cliff(_))
+        matches!(
+            self,
+            Self::Winch | Self::Grenade | Self::Cliff(_) | Self::Shredder(_)
+        )
     }
 
     /// Whether the scene runs as a 2.5D side-scroller camera along the z-y plane.
     pub fn side_view(self) -> bool {
-        matches!(self, Self::Cliff(_))
+        matches!(self, Self::Cliff(_) | Self::Shredder(_))
+    }
+
+    /// Camera framing and tracking bounds for side-view scenes.
+    pub fn side_cam(self, start: Vec3) -> SideCam {
+        match self {
+            Self::Shredder(_) => SideCam {
+                start_focus: Vec2::new(start.z + 3.4, start.y + 2.4),
+                start_dist: 44.0,
+                z_bounds: (-4.0, 76.0),
+                y_bounds: (2.2, 14.5),
+                follow_dist: (30.0, 39.0),
+            },
+            _ => SideCam {
+                start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
+                start_dist: 37.5,
+                z_bounds: (-6.0, 74.0),
+                y_bounds: (1.2, 18.0),
+                follow_dist: (28.0, 38.0),
+            },
+        }
     }
 }
 
@@ -123,6 +171,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
     match scene {
         Scene::Drop => &["On the ground", "On another car", "On bollards"],
         Scene::Cliff => &["Stepped cliff", "Container chute", "Sky ramp"],
+        Scene::Shredder => &["Stomp line", "Pendulum gauntlet", "Two-tier shredder"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -415,7 +464,7 @@ impl Stand {
         use Make::{Sedan, Suv, Van};
         match self {
             Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
-            Self::Cliff(_) => &[Sedan, Van, Suv],
+            Self::Cliff(_) | Self::Shredder(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -770,6 +819,123 @@ fn lay(stand: Stand, make: Make) -> Plan {
                     plan.block(Prop::Target, 0.0, 73.0, vec3(3.4, 1.6, 0.9), 0.0);
                 }
             }
+        }
+        Stand::Shredder(kind) => {
+            plan.cars.clear();
+            // Rear concrete curb behind the factory line (+x).
+            for k in 0..22 {
+                let z = -10.0 + k as f32 * 4.5;
+                plan.block(Prop::Concrete, 4.7, z, vec3(0.32, 0.55, 2.2), 0.0);
+            }
+            let add_stomp = |plan: &mut Plan, z: f32, deck_y: f32, rate: f32, phase: f32| {
+                // C-frame guide columns placed on the far side (+x) so the side view stays clear.
+                for dz in [-2.35, 2.35] {
+                    plan.add(
+                        Prop::Post,
+                        Shape::Cuboid(vec3(0.28, 4.25, 0.28)),
+                        vec3(2.8, deck_y + 4.25, z + dz),
+                        Quat::IDENTITY,
+                    );
+                }
+                plan.add(
+                    Prop::Crown,
+                    Shape::Cuboid(vec3(2.3, 0.45, 2.75)),
+                    vec3(0.7, deck_y + 8.45, z),
+                    Quat::IDENTITY,
+                );
+                let plate = plan.add(
+                    Prop::Plate,
+                    Shape::Cuboid(vec3(2.0, 0.45, 2.05)),
+                    vec3(0.0, deck_y + 3.85, z),
+                    Quat::IDENTITY,
+                );
+                Stomp::new(plate, z, deck_y, rate, phase)
+            };
+            let add_pendulum = |plan: &mut Plan, z: f32, deck_y: f32, rate: f32, phase: f32| {
+                let pivot = vec3(0.0, deck_y + 10.2, z);
+                let len = 8.4;
+                let ball = plan.add(
+                    Prop::Ball,
+                    Shape::Ball(1.32),
+                    pivot - Vec3::Y * len,
+                    Quat::IDENTITY,
+                );
+                Pendulum::new(ball, pivot, len, 0.72, rate, phase)
+            };
+
+            let mut belts = Vec::new();
+            let mut stomps = Vec::new();
+            let mut pendulums = Vec::new();
+            match kind {
+                ShredderKind::StompLine => {
+                    let deck_y = 4.0;
+                    plan.cliff(-8.0, 54.0, deck_y, 3.8);
+                    plan.car(0.0, deck_y, -1.5, 0.0);
+                    belts.push(Belt {
+                        z_from: -8.0,
+                        z_to: 54.0,
+                        top_y: deck_y,
+                    });
+                    stomps.push(add_stomp(&mut plan, 11.0, deck_y, 0.48, 0.48));
+                    stomps.push(add_stomp(&mut plan, 25.0, deck_y, 0.54, 0.14));
+                    stomps.push(add_stomp(&mut plan, 39.5, deck_y, 0.58, 0.74));
+                    // Scrap pit at the end of the conveyor.
+                    for &(x, z) in &[(-0.6, 58.0), (0.0, 58.8), (0.6, 59.6)] {
+                        plan.barrel(x, 0.0, z);
+                    }
+                    plan.crate_at(-0.4, 0.0, 61.5, 0.48, 0.1);
+                    plan.crate_at(0.5, 0.0, 61.8, 0.48, -0.15);
+                    plan.car(0.0, 0.0, 65.5, FRAC_PI_2);
+                    plan.block(Prop::Container, 0.0, 72.0, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 76.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                ShredderKind::PendulumGauntlet => {
+                    let deck_y = 4.0;
+                    plan.cliff(-8.0, 58.0, deck_y, 3.8);
+                    plan.car(0.0, deck_y, -1.5, 0.0);
+                    belts.push(Belt {
+                        z_from: -8.0,
+                        z_to: 58.0,
+                        top_y: deck_y,
+                    });
+                    pendulums.push(add_pendulum(&mut plan, 11.5, deck_y, 0.44, 0.05));
+                    pendulums.push(add_pendulum(&mut plan, 24.5, deck_y, 0.48, 0.52));
+                    pendulums.push(add_pendulum(&mut plan, 37.5, deck_y, 0.52, 0.25));
+                    stomps.push(add_stomp(&mut plan, 50.0, deck_y, 0.56, 0.62));
+                    plan.stack(0.0, 63.0);
+                    plan.car(0.0, 0.0, 68.5, PI);
+                    plan.block(Prop::Container, 0.0, 74.5, vec3(1.22, 1.3, 4.2), FRAC_PI_2);
+                }
+                ShredderKind::TwoTier => {
+                    let hi = 9.5;
+                    let lo = 4.0;
+                    plan.cliff(-8.0, 29.0, hi, 3.8);
+                    plan.car(0.0, hi, -1.5, 0.0);
+                    belts.push(Belt {
+                        z_from: -8.0,
+                        z_to: 29.0,
+                        top_y: hi,
+                    });
+                    stomps.push(add_stomp(&mut plan, 10.5, hi, 0.50, 0.46));
+                    pendulums.push(add_pendulum(&mut plan, 21.5, hi, 0.48, 0.12));
+
+                    plan.cliff(30.5, 64.0, lo, 3.8);
+                    belts.push(Belt {
+                        z_from: 30.5,
+                        z_to: 64.0,
+                        top_y: lo,
+                    });
+                    stomps.push(add_stomp(&mut plan, 42.5, lo, 0.54, 0.20));
+                    stomps.push(add_stomp(&mut plan, 55.5, lo, 0.60, 0.72));
+                    for &(x, z) in &[(-0.5, 35.0), (0.5, 35.5)] {
+                        plan.barrel(x, lo, z);
+                    }
+                    plan.stack(0.0, 69.0);
+                    plan.car(0.0, 0.0, 74.0, FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 79.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+            }
+            plan.toy = Toy::Shredder(Shredder::new(belts, stomps, pendulums));
         }
         Stand::Street => road::lay(&mut plan),
     }

@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::math::{Quat, Vec3, vec3};
 
-use super::{bomb::Bomb, plan::LOW};
+use super::{Link, bomb::Bomb, plan::LOW, side::Shredder};
 use crate::crumple::{
     car::{Car, Tow},
     make::Make,
@@ -1161,7 +1161,7 @@ impl Launch {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Toy {
     None,
     Arm(Arm),
@@ -1174,6 +1174,7 @@ pub enum Toy {
     Rush(Rush),
     Bomb(Bomb),
     Launch(Launch),
+    Shredder(Shredder),
 }
 
 impl Toy {
@@ -1194,6 +1195,7 @@ impl Toy {
             Self::Winch(winch) => winch.step(aim, &mut cars[0], dt),
             Self::Stack(stack) => stack.step(cars, dt, gravity),
             Self::Rush(rush) => rush.step(cars, dt),
+            Self::Shredder(shredder) => shredder.step(cars, dt),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1293,6 +1295,7 @@ impl Toy {
             Self::Winch(winch) => Some(&mut winch.power),
             Self::Rush(rush) => Some(&mut rush.power),
             Self::Launch(launch) => Some(&mut launch.power),
+            Self::Shredder(shredder) => Some(&mut shredder.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1313,7 +1316,9 @@ impl Toy {
             Self::Drop(drop) => drop.holds,
             Self::Press(press) => !press.presses && press.down <= 0.0,
             Self::Bomb(bomb) => bomb.waits(),
-            Self::None | Self::Stack(_) | Self::Rush(_) | Self::Launch(_) => false,
+            Self::None | Self::Stack(_) | Self::Rush(_) | Self::Launch(_) | Self::Shredder(_) => {
+                false
+            }
         }
     }
 
@@ -1337,6 +1342,7 @@ impl Toy {
                 }
             }
             Self::Press(press) => !press.presses,
+            Self::Shredder(shredder) => !shredder.running,
             Self::Stack(stack) => {
                 stack.carries.is_none()
                     && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
@@ -1348,7 +1354,7 @@ impl Toy {
 
     /// Takes over what the player chose on another one of its kind.
     pub fn keep(&mut self, old: &Self) {
-        let mut old = *old;
+        let mut old = old.clone();
         if let (Some(now), Some(was)) = (self.power(), old.power()) {
             *now = *was;
         }
@@ -1361,10 +1367,49 @@ impl Toy {
         }
     }
 
+    /// Whether a side-view car has been released from its starting brake.
+    pub fn rolling(&self) -> bool {
+        matches!(self, Self::Launch(launch) if launch.gone)
+            || matches!(self, Self::Shredder(shredder) if shredder.running)
+    }
+
+    /// Whether a powered hazard is actively crushing or slamming into cars.
+    pub fn presses(&self) -> bool {
+        matches!(self, Self::Press(press) if press.pace() < 0.0)
+            || matches!(self, Self::Shredder(shredder) if shredder.pressing())
+    }
+
+    /// Animated heavy kinematic bodies `(body, at, turn, velocity)` that override physics poses.
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        match self {
+            Self::Press(press) => vec![(
+                press.plate,
+                press.place(),
+                Quat::IDENTITY,
+                Vec3::Y * press.pace(),
+            )],
+            Self::Shredder(shredder) => shredder.kinematics(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Structural cables, piston rods and gantry beams for side-view hazards.
+    pub fn side_links(&self, body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
+        match self {
+            Self::Shredder(shredder) => shredder.links(body_pos),
+            _ => Vec::new(),
+        }
+    }
+
     /// Where its bodies belong now.
     pub fn places(&self) -> Vec<(usize, Vec3, Quat)> {
         match self {
             Self::None | Self::Rush(_) | Self::Launch(_) => Vec::new(),
+            Self::Shredder(shredder) => shredder
+                .kinematics()
+                .into_iter()
+                .map(|(body, at, turn, _)| (body, at, turn))
+                .collect(),
             Self::Bomb(bomb) => {
                 let (at, turn) = bomb.place();
                 vec![(bomb.body, at, turn)]

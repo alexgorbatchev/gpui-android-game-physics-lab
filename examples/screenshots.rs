@@ -3130,5 +3130,37 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("shredder", Rapier3d, Setup::Shredder, 0, &[], 0.0),
+        still("shredder-mid", Rapier3d, Setup::Shredder, 0, &[11, 1], 3.0),
+        still("shredder-done", Rapier3d, Setup::Shredder, 0, &[11, 1], 6.5),
+        still(
+            "shredder-pendulum",
+            Rapier3d,
+            Setup::Shredder,
+            1,
+            &[11, 1],
+            3.2,
+        ),
+        still("shredder-two", Rapier3d, Setup::Shredder, 2, &[11, 1], 4.2),
+        still("shredder-box3d", Box3d, Setup::Shredder, 0, &[11, 1], 3.0),
+        still("shredder-avian", Avian3d, Setup::Shredder, 0, &[11, 1], 3.0),
+        shot(
+            "shredder-clip",
+            PHONE,
+            Rapier3d,
+            Setup::Shredder,
+            |driver| {
+                with(driver, |lab| lab.show_stats = false)?;
+                play(driver, 4)?;
+                let launched = Cell::new(false);
+                film(driver, "shredder-clip", 9.0, |lab, t| {
+                    if !launched.get() && t >= 0.4 {
+                        launched.set(true);
+                        lab.sim.strike(11); // Fast
+                        lab.sim.strike(1); // Run line
+                    }
+                })
+            },
+        ),
     ]
 }

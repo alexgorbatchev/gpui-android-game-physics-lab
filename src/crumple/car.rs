@@ -529,6 +529,25 @@ impl Car {
         self.wake();
     }
 
+    /// Adds `delta` (m/s) to the car's velocity without resetting its tumble or fall.
+    pub fn boost(&mut self, delta: Vec3) {
+        if let Some(light) = &mut self.light {
+            light.boost(delta);
+        }
+        for k in 0..self.soft.count() {
+            let now = self.soft.velocity(k);
+            self.soft.set(k, now + delta);
+        }
+        let ahead = delta.dot(self.turn * Vec3::Z);
+        let tire = self.figures().tire;
+        for wheel in &mut self.wheels {
+            wheel.rate += ahead / tire;
+        }
+        self.velocity += delta;
+        self.pace += delta;
+        self.wake();
+    }
+
     /// Gently keeps a tumbling car inside the side-view lane (`x ≈ 0`) without flattening
     /// its 3D crumpling, door swings, or end-over-end rolls.
     pub fn steady_side(&mut self, dt: f32) {

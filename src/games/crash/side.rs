@@ -1,0 +1,259 @@
+//! Realistic 2.5D side-view mayhem toys for Crash: industrial shredders, alpine jumps,
+//! collapsing viaducts, catapults, seesaws, drop shafts and armored plows.
+
+use std::f32::consts::TAU;
+
+use bevy::math::{Quat, Vec3, vec3};
+
+use super::Link;
+use crate::crumple::car::Car;
+
+/// Belt speeds for Shredder line: Normal, Fast, Overdrive (in m/s).
+pub const BELTS: [f32; 3] = [6.0, 9.5, 13.5];
+
+/// One powered conveyor deck pushing cars along +z.
+#[derive(Clone, Copy, Debug)]
+pub struct Belt {
+    pub z_from: f32,
+    pub z_to: f32,
+    pub top_y: f32,
+}
+
+/// One overhead hydraulic stomp press slamming vertically onto the deck.
+#[derive(Clone, Copy, Debug)]
+pub struct Stomp {
+    pub body: usize,
+    pub z: f32,
+    pub low_y: f32,
+    pub high_y: f32,
+    pub rate: f32,
+    pub phase: f32,
+    pub y: f32,
+    pub vy: f32,
+}
+
+impl Stomp {
+    pub fn new(body: usize, z: f32, deck_y: f32, rate: f32, phase: f32) -> Self {
+        let low_y = deck_y + 0.88;
+        let high_y = deck_y + 3.85;
+        let mut s = Self {
+            body,
+            z,
+            low_y,
+            high_y,
+            rate,
+            phase,
+            y: high_y,
+            vy: 0.0,
+        };
+        s.eval(0.0);
+        s
+    }
+
+    /// Evaluates asymmetric hydraulic cycle: slow lift, brief hold, fast downward slam, crush dwell.
+    fn eval(&mut self, speed_scale: f32) {
+        let p = self.phase.rem_euclid(1.0);
+        let span = self.high_y - self.low_y;
+        let freq = self.rate * speed_scale;
+        let (frac, dfrac) = if p < 0.58 {
+            // Smooth rise from bottom to top.
+            let u = p / 0.58;
+            let s = u * u * (3.0 - 2.0 * u);
+            let ds = 6.0 * u * (1.0 - u) / 0.58;
+            (s, ds)
+        } else if p < 0.72 {
+            // Hold poised at the top.
+            (1.0, 0.0)
+        } else if p < 0.86 {
+            // Fast hydraulic slam downward.
+            let u = (p - 0.72) / 0.14;
+            let s = 1.0 - u * u;
+            let ds = -2.0 * u / 0.14;
+            (s, ds)
+        } else {
+            // Dwell briefly at the bottom to finish folding the frame.
+            (0.0, 0.0)
+        };
+        self.y = self.low_y + span * frac;
+        self.vy = span * dfrac * freq;
+    }
+
+    fn step(&mut self, dt: f32, speed_scale: f32) {
+        self.phase = (self.phase + self.rate * speed_scale * dt).rem_euclid(1.0);
+        self.eval(speed_scale);
+    }
+
+    fn pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        (
+            self.body,
+            vec3(0.0, self.y, self.z),
+            Quat::IDENTITY,
+            vec3(0.0, self.vy, 0.0),
+        )
+    }
+}
+
+/// One overhead swinging steel wrecking ball sweeping along z.
+#[derive(Clone, Copy, Debug)]
+pub struct Pendulum {
+    pub body: usize,
+    pub pivot: Vec3,
+    pub len: f32,
+    pub amp: f32,
+    pub rate: f32,
+    pub phase: f32,
+    pub at: Vec3,
+    pub velocity: Vec3,
+}
+
+impl Pendulum {
+    pub fn new(body: usize, pivot: Vec3, len: f32, amp: f32, rate: f32, phase: f32) -> Self {
+        let mut p = Self {
+            body,
+            pivot,
+            len,
+            amp,
+            rate,
+            phase,
+            at: pivot - Vec3::Y * len,
+            velocity: Vec3::ZERO,
+        };
+        p.eval(0.0);
+        p
+    }
+
+    fn eval(&mut self, speed_scale: f32) {
+        let theta = self.amp * (self.phase * TAU).sin();
+        let omega = self.amp * TAU * self.rate * speed_scale * (self.phase * TAU).cos();
+        let (s, c) = theta.sin_cos();
+        self.at = self.pivot + vec3(0.0, -self.len * c, self.len * s);
+        self.velocity = vec3(0.0, self.len * omega * s, self.len * omega * c);
+    }
+
+    fn step(&mut self, dt: f32, speed_scale: f32) {
+        self.phase = (self.phase + self.rate * speed_scale * dt).rem_euclid(1.0);
+        self.eval(speed_scale);
+    }
+
+    fn pose(&self) -> (usize, Vec3, Quat, Vec3) {
+        let along = (self.pivot - self.at).normalize_or(Vec3::Y);
+        let turn = Quat::from_rotation_arc(Vec3::Y, along);
+        (self.body, self.at, turn, self.velocity)
+    }
+}
+
+/// Side-view industrial car shredder line: powered conveyor belts, hydraulic stomp presses,
+/// and swinging steel wrecking pendulums.
+#[derive(Clone, Debug)]
+pub struct Shredder {
+    pub power: usize,
+    pub running: bool,
+    pub belts: Vec<Belt>,
+    pub stomps: Vec<Stomp>,
+    pub pendulums: Vec<Pendulum>,
+}
+
+impl Shredder {
+    pub fn new(belts: Vec<Belt>, stomps: Vec<Stomp>, pendulums: Vec<Pendulum>) -> Self {
+        Self {
+            power: 1,
+            running: false,
+            belts,
+            stomps,
+            pendulums,
+        }
+    }
+
+    fn speed_scale(&self) -> f32 {
+        match self.power {
+            0 => 0.78,
+            1 => 1.0,
+            _ => 1.38,
+        }
+    }
+
+    pub fn toggle(&mut self, cars: &mut [Car]) {
+        self.running = !self.running;
+        if self.running {
+            for car in cars {
+                car.handbrake = false;
+                car.wake();
+            }
+        }
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32) {
+        if !self.running {
+            for stomp in &mut self.stomps {
+                stomp.vy = 0.0;
+            }
+            for pendulum in &mut self.pendulums {
+                pendulum.velocity = Vec3::ZERO;
+            }
+            return;
+        }
+        let scale = self.speed_scale();
+        for stomp in &mut self.stomps {
+            stomp.step(dt, scale);
+        }
+        for pendulum in &mut self.pendulums {
+            pendulum.step(dt, scale);
+        }
+        let target = BELTS[self.power];
+        for car in cars.iter_mut() {
+            let on_belt = self.belts.iter().any(|belt| {
+                car.at.z >= belt.z_from
+                    && car.at.z <= belt.z_to
+                    && car.at.y >= belt.top_y - 0.5
+                    && car.at.y <= belt.top_y + 2.3
+            });
+            if on_belt {
+                car.handbrake = false;
+                let deficit = target - car.velocity.z;
+                if deficit > 0.0 {
+                    // Steady belt drive that keeps even a crushed, wheel-less shell moving.
+                    let accel = (deficit * 5.0).min(24.0);
+                    car.boost(vec3(0.0, 0.0, accel * dt));
+                }
+            }
+        }
+    }
+
+    pub fn pressing(&self) -> bool {
+        self.running
+            && (self.stomps.iter().any(|s| s.vy < -1.0)
+                || self
+                    .pendulums
+                    .iter()
+                    .any(|p| p.velocity.length_squared() > 4.0))
+    }
+
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        let mut out = Vec::with_capacity(self.stomps.len() + self.pendulums.len());
+        out.extend(self.stomps.iter().map(Stomp::pose));
+        out.extend(self.pendulums.iter().map(Pendulum::pose));
+        out
+    }
+
+    pub fn links(&self, body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
+        let mut out = Vec::new();
+        for p in &self.pendulums {
+            let ball = body_pos(p.body);
+            // Suspension cable + overhead yellow steel gantry beam behind the lane.
+            out.push((ball, p.pivot, 0.055, Link::Rope));
+            out.push((
+                vec3(2.8, p.pivot.y, p.pivot.z),
+                vec3(-1.2, p.pivot.y, p.pivot.z),
+                0.22,
+                Link::Yellow,
+            ));
+            out.push((
+                vec3(2.8, 0.0, p.pivot.z),
+                vec3(2.8, p.pivot.y, p.pivot.z),
+                0.24,
+                Link::Yellow,
+            ));
+        }
+        out
+    }
+}

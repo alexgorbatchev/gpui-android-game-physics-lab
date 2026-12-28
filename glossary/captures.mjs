@@ -269,6 +269,15 @@ export default {
       seconds: 9,
       poster: 0.45,
     },
+    S64: {
+      source: [
+        ...code("games/crash/side", "pub const BELTS", "pub struct Shredder"),
+      ],
+      scene: scene("shredder-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.48,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

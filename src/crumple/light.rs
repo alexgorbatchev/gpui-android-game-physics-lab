@@ -266,6 +266,10 @@ impl Light {
         self.spin = Vec3::ZERO;
     }
 
+    pub fn boost(&mut self, delta: Vec3) {
+        self.velocity += delta;
+    }
+
     /// How fast it goes at `at`.
     pub fn pace(&self, at: Vec3, car: &Car) -> Vec3 {
         self.velocity + self.spin.cross(at - middle(car))

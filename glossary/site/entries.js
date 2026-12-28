@@ -936,6 +936,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S64",
+    name: "Shredder line",
+    description:
+      "A realistic 2.5D side-view car shredder line in the Crash tab. Powered conveyor belts carry a crumpling SUV, sedan or van under staggered hydraulic stomp presses and swinging steel wrecking balls before dumping the wreck into a scrap pit.",
+    adjustments: [
+      ["Speed", "Normal, Fast or Overdrive speeds up the belts, hydraulic presses and pendulums together."],
+      ["Layouts", "Stomp line, Pendulum gauntlet and Two-tier shredder."],
+      ["Inspection", "Slow motion, timeline rewind, X-ray, Damage and Vehicle picker work as in every Crash scene."],
+    ],
+    keywords: "crash side view 2.5d shredder line factory conveyor stomp press pendulum wrecking ball crumple realistic car 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

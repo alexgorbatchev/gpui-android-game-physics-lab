@@ -3,14 +3,14 @@
     "src/ui.rs#fn header(": "330ddecfa570"
   },
   "B02": {
-    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6"
+    "src/ui.rs#fn scene_sheet(": "2f83ab8b9f20"
   },
   "B03": {
     "src/ui.rs#let engines = segments(": "3a8018c02c0d"
   },
   "B04": {
-    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6",
-    "src/scene.rs#pub fn name(self)": "392497d8b9e1"
+    "src/ui.rs#fn scene_sheet(": "2f83ab8b9f20",
+    "src/scene.rs#pub fn name(self)": "8e1e082d54c0"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -39,8 +39,8 @@
     "src/ui.rs#.tooltip(Tooltip::text(name))": "bf859d98b176"
   },
   "B12": {
-    "src/ui.rs#fn scene_sheet(": "39bef1b6d6b6",
-    "src/scene.rs#pub fn engines(self)": "26ab00eebf23",
+    "src/ui.rs#fn scene_sheet(": "2f83ab8b9f20",
+    "src/scene.rs#pub fn engines(self)": "b2e3889cd182",
     "src/lab.rs#pub fn open(": "cc2aa8d9f74d"
   },
   "G01": {
@@ -390,9 +390,9 @@
     "src/stage/highrise/mod.rs": "7632c3bce8f8"
   },
   "S42": {
-    "src/games/crash/mod.rs": "e51717e1bd33",
-    "src/games/crash/plan.rs": "564c7a423958",
-    "src/crumple/car.rs": "66056fb35159",
+    "src/games/crash/mod.rs": "681011acbfda",
+    "src/games/crash/plan.rs": "bea6512042ca",
+    "src/crumple/car.rs": "0d48bba63f6c",
     "src/crumple/drive.rs": "a62a5a24e74a",
     "src/crumple/health.rs": "44ce4aa850c8",
     "src/crumple/lattice.rs": "7e0aa7b1fcc6",
@@ -436,7 +436,7 @@
     "src/stage/wreck/street.rs": "e0c7e0aa848d"
   },
   "S50": {
-    "src/games/crash/plan.rs": "564c7a423958",
+    "src/games/crash/plan.rs": "bea6512042ca",
     "src/stage/wreck/props.rs": "282a56efc34c"
   },
   "S51": {
@@ -448,12 +448,12 @@
   "S52": {
     "src/games/crash/toys.rs#impl Stack {": "f940d71c37dd",
     "src/stage/wreck/machine.rs#fn weight(": "a760f9cad94d",
-    "src/crumple/light.rs": "c934ab65abac"
+    "src/crumple/light.rs": "09834121f134"
   },
   "S53": {
     "src/games/crash/toys.rs#impl Rush {": "196561e3632b",
     "src/games/crash/toys.rs#pub const SPEEDS: ": "f133948091dd",
-    "src/crumple/light.rs": "c934ab65abac"
+    "src/crumple/light.rs": "09834121f134"
   },
   "S54": {
     "src/games/crash/bomb.rs": "5a8c5cf6e30f",
@@ -490,6 +490,10 @@
     "src/games/crash/toys.rs#pub const LAUNCHES": "3fc07730a748",
     "src/games/crash/toys.rs#pub struct Launch": "c172a9a98de1",
     "src/stage/wreck/props.rs#fn cliff(": "57dd69142355"
+  },
+  "S64": {
+    "src/games/crash/side.rs#pub const BELTS": "0c5ec7e76c78",
+    "src/games/crash/side.rs#pub struct Shredder": "afdf822679b6"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"
