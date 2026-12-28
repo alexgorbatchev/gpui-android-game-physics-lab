@@ -228,7 +228,7 @@ fn build_level(
             }
             // Final target stack on the right
             spawn_relay(&mut recipe, Kind::Truck, vec2(34.5, 0.02), Some(2));
-            spawn_relay(&mut recipe, Kind::Compact, vec2(34.5, 1.95), Some(3));
+            spawn_relay(&mut recipe, Kind::Compact, vec2(34.5, 2.22), Some(3));
             spawn_relay(&mut recipe, Kind::Sedan, vec2(40.5, 0.02), Some(4));
             kegs.push(Keg::spawn(&mut recipe, vec2(30.5, 0.02)));
             kegs.push(Keg::spawn(&mut recipe, vec2(38.0, 0.02)));
@@ -270,7 +270,7 @@ fn build_level(
 
             // Target car pile at the end
             spawn_relay(&mut recipe, Kind::Van, vec2(31.5, 0.02), Some(PALE));
-            spawn_relay(&mut recipe, Kind::Compact, vec2(31.5, 2.0), Some(4));
+            spawn_relay(&mut recipe, Kind::Compact, vec2(31.5, 2.18), Some(4));
             spawn_relay(&mut recipe, Kind::Truck, vec2(38.0, 0.02), Some(2));
             kegs.push(Keg::spawn(&mut recipe, vec2(28.0, 0.02)));
             kegs.push(Keg::spawn(&mut recipe, vec2(35.0, 0.02)));
@@ -308,7 +308,7 @@ fn build_level(
                 kegs.push(Keg::spawn(&mut recipe, vec2(l3.x, l3.y + 0.04)));
             }
             spawn_relay(&mut recipe, Kind::Van, vec2(37.0, 0.02), Some(PALE));
-            spawn_relay(&mut recipe, Kind::Compact, vec2(37.0, 2.0), Some(5));
+            spawn_relay(&mut recipe, Kind::Compact, vec2(37.0, 2.18), Some(5));
             spawn_relay(&mut recipe, Kind::Sedan, vec2(43.5, 0.02), Some(3));
             kegs.push(Keg::spawn(&mut recipe, vec2(33.5, 0.02)));
             kegs.push(Keg::spawn(&mut recipe, vec2(40.5, 0.02)));
@@ -456,6 +456,7 @@ impl Game for Seesaw {
                     if idx < 3 {
                         let v = field.world.velocity(car.chassis);
                         if v.y > 2.0 && v.x < 11.5 {
+                            car.grace = car.grace.max(0.22);
                             car.launch(field, vec2(12.5, v.y.max(10.5)), -2.4);
                         }
                     }

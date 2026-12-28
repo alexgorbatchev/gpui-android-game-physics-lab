@@ -462,14 +462,14 @@
     "src/stage/wreck/machine.rs#fn grenade(": "e870726301b0"
   },
   "S55": {
-    "src/games/side/car.rs": "de7bc40f7240",
+    "src/games/side/car.rs": "badcfa46a389",
     "src/games/side/tumbler.rs": "07b48aa419dc"
   },
   "S56": {
     "src/games/side/factory.rs": "bc5585376d64"
   },
   "S57": {
-    "src/games/side/skijump.rs": "8fcc82cecc24"
+    "src/games/side/skijump.rs": "4dd29e1fe9ed"
   },
   "S58": {
     "src/games/side/bridge.rs": "2e518711113a"
@@ -478,13 +478,13 @@
     "src/games/side/slingshot.rs": "c88c97595be3"
   },
   "S60": {
-    "src/games/side/seesaw.rs": "bd9b6705c188"
+    "src/games/side/seesaw.rs": "e7b283c72083"
   },
   "S61": {
-    "src/games/side/shaft.rs": "864d11129bbf"
+    "src/games/side/shaft.rs": "21cd63efef86"
   },
   "S62": {
-    "src/games/side/plow.rs": "876f6345ee91"
+    "src/games/side/plow.rs": "1f97b2584beb"
   },
   "S63": {
     "src/games/crash/toys.rs#pub const LAUNCHES": "3fc07730a748",

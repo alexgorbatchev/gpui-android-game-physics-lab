@@ -208,8 +208,11 @@ fn build_level(
             for &x in &[-3.0, 3.0] {
                 add_pin(&mut recipe, vec2(x, 6.2), 0.58, STEEL);
             }
-            kegs.push(Keg::spawn(&mut recipe, vec2(-4.6, 18.6)));
-            kegs.push(Keg::spawn(&mut recipe, vec2(4.6, 18.6)));
+            // Level perches at baffle tips so kegs rest until a falling car knocks them loose.
+            solid(&mut recipe, vec2(-5.4, 18.2), vec2(0.75, 0.24), 0.0, STONE);
+            solid(&mut recipe, vec2(5.4, 18.2), vec2(0.75, 0.24), 0.0, STONE);
+            kegs.push(Keg::spawn(&mut recipe, vec2(-5.4, 18.46)));
+            kegs.push(Keg::spawn(&mut recipe, vec2(5.4, 18.46)));
             kegs.push(Keg::spawn(&mut recipe, vec2(-2.6, 0.02)));
             kegs.push(Keg::spawn(&mut recipe, vec2(2.6, 0.02)));
         }
@@ -220,8 +223,10 @@ fn build_level(
             solid(&mut recipe, vec2(-2.6, 6.8), vec2(4.0, 0.34), -0.32, STONE);
             add_spinner(&mut recipe, &mut spinners, vec2(2.4, 16.0), 2.1, -3.6);
             add_spinner(&mut recipe, &mut spinners, vec2(-2.4, 10.6), 2.1, 3.8);
-            kegs.push(Keg::spawn(&mut recipe, vec2(-4.2, 18.8)));
-            kegs.push(Keg::spawn(&mut recipe, vec2(4.2, 13.4)));
+            solid(&mut recipe, vec2(-5.2, 18.5), vec2(0.75, 0.24), 0.0, STONE);
+            solid(&mut recipe, vec2(5.2, 13.1), vec2(0.75, 0.24), 0.0, STONE);
+            kegs.push(Keg::spawn(&mut recipe, vec2(-5.2, 18.76)));
+            kegs.push(Keg::spawn(&mut recipe, vec2(5.2, 13.36)));
             kegs.push(Keg::spawn(&mut recipe, vec2(0.0, 0.02)));
         }
         // Level 2: Compact pit (narrow funnel with twin opposing spinners + keg cluster)

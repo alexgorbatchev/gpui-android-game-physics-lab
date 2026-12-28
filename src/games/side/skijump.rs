@@ -262,7 +262,7 @@ fn build_level(
             targets.push(SideCar::spawn(
                 &mut recipe,
                 Kind::Compact,
-                vec2(44.0, 1.95),
+                vec2(44.0, 2.18),
                 0.0,
                 Loadout::default(),
                 Some(5),
@@ -386,7 +386,7 @@ fn build_level(
             targets.push(SideCar::spawn(
                 &mut recipe,
                 Kind::Compact,
-                vec2(58.0, 1.95),
+                vec2(58.0, 2.18),
                 0.0,
                 Loadout::default(),
                 Some(5),

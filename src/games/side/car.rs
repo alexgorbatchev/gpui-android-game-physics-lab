@@ -1,6 +1,6 @@
 //! Break-apart 2.5D side-view car built from planar rigid bodies, welded panels, and hinged wheels.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, TAU};
+use std::f32::consts::{FRAC_PI_3, TAU};
 
 use bevy::math::{Quat, Vec2, Vec3, vec3};
 
@@ -41,7 +41,6 @@ impl Kind {
             Self::Compact => Spec {
                 chassis_half: vec3(1.42, 0.22, 0.74),
                 wheelbase: 0.96,
-                track: 0.76,
                 wheel_r: 0.34,
                 chassis_density: 1.6,
                 color: 0, // blue
@@ -52,7 +51,6 @@ impl Kind {
             Self::Sedan => Spec {
                 chassis_half: vec3(1.86, 0.22, 0.78),
                 wheelbase: 1.24,
-                track: 0.80,
                 wheel_r: 0.36,
                 chassis_density: 1.9,
                 color: 1, // crimson/orange-red
@@ -63,7 +61,6 @@ impl Kind {
             Self::Van => Spec {
                 chassis_half: vec3(2.05, 0.24, 0.84),
                 wheelbase: 1.38,
-                track: 0.86,
                 wheel_r: 0.40,
                 chassis_density: 2.3,
                 color: PALE,
@@ -74,7 +71,6 @@ impl Kind {
             Self::Truck => Spec {
                 chassis_half: vec3(2.10, 0.25, 0.86),
                 wheelbase: 1.40,
-                track: 0.90,
                 wheel_r: 0.48,
                 chassis_density: 2.5,
                 color: 2, // amber/yellow
@@ -99,7 +95,6 @@ pub struct Loadout {
 struct Spec {
     chassis_half: Vec3,
     wheelbase: f32,
-    track: f32,
     wheel_r: f32,
     chassis_density: f32,
     color: u8,
@@ -115,7 +110,9 @@ pub struct CarPart {
     pub weld_idx: usize,
     pub world_joint: usize,
     pub force_limit: f32,
-    pub jolt_limit: f32,
+    pub dv_limit: f32,
+    pub integrity: f32,
+    pub load_ema: f32,
     pub prev_vel: Vec3,
     pub detached: bool,
     pub points: u32,
@@ -128,7 +125,9 @@ pub struct WheelPart {
     pub side: f32,
     pub radius: f32,
     pub pull_limit: f32,
-    pub jolt_limit: f32,
+    pub dv_limit: f32,
+    pub integrity: f32,
+    pub pull_ema: f32,
     pub prev_vel: Vec3,
     pub detached: bool,
 }
@@ -157,6 +156,7 @@ pub struct SideCar {
     pub damage: f32,
     pub parts_lost: u32,
     pub grace: f32,
+    pub break_cooldown: f32,
     pub bomb_body: Option<usize>,
     pub bomb_fired: bool,
 }
@@ -181,13 +181,16 @@ impl SideCar {
         } else {
             spec.wheel_r
         };
-        let wheel_wide = if loadout.monster { 0.22 } else { 0.15 };
-        // Keep chassis narrower than the wheel inner faces so detaching a wheel never causes
-        // overlap depenetration explosions in Rapier.
+        let wheel_wide = if loadout.monster { 0.18 } else { 0.14 };
+        // Keep ALL vehicles on a shared Z lane layout: every body/panel stays inside |z| <= 0.56
+        // and every wheel sits outside |z| >= 0.62 (track 0.80). That guarantees a wheel from any
+        // car can never overlap another car's chassis/panel in Z, which otherwise creates pure-Z
+        // contacts between Z-locked planar bodies and blows up Rapier's solver.
+        let wheel_track = 0.80_f32;
         let chassis_half = vec3(
             spec.chassis_half.x,
             spec.chassis_half.y,
-            (spec.track - wheel_wide - 0.04).min(spec.chassis_half.z),
+            spec.chassis_half.z.min(0.56),
         );
         let lift = if loadout.monster { 0.16 } else { 0.04 };
         let axle_y = -(chassis_half.y + lift);
@@ -256,7 +259,7 @@ impl SideCar {
                          panel_color: u8,
                          density: f32,
                          force_limit: f32,
-                         jolt_limit: f32,
+                         dv_limit: f32,
                          points: u32|
          -> usize {
             let body = recipe.bodies.len();
@@ -301,7 +304,9 @@ impl SideCar {
                 weld_idx,
                 world_joint: 0,
                 force_limit,
-                jolt_limit,
+                dv_limit,
+                integrity: 1.0,
+                load_ema: 0.0,
                 prev_vel: Vec3::ZERO,
                 detached: frozen,
                 points,
@@ -309,10 +314,10 @@ impl SideCar {
             body
         };
 
-        // 2. Front hood / nose (breaks off on front hits).
+        // 2. Front hood / nose (breaks off on hard front hits).
         let (hood_at, hood_half) = spec.hood;
         let hood = add_panel(
-            recipe, &mut parts, hood_at, hood_half, color, 0.75, 34_000.0, 190.0, 250,
+            recipe, &mut parts, hood_at, hood_half, color, 1.15, 650.0, 14.0, 250,
         );
         // Headlights + dark grille on the hood.
         for side in [-1.0, 1.0] {
@@ -333,7 +338,7 @@ impl SideCar {
         // 3. Cabin / roof greenhouse (tears off on hard rollovers/roof slams).
         let (cab_at, cab_half) = spec.cabin;
         let cabin = add_panel(
-            recipe, &mut parts, cab_at, cab_half, UNSEEN, 0.7, 42_000.0, 210.0, 350,
+            recipe, &mut parts, cab_at, cab_half, UNSEEN, 1.05, 950.0, 19.0, 350,
         );
         // Dark glass cabin core + painted roof cap + front/rear pillars.
         recipe.trims.push(Trim::new(
@@ -359,10 +364,10 @@ impl SideCar {
             }
         }
 
-        // 4. Rear trunk / cargo box (flies off on rear impacts).
+        // 4. Rear trunk / cargo box (flies off on hard rear impacts).
         let (trunk_at, trunk_half) = spec.trunk;
         let trunk = add_panel(
-            recipe, &mut parts, trunk_at, trunk_half, color, 0.75, 34_000.0, 190.0, 250,
+            recipe, &mut parts, trunk_at, trunk_half, color, 1.15, 700.0, 15.0, 250,
         );
         for side in [-1.0, 1.0] {
             recipe.trims.push(Trim::new(
@@ -421,8 +426,10 @@ impl SideCar {
                 body,
                 weld_idx,
                 world_joint: 0,
-                force_limit: 95_000.0,
-                jolt_limit: 420.0,
+                force_limit: 2_200.0,
+                dv_limit: 28.0,
+                integrity: 1.0,
+                load_ema: 0.0,
                 prev_vel: Vec3::ZERO,
                 detached: frozen,
                 points: 200,
@@ -432,7 +439,7 @@ impl SideCar {
             let pod_half = vec3(0.46, 0.14, 0.24);
             let pod_at = vec3(cab_at.x - 0.1, cab_at.y + cab_half.y + 0.18, 0.0);
             let pod = add_panel(
-                recipe, &mut parts, pod_at, pod_half, STEEL, 0.8, 55_000.0, 280.0, 200,
+                recipe, &mut parts, pod_at, pod_half, STEEL, 0.8, 1_200.0, 20.0, 200,
             );
             recipe.trims.push(Trim::new(
                 pod,
@@ -451,9 +458,7 @@ impl SideCar {
         if loadout.bomb {
             let b_half = vec3(0.24, 0.22, 0.24);
             let b_at = vec3(hood_at.x + 0.12, hood_at.y + hood_half.y + 0.24, 0.0);
-            let b = add_panel(
-                recipe, &mut parts, b_at, b_half, KEG, 0.7, 26_000.0, 140.0, 300,
-            );
+            let b = add_panel(recipe, &mut parts, b_at, b_half, KEG, 0.7, 500.0, 12.0, 300);
             recipe.trims.push(Trim::new(
                 b,
                 vec3(0.0, 0.0, 0.0),
@@ -464,6 +469,8 @@ impl SideCar {
         }
 
         // 6. Four hinged planar wheels (front & rear axles, left & right).
+        // Use Shape::Drum (cylinder along Z on Rapier, Box3D, and Avian) so Avian never wraps
+        // wheels in spheres that overlap the chassis and explode when a hinge breaks.
         let mut wheels = Vec::with_capacity(4);
         for &(ax, side) in &[
             (spec.wheelbase, 1.0_f32),
@@ -471,10 +478,8 @@ impl SideCar {
             (-spec.wheelbase, 1.0_f32),
             (-spec.wheelbase, -1.0_f32),
         ] {
-            let at = place(vec3(ax, axle_y, side * spec.track));
+            let at = place(vec3(ax, axle_y, side * wheel_track));
             let body = recipe.bodies.len();
-            // Align Shape::Wheel's local x-axle with world +z, plus the car's initial pitch.
-            let wheel_turn = rot * Quat::from_rotation_y(-FRAC_PI_2);
             recipe.bodies.push(Body {
                 color: RUBBER,
                 guided: frozen,
@@ -483,16 +488,16 @@ impl SideCar {
                 drag: 0.35,
                 planar: true,
                 bounce: Some(0.12),
-                turn: wheel_turn,
-                ..Body::new(Shape::Wheel(wheel_wide, wheel_r), at)
+                turn: rot,
+                ..Body::new(Shape::Drum(wheel_wide, wheel_r), at)
             });
             for spoke in [0.0, 1.0, 2.0] {
                 recipe.trims.push(Trim {
-                    turn: Quat::from_rotation_x(spoke * FRAC_PI_3),
+                    turn: Quat::from_rotation_z(spoke * FRAC_PI_3),
                     ..Trim::new(
                         body,
                         Vec3::ZERO,
-                        vec3(wheel_wide + 0.015, wheel_r * 0.62, 0.055),
+                        vec3(0.055, wheel_r * 0.62, wheel_wide + 0.015),
                         PALE,
                     )
                 });
@@ -514,8 +519,10 @@ impl SideCar {
                 joint,
                 side,
                 radius: wheel_r,
-                pull_limit: if loadout.monster { 75_000.0 } else { 44_000.0 },
-                jolt_limit: if loadout.monster { 320.0 } else { 230.0 },
+                pull_limit: if loadout.monster { 850.0 } else { 450.0 },
+                dv_limit: if loadout.monster { 26.0 } else { 20.0 },
+                integrity: 1.0,
+                pull_ema: 0.0,
                 prev_vel: Vec3::ZERO,
                 detached: frozen,
             });
@@ -534,6 +541,7 @@ impl SideCar {
             damage: 0.0,
             parts_lost: 0,
             grace: 0.25,
+            break_cooldown: 0.0,
             bomb_body,
             bomb_fired: false,
         }
@@ -659,6 +667,9 @@ impl SideCar {
         if self.grace > 0.0 {
             self.grace = (self.grace - dt).max(0.0);
         }
+        if self.break_cooldown > 0.0 {
+            self.break_cooldown = (self.break_cooldown - dt).max(0.0);
+        }
 
         // Track full flips.
         let mut da = angle - self.prev_angle;
@@ -676,28 +687,41 @@ impl SideCar {
             out.damage_added += 150.0;
         }
 
-        // Chassis impact damage (in m/s sudden velocity change).
+        // Chassis impact damage (timestep-independent velocity shock in m/s, minus gravity).
+        let grav = Vec3::NEG_Y * (9.81 * dt);
         let dv = if vel.is_finite() {
-            (vel - self.prev_vel).length().min(45.0)
+            (vel - self.prev_vel - grav).length().min(45.0)
         } else {
             0.0
         };
         if vel.is_finite() {
             self.prev_vel = vel;
         }
-        if self.grace <= 0.0 && dv > 1.8 {
-            let hit = (dv - 1.5) * 42.0;
+        if self.grace <= 0.0 && dv > 2.4 {
+            let hit = (dv - 2.0) * 38.0;
             out.damage_added += hit;
-            if dv > 5.0 {
-                field.thump(((dv - 4.0) / 14.0).clamp(0.15, 0.85));
+            if dv > 5.5 {
+                field.thump(((dv - 4.5) / 14.0).clamp(0.15, 0.85));
             }
         }
 
-        // Welded panel break checks (strain + direct impact deceleration for cross-engine parity).
+        // Progressive break-apart: cap per-hit wear and parts lost per impact so collisions
+        // shed 1-2 panels or wheels across successive slams instead of exploding on first contact.
+        let max_breaks: u32 = if dv > 22.0 { 2 } else { 1 };
+        let mut broken_now: u32 = 0;
+        let can_wear = self.grace <= 0.0 && self.break_cooldown <= 0.0;
+
+        // Welded panel break checks (timestep-independent dv shock + capped wear + EMA joint load).
         for part in &mut self.parts {
             let pv = field.world.velocity(part.body);
-            let pdv = (pv - part.prev_vel).length();
-            part.prev_vel = pv;
+            let pdv = if pv.is_finite() {
+                (pv - part.prev_vel - grav).length().min(45.0)
+            } else {
+                0.0
+            };
+            if pv.is_finite() {
+                part.prev_vel = pv;
+            }
             if part.detached || self.grace > 0.0 {
                 continue;
             }
@@ -707,11 +731,25 @@ impl SideCar {
             } else {
                 0.0
             };
-            let jolt = if pv.is_finite() { pdv / dt } else { 0.0 };
-            if load > part.force_limit || jolt > part.jolt_limit {
+            part.load_ema = part.load_ema * 0.65 + load * 0.35;
+            let wear_floor = part.dv_limit * 0.58;
+            let hit_now = pdv > wear_floor || part.load_ema > part.force_limit;
+            if can_wear && pdv > wear_floor {
+                let frac = ((pdv - wear_floor) / (part.dv_limit - wear_floor)).clamp(0.0, 2.0);
+                // Cap per-hit wear so one bounce never silently zeroes every panel on the car.
+                let wear = (frac.powf(1.2) * 0.52).min(0.55);
+                part.integrity = (part.integrity - wear).max(0.0);
+            }
+            let failed = part.integrity <= 0.0
+                || pdv > part.dv_limit * 1.65
+                || part.load_ema > part.force_limit;
+            let can_break =
+                (self.break_cooldown <= 0.0 || broken_now > 0) && broken_now < max_breaks;
+            if hit_now && failed && can_break {
                 part.detached = true;
                 field.world.cut(part.world_joint);
                 self.parts_lost += 1;
+                broken_now += 1;
                 out.parts_broken += 1;
                 out.damage_added += part.points as f32;
                 field.thump(0.35);
@@ -719,7 +757,7 @@ impl SideCar {
                     self.bomb_fired = true;
                     out.bomb_at = Some(field.at(part.body));
                 }
-            } else if self.bomb_body == Some(part.body) && !self.bomb_fired && pdv > 4.5 {
+            } else if self.bomb_body == Some(part.body) && !self.bomb_fired && pdv > 8.5 {
                 self.bomb_fired = true;
                 out.bomb_at = Some(field.at(part.body));
             }
@@ -728,21 +766,45 @@ impl SideCar {
         // Wheel hinge snap-off checks.
         for wheel in &mut self.wheels {
             let wv = field.world.velocity(wheel.body);
-            let wdv = (wv - wheel.prev_vel).length();
-            wheel.prev_vel = wv;
+            let wdv = if wv.is_finite() {
+                (wv - wheel.prev_vel - grav).length().min(45.0)
+            } else {
+                0.0
+            };
+            if wv.is_finite() {
+                wheel.prev_vel = wv;
+            }
             if wheel.detached || self.grace > 0.0 {
                 continue;
             }
             let pull = field.world.pull(wheel.joint);
-            let jolt = wdv / dt;
-            if pull > wheel.pull_limit || jolt > wheel.jolt_limit {
+            let pull = if pull.is_finite() { pull } else { 0.0 };
+            wheel.pull_ema = wheel.pull_ema * 0.65 + pull * 0.35;
+            let wear_floor = wheel.dv_limit * 0.62;
+            let hit_now = wdv > wear_floor || wheel.pull_ema > wheel.pull_limit;
+            if can_wear && wdv > wear_floor {
+                let frac = ((wdv - wear_floor) / (wheel.dv_limit - wear_floor)).clamp(0.0, 2.0);
+                // Wheels stay attached through moderate bumps and shed progressively on heavy slams.
+                let wear = (frac.powf(1.2) * 0.42).min(0.42);
+                wheel.integrity = (wheel.integrity - wear).max(0.0);
+            }
+            let failed = wheel.integrity <= 0.0
+                || wdv > wheel.dv_limit * 1.75
+                || wheel.pull_ema > wheel.pull_limit;
+            let can_break =
+                (self.break_cooldown <= 0.0 || broken_now > 0) && broken_now < max_breaks;
+            if hit_now && failed && can_break {
                 wheel.detached = true;
                 field.world.cut(wheel.joint);
                 self.parts_lost += 1;
+                broken_now += 1;
                 out.parts_broken += 1;
                 out.damage_added += 220.0;
                 field.thump(0.3);
             }
+        }
+        if broken_now > 0 || (can_wear && dv > 9.0) {
+            self.break_cooldown = 0.16;
         }
 
         self.damage += out.damage_added;
@@ -758,7 +820,15 @@ impl SideCar {
         let intensity = 1.0 - dist / reach;
         self.damage += 300.0 * intensity;
         for part in &mut self.parts {
-            if !part.detached && field.at(part.body).distance(center) < reach * 0.85 {
+            if part.detached {
+                continue;
+            }
+            let pdist = field.at(part.body).distance(center);
+            let p_int = (1.0 - pdist / reach).max(0.0);
+            if p_int > 0.25 {
+                part.integrity = (part.integrity - p_int * 1.15).max(0.0);
+            }
+            if p_int > 0.45 && part.integrity <= 0.0 {
                 part.detached = true;
                 field.world.cut(part.world_joint);
                 self.parts_lost += 1;
@@ -767,12 +837,20 @@ impl SideCar {
                     .normalize_or(Vec3::Y);
                 field.world.push(
                     part.body,
-                    (off + Vec3::Y * 0.5).normalize() * (power * intensity),
+                    (off + Vec3::Y * 0.5).normalize() * (power * p_int),
                 );
             }
         }
         for wheel in &mut self.wheels {
-            if !wheel.detached && field.at(wheel.body).distance(center) < reach * 0.72 {
+            if wheel.detached {
+                continue;
+            }
+            let wdist = field.at(wheel.body).distance(center);
+            let w_int = (1.0 - wdist / reach).max(0.0);
+            if w_int > 0.30 {
+                wheel.integrity = (wheel.integrity - w_int * 1.05).max(0.0);
+            }
+            if w_int > 0.52 && wheel.integrity <= 0.0 {
                 wheel.detached = true;
                 field.world.cut(wheel.joint);
                 self.parts_lost += 1;

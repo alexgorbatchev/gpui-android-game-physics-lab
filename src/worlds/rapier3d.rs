@@ -522,11 +522,18 @@ impl World for Rapier {
         let planar = bodies[weld.a].planar && bodies[weld.b].planar;
         let link = if planar {
             // Planar bodies already lock LinZ, AngX, and AngY; coupling AngX|AngY on zero inverse
-            // inertia would divide by zero in Rapier's solver.
+            // inertia would divide by zero in Rapier's solver. A zero-force motor on unlocked LinZ
+            // keeps planar welds out of Rapier's 4-wide SIMD joint solver without adding force.
+            let planar_weld = SpringCoefficients {
+                natural_frequency: 30.0,
+                damping_ratio: 1.0,
+            };
             GenericJointBuilder::new(
                 JointAxesMask::LIN_X | JointAxesMask::LIN_Y | JointAxesMask::ANG_Z,
             )
-            .softness(WELD)
+            .motor_velocity(JointAxis::LinZ, 0.0, 0.0)
+            .motor_max_force(JointAxis::LinZ, 0.0)
+            .softness(planar_weld)
             .local_frame1(local(weld.a))
             .local_frame2(local(weld.b))
             .contacts_enabled(false)

@@ -169,19 +169,20 @@ fn build_track(recipe: &mut Recipe, level: usize, x0: f32, x1: f32, color: u8) {
             0.72,
             z_off,
         );
-        // Smooth sloped bedrock fill right beneath the thin road deck so valleys never crack
-        // and no deep overhang shadow bands appear.
-        let fill_h = 10.0;
-        let fill_center = mid - normal * (thick * 2.0 + fill_h * 0.5 - 0.06);
-        recipe.trims.push(Trim {
-            turn: Quat::from_rotation_z(ang),
-            ..Trim::new(
-                0,
-                vec3(fill_center.x, fill_center.y, -0.04 - z_off),
-                vec3(len * 0.62, fill_h * 0.5, DEPTH - 0.08 - z_off),
-                ROCK,
-            )
-        });
+        // Vertical bedrock skirt beneath the road deck so convex hill crests never tear open.
+        let fill_h = 18.0;
+        let fill_top = a.y.min(b.y) - thick * 1.1;
+        let fill_center_y = fill_top - fill_h * 0.5;
+        recipe.trims.push(Trim::new(
+            0,
+            vec3(mid.x, fill_center_y, -0.06 - z_off),
+            vec3(
+                (b.x - a.x).abs() * 0.54 + 0.08,
+                fill_h * 0.5,
+                DEPTH - 0.12 - z_off,
+            ),
+            ROCK,
+        ));
     }
     // Distance marker posts every 20 m behind the track.
     let mut d = 20.0;
@@ -411,7 +412,7 @@ fn build_level(
                 &mut targets,
                 level,
                 66.0,
-                1.95,
+                2.18,
                 Kind::Compact,
                 5,
             );
@@ -460,7 +461,7 @@ fn build_level(
                 &mut targets,
                 level,
                 93.0,
-                2.05,
+                2.22,
                 Kind::Compact,
                 5,
             );
@@ -478,7 +479,7 @@ fn build_level(
                 &mut targets,
                 level,
                 19.0,
-                1.75,
+                2.15,
                 Kind::Compact,
                 3,
             );
@@ -498,7 +499,7 @@ fn build_level(
                 &mut targets,
                 level,
                 73.0,
-                2.05,
+                2.22,
                 Kind::Compact,
                 5,
             );
@@ -518,7 +519,7 @@ fn build_level(
                 &mut targets,
                 level,
                 108.0,
-                1.95,
+                2.18,
                 Kind::Sedan,
                 1,
             );
@@ -538,14 +539,14 @@ fn build_level(
     );
     let joint_count = recipe.joints.len();
     hero.bind(joint_count);
-    // Reinforce the scrapyard plow rig slightly so it stays recognizable as it busts through cars.
+    // Reinforce the scrapyard plow rig so it holds together as it busts through cars and shacks.
     for part in &mut hero.parts {
         part.force_limit *= 1.45;
-        part.jolt_limit *= 1.45;
+        part.dv_limit *= 1.45;
     }
     for wheel in &mut hero.wheels {
         wheel.pull_limit *= 1.5;
-        wheel.jolt_limit *= 1.5;
+        wheel.dv_limit *= 1.5;
     }
     for car in &mut targets {
         car.bind(joint_count);
