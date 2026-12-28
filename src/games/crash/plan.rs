@@ -8,7 +8,7 @@ use bevy::math::{Quat, Vec2, Vec3, vec3};
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
-    side::{Alpine, Belt, Pendulum, Shredder, Stomp},
+    side::{Alpine, Belt, Pendulum, Shredder, Span, Stomp, Viaduct},
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -35,6 +35,7 @@ pub enum Stand {
     Cliff(CliffKind),
     Shredder(ShredderKind),
     Alpine(AlpineKind),
+    Viaduct(ViaductKind),
     Street,
     Wall,
     Pole,
@@ -75,6 +76,14 @@ pub enum AlpineKind {
     JunkerValley,
     ContainerLeap,
     MegaJump,
+}
+
+/// Which realistic side-view collapsing viaduct layout is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViaductKind {
+    CanyonViaduct,
+    TwinDeck,
+    WideGorge,
 }
 
 /// Framing bounds for a 2.5D side-view Crash scene.
@@ -120,6 +129,11 @@ impl Stand {
                 Self::Alpine(AlpineKind::ContainerLeap),
                 Self::Alpine(AlpineKind::MegaJump),
             ]),
+            Scene::Viaduct => pick(&[
+                Self::Viaduct(ViaductKind::CanyonViaduct),
+                Self::Viaduct(ViaductKind::TwinDeck),
+                Self::Viaduct(ViaductKind::WideGorge),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -150,13 +164,21 @@ impl Stand {
     pub fn tears(self) -> bool {
         matches!(
             self,
-            Self::Winch | Self::Grenade | Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_)
+            Self::Winch
+                | Self::Grenade
+                | Self::Cliff(_)
+                | Self::Shredder(_)
+                | Self::Alpine(_)
+                | Self::Viaduct(_)
         )
     }
 
     /// Whether the scene runs as a 2.5D side-scroller camera along the z-y plane.
     pub fn side_view(self) -> bool {
-        matches!(self, Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_))
+        matches!(
+            self,
+            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) | Self::Viaduct(_)
+        )
     }
 
     /// Camera framing and tracking bounds for side-view scenes.
@@ -176,6 +198,13 @@ impl Stand {
                 y_bounds: (2.0, 34.0),
                 follow_dist: (34.0, 50.0),
             },
+            Self::Viaduct(_) => SideCam {
+                start_focus: Vec2::new(start.z + 3.5, start.y - 3.0),
+                start_dist: 46.0,
+                z_bounds: (-8.0, 88.0),
+                y_bounds: (2.0, 20.0),
+                follow_dist: (34.0, 46.0),
+            },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
                 start_dist: 37.5,
@@ -194,6 +223,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Cliff => &["Stepped cliff", "Container chute", "Sky ramp"],
         Scene::Shredder => &["Stomp line", "Pendulum gauntlet", "Two-tier shredder"],
         Scene::Alpine => &["Junker valley", "Container leap", "Mega jump"],
+        Scene::Viaduct => &["Canyon viaduct", "Twin trestle", "Wide gorge"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -486,7 +516,9 @@ impl Stand {
         use Make::{Sedan, Suv, Van};
         match self {
             Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
-            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) => &[Sedan, Van, Suv],
+            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) | Self::Viaduct(_) => {
+                &[Sedan, Van, Suv]
+            }
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -1070,6 +1102,145 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             }
             plan.toy = Toy::Alpine(Alpine::new(lip_body, lip_hinge, lip_half));
+        }
+        Stand::Viaduct(kind) => {
+            plan.cars.clear();
+            let add_span = |plan: &mut Plan,
+                            z_from: f32,
+                            z_to: f32,
+                            top_y: f32,
+                            with_pier: bool,
+                            delay: f32,
+                            tilt_dir: f32| {
+                let half_y = 0.55;
+                let half_z = (z_to - z_from) * 0.5 - 0.08;
+                let z = (z_from + z_to) * 0.5;
+                let at = vec3(0.0, top_y - half_y, z);
+                let deck = plan.add(
+                    Prop::Deck,
+                    Shape::Cuboid(vec3(3.8, half_y, half_z)),
+                    at,
+                    Quat::IDENTITY,
+                );
+                plan.recipe.bodies[deck].fixed = false;
+                plan.recipe.bodies[deck].guided = true;
+
+                let pier_half_y = (top_y - half_y * 2.0) * 0.5;
+                let pier_at = vec3(0.0, pier_half_y, z_to - 0.7);
+                let pier = if with_pier && pier_half_y > 0.5 {
+                    let body = plan.add(
+                        Prop::Post,
+                        Shape::Cuboid(vec3(0.85, pier_half_y, 0.7)),
+                        pier_at,
+                        Quat::IDENTITY,
+                    );
+                    plan.recipe.bodies[body].fixed = false;
+                    plan.recipe.bodies[body].guided = true;
+                    Some((body, pier_at, pier_half_y))
+                } else {
+                    None
+                };
+                Span::new(deck, pier, at, half_y, delay, tilt_dir)
+            };
+
+            let mut spans = Vec::new();
+            let (deck_y, convoy_speed) = match kind {
+                ViaductKind::CanyonViaduct => {
+                    let top = 14.0;
+                    // Left & right canyon cliff abutments.
+                    plan.cliff(-24.0, 6.0, top, 4.0);
+                    plan.cliff(62.0, 90.0, top, 4.0);
+                    // 3-car realistic convoy on the left approach.
+                    plan.car(0.0, top, 2.0, 0.0);
+                    plan.car(0.0, top, -5.5, 0.0);
+                    plan.car(0.0, top, -13.0, 0.0);
+                    // 4 collapsible bridge spans across the 56 m gorge.
+                    for i in 0..4 {
+                        let z0 = 6.0 + i as f32 * 14.0;
+                        let tilt = if i % 2 == 0 { 1.0 } else { -1.0 };
+                        spans.push(add_span(
+                            &mut plan,
+                            z0,
+                            z0 + 14.0,
+                            top,
+                            i < 3,
+                            1.15 + i as f32 * 0.42,
+                            tilt,
+                        ));
+                    }
+                    // Gorge debris & containers at the bottom.
+                    plan.block(Prop::Container, 0.0, 26.0, vec3(1.22, 1.3, 4.0), FRAC_PI_2);
+                    plan.stack(0.0, 40.0);
+                    plan.block(Prop::Container, 0.0, 50.0, vec3(1.22, 1.3, 4.0), FRAC_PI_2);
+                    plan.block(Prop::Target, 0.0, 84.0, vec3(3.4, 1.6, 0.9), 0.0);
+                    (top, 16.5)
+                }
+                ViaductKind::TwinDeck => {
+                    let hi = 17.0;
+                    let lo = 10.5;
+                    plan.cliff(-24.0, 6.0, hi, 4.0);
+                    plan.cliff(62.0, 90.0, hi, 4.0);
+                    plan.car(0.0, hi, 2.0, 0.0);
+                    plan.car(0.0, hi, -6.0, 0.0);
+                    plan.car(0.0, lo, 14.0, 0.0);
+                    // Upper & lower collapsible spans.
+                    for i in 0..4 {
+                        let z0 = 6.0 + i as f32 * 14.0;
+                        let tilt = if i % 2 == 0 { 1.0 } else { -1.0 };
+                        spans.push(add_span(
+                            &mut plan,
+                            z0,
+                            z0 + 14.0,
+                            hi,
+                            false,
+                            1.05 + i as f32 * 0.36,
+                            tilt,
+                        ));
+                        spans.push(add_span(
+                            &mut plan,
+                            z0,
+                            z0 + 14.0,
+                            lo,
+                            i < 3,
+                            1.45 + i as f32 * 0.40,
+                            -tilt,
+                        ));
+                    }
+                    for &(x, z) in &[(-0.5, 24.0), (0.5, 24.5), (0.0, 38.0)] {
+                        plan.barrel(x, lo, z);
+                    }
+                    plan.stack(0.0, 34.0);
+                    plan.block(Prop::Container, 0.0, 48.0, vec3(1.22, 1.3, 4.0), FRAC_PI_2);
+                    (hi, 15.5)
+                }
+                ViaductKind::WideGorge => {
+                    let top = 16.0;
+                    plan.cliff(-24.0, 6.0, top, 4.0);
+                    plan.cliff(76.0, 102.0, top, 4.0);
+                    plan.car(0.0, top, 2.0, 0.0);
+                    plan.car(0.0, top, -5.5, 0.0);
+                    plan.car(0.0, top, -13.0, 0.0);
+                    for i in 0..5 {
+                        let z0 = 6.0 + i as f32 * 14.0;
+                        let tilt = if i % 2 == 0 { 1.0 } else { -1.0 };
+                        spans.push(add_span(
+                            &mut plan,
+                            z0,
+                            z0 + 14.0,
+                            top,
+                            i < 4,
+                            0.95 + i as f32 * 0.38,
+                            tilt,
+                        ));
+                    }
+                    plan.stack(0.0, 24.0);
+                    plan.block(Prop::Container, 0.0, 40.0, vec3(1.22, 1.3, 4.0), FRAC_PI_2);
+                    plan.stack(0.0, 56.0);
+                    plan.block(Prop::Target, 0.0, 94.0, vec3(3.4, 1.6, 0.9), 0.0);
+                    (top, 19.0)
+                }
+            };
+            plan.toy = Toy::Viaduct(Viaduct::new(deck_y, convoy_speed, spans));
         }
         Stand::Street => road::lay(&mut plan),
     }

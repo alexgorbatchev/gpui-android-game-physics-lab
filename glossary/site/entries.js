@@ -962,6 +962,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S66",
+    name: "Bridge drop",
+    description:
+      "A realistic 2.5D side-view collapsing viaduct in the Crash tab. Send a three-car convoy of crumpling SUVs, sedans and vans across a multi-span concrete canyon bridge while demolition charges blow the piers in sequence or all at once.",
+    adjustments: [
+      ["Detonation", "Auto, Early or Manual timing, plus Blow piers! to drop every remaining span immediately."],
+      ["Bridges", "Canyon viaduct, double-deck Twin trestle and Wide gorge."],
+      ["Inspection", "Slow motion, timeline rewind, X-ray, Damage and Vehicle picker work as in every Crash scene."],
+    ],
+    keywords: "crash side view 2.5d bridge drop viaduct collapse demolition piers convoy canyon gorge crumple realistic car 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

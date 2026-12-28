@@ -365,3 +365,197 @@ impl Alpine {
         Some((at, back * 14.0 + car.velocity * 0.4))
     }
 }
+
+/// One collapsible viaduct deck span and its supporting concrete pier.
+#[derive(Clone, Copy, Debug)]
+pub struct Span {
+    pub deck: usize,
+    pub pier: Option<usize>,
+    pub at: Vec3,
+    pub half_y: f32,
+    pub pier_at: Vec3,
+    pub pier_half_y: f32,
+    /// When the span is scheduled to blow after convoy launch (Auto mode), in seconds.
+    pub delay: f32,
+    /// Pitch angular velocity direction when collapsing (+1 or -1).
+    pub tilt_dir: f32,
+    pub blown: bool,
+    pub vy: f32,
+    pub pitch: f32,
+    pub omega: f32,
+    pub pier_vy: f32,
+}
+
+impl Span {
+    pub fn new(
+        deck: usize,
+        pier: Option<(usize, Vec3, f32)>,
+        at: Vec3,
+        half_y: f32,
+        delay: f32,
+        tilt_dir: f32,
+    ) -> Self {
+        let (pier, pier_at, pier_half_y) = match pier {
+            Some((id, pos, hy)) => (Some(id), pos, hy),
+            None => (None, Vec3::ZERO, 0.0),
+        };
+        Self {
+            deck,
+            pier,
+            at,
+            half_y,
+            pier_at,
+            pier_half_y,
+            delay,
+            tilt_dir,
+            blown: false,
+            vy: 0.0,
+            pitch: 0.0,
+            omega: 0.0,
+            pier_vy: 0.0,
+        }
+    }
+
+    fn blow(&mut self) -> Vec3 {
+        self.blown = true;
+        self.vy = -1.8;
+        self.omega = self.tilt_dir * 0.85;
+        self.pier_vy = -5.5;
+        if self.pier.is_some() {
+            self.pier_at.with_y(self.at.y - 1.2)
+        } else {
+            self.at - Vec3::Y * 0.5
+        }
+    }
+
+    fn step(&mut self, dt: f32, gravity: f32) {
+        if !self.blown {
+            return;
+        }
+        let floor_y = self.half_y + 0.15;
+        if self.at.y > floor_y {
+            self.vy -= gravity * dt;
+            self.at.y += self.vy * dt;
+            self.pitch = (self.pitch + self.omega * dt).clamp(-1.15, 1.15);
+            if self.at.y <= floor_y {
+                self.at.y = floor_y;
+                self.vy = 0.0;
+                self.omega = 0.0;
+            }
+        }
+        if self.pier.is_some() && self.pier_at.y > -self.pier_half_y - 2.0 {
+            self.pier_vy -= gravity * 1.4 * dt;
+            self.pier_at.y += self.pier_vy * dt;
+        }
+    }
+}
+
+/// Side-view collapsing multi-span canyon viaduct with convoy and detonatable piers.
+#[derive(Clone, Debug)]
+pub struct Viaduct {
+    /// Timing mode: 0 = Auto, 1 = Early, 2 = Manual.
+    pub power: usize,
+    pub gone: bool,
+    pub elapsed: f32,
+    pub deck_y: f32,
+    pub convoy_speed: f32,
+    pub spans: Vec<Span>,
+    /// Recent pier blast centers waiting to spawn fire/smoke bursts in Crash::step.
+    pub blasts: Vec<Vec3>,
+}
+
+impl Viaduct {
+    pub fn new(deck_y: f32, convoy_speed: f32, spans: Vec<Span>) -> Self {
+        Self {
+            power: 0,
+            gone: false,
+            elapsed: 0.0,
+            deck_y,
+            convoy_speed,
+            spans,
+            blasts: Vec::new(),
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        for car in cars {
+            car.handbrake = false;
+            car.push(vec3(0.0, 0.0, self.convoy_speed));
+        }
+    }
+
+    pub fn blow_all(&mut self, cars: &mut [Car]) {
+        if !self.gone {
+            self.go(cars);
+        }
+        for span in &mut self.spans {
+            if !span.blown {
+                let burst = span.blow();
+                self.blasts.push(burst);
+            }
+        }
+        for car in cars {
+            car.wake();
+        }
+    }
+
+    pub fn blown_count(&self) -> usize {
+        self.spans.iter().filter(|s| s.blown).count()
+    }
+
+    pub fn any_intact(&self) -> bool {
+        self.spans.iter().any(|s| !s.blown)
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32, gravity: f32) {
+        if !self.gone {
+            return;
+        }
+        self.elapsed += dt;
+        // Keep convoy cars cruising across intact bridge deck until they fall off.
+        for car in cars.iter_mut() {
+            car.handbrake = false;
+            if car.at.y >= self.deck_y - 2.0 && car.at.z < 76.0 {
+                let deficit = self.convoy_speed - car.velocity.z;
+                if deficit > 0.0 {
+                    car.boost(vec3(0.0, 0.0, (deficit * 3.5).min(14.0) * dt));
+                }
+            }
+        }
+        let scale = match self.power {
+            0 => 1.0,
+            1 => 0.48,
+            _ => f32::INFINITY,
+        };
+        for span in &mut self.spans {
+            if !span.blown && self.elapsed >= span.delay * scale {
+                let burst = span.blow();
+                self.blasts.push(burst);
+            }
+            span.step(dt, gravity);
+        }
+    }
+
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        let mut out = Vec::with_capacity(self.spans.len() * 2);
+        for s in &self.spans {
+            out.push((
+                s.deck,
+                s.at,
+                Quat::from_rotation_x(s.pitch),
+                vec3(0.0, s.vy, 0.0),
+            ));
+            if let Some(pier) = s.pier {
+                out.push((pier, s.pier_at, Quat::IDENTITY, vec3(0.0, s.pier_vy, 0.0)));
+            }
+        }
+        out
+    }
+
+    pub fn drain_blasts(&mut self) -> Vec<Vec3> {
+        std::mem::take(&mut self.blasts)
+    }
+}

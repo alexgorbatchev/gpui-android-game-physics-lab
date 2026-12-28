@@ -287,6 +287,15 @@ export default {
       seconds: 9,
       poster: 0.42,
     },
+    S66: {
+      source: [
+        ...code("games/crash/side", "pub struct Span", "pub struct Viaduct"),
+      ],
+      scene: scene("viaduct-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.48,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

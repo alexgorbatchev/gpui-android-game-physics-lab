@@ -10,7 +10,7 @@ use super::{
     Link,
     bomb::Bomb,
     plan::LOW,
-    side::{Alpine, Shredder},
+    side::{Alpine, Shredder, Viaduct},
 };
 use crate::crumple::{
     car::{Car, Tow},
@@ -1181,6 +1181,7 @@ pub enum Toy {
     Launch(Launch),
     Shredder(Shredder),
     Alpine(Alpine),
+    Viaduct(Viaduct),
 }
 
 impl Toy {
@@ -1203,6 +1204,7 @@ impl Toy {
             Self::Rush(rush) => rush.step(cars, dt),
             Self::Shredder(shredder) => shredder.step(cars, dt),
             Self::Alpine(alpine) => alpine.step(cars, dt),
+            Self::Viaduct(viaduct) => viaduct.step(cars, dt, gravity),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1304,6 +1306,7 @@ impl Toy {
             Self::Launch(launch) => Some(&mut launch.power),
             Self::Shredder(shredder) => Some(&mut shredder.power),
             Self::Alpine(alpine) => Some(&mut alpine.power),
+            Self::Viaduct(viaduct) => Some(&mut viaduct.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1329,7 +1332,8 @@ impl Toy {
             | Self::Rush(_)
             | Self::Launch(_)
             | Self::Shredder(_)
-            | Self::Alpine(_) => false,
+            | Self::Alpine(_)
+            | Self::Viaduct(_) => false,
         }
     }
 
@@ -1354,6 +1358,7 @@ impl Toy {
             }
             Self::Press(press) => !press.presses,
             Self::Shredder(shredder) => !shredder.running,
+            Self::Viaduct(viaduct) => !viaduct.gone || !viaduct.any_intact(),
             Self::Stack(stack) => {
                 stack.carries.is_none()
                     && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
@@ -1386,6 +1391,7 @@ impl Toy {
         matches!(self, Self::Launch(launch) if launch.gone)
             || matches!(self, Self::Shredder(shredder) if shredder.running)
             || matches!(self, Self::Alpine(alpine) if alpine.gone)
+            || matches!(self, Self::Viaduct(viaduct) if viaduct.gone)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
@@ -1405,6 +1411,7 @@ impl Toy {
             )],
             Self::Shredder(shredder) => shredder.kinematics(),
             Self::Alpine(alpine) => vec![alpine.lip_pose()],
+            Self::Viaduct(viaduct) => viaduct.kinematics(),
             _ => Vec::new(),
         }
     }
@@ -1414,6 +1421,14 @@ impl Toy {
         match self {
             Self::Alpine(alpine) => alpine.exhaust(cars),
             _ => None,
+        }
+    }
+
+    /// Recent demolition blast positions emitted by side-view hazards.
+    pub fn drain_blasts(&mut self) -> Vec<Vec3> {
+        match self {
+            Self::Viaduct(viaduct) => viaduct.drain_blasts(),
+            _ => Vec::new(),
         }
     }
 
@@ -1438,6 +1453,11 @@ impl Toy {
                 let (body, at, turn, _) = alpine.lip_pose();
                 vec![(body, at, turn)]
             }
+            Self::Viaduct(viaduct) => viaduct
+                .kinematics()
+                .into_iter()
+                .map(|(body, at, turn, _)| (body, at, turn))
+                .collect(),
             Self::Bomb(bomb) => {
                 let (at, turn) = bomb.place();
                 vec![(bomb.body, at, turn)]

@@ -3182,5 +3182,21 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("viaduct", Rapier3d, Setup::Viaduct, 0, &[], 0.0),
+        still("viaduct-mid", Rapier3d, Setup::Viaduct, 0, &[10, 1], 2.4),
+        still("viaduct-done", Rapier3d, Setup::Viaduct, 0, &[10, 1], 5.4),
+        still("viaduct-twin", Rapier3d, Setup::Viaduct, 1, &[10, 1], 3.0),
+        shot("viaduct-clip", PHONE, Rapier3d, Setup::Viaduct, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let launched = Cell::new(false);
+            film(driver, "viaduct-clip", 9.0, |lab, t| {
+                if !launched.get() && t >= 0.35 {
+                    launched.set(true);
+                    lab.sim.strike(10); // Auto timing
+                    lab.sim.strike(1); // Send convoy
+                }
+            })
+        }),
     ]
 }
