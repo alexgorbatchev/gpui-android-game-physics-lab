@@ -44,8 +44,8 @@ const GRIP: [f32; 2] = [0.5, 0.42];
 /// and pulls no more.
 const LONGEST: f32 = 1.05;
 const TORN: f32 = 1.7;
-/// How often an edge passes a dent on to the next in one step.
-const SWEEPS: usize = 3;
+/// How often an edge passes a dent on to the next in one frame.
+const SWEEPS: usize = 5;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -192,7 +192,9 @@ fn stuff(make: Make) -> &'static Stuff {
         active.sort_unstable();
         for &k in &active {
             let k = usize::from(k);
-            bears[k] = (bears[k] + extra_bears[k]).min(bears[k] * 5.0);
+            // Keep per-node yield force close to the unthinned shell so impacts crumple panels
+            // deeply; the rigid bottom-out stop in `part` prevents deep interpenetration instead.
+            bears[k] = (bears[k] + extra_bears[k] * 0.25).min(bears[k] * 1.4);
         }
         let max_skin = lattice.soft.radius.iter().copied().fold(0.0_f32, f32::max);
         Stuff {
@@ -363,6 +365,8 @@ struct Contact {
     grip: f32,
     /// One over what it takes to part them.
     whole: f32,
+    /// Pre-solve inward closing speed along `-out`, used when a rigid stop arrests the impact.
+    closing: f32,
     press: f32,
     drag: Vec3,
 }
@@ -578,6 +582,7 @@ fn touch(
             most: light.bears[k] * h,
             grip,
             whole: 0.0,
+            closing: 0.0,
             press: 0.0,
             drag: Vec3::ZERO,
         });
@@ -719,6 +724,7 @@ fn meet(
             most: car_most(k, n),
             grip: GRIP[1],
             whole: 0.0,
+            closing: 0.0,
             press: 0.0,
             drag: Vec3::ZERO,
         });
@@ -888,6 +894,7 @@ fn roll(
                 most: BURST * h,
                 grip: 0.3,
                 whole: 0.0,
+                closing: 0.0,
                 press: 0.0,
                 drag: Vec3::ZERO,
             });
@@ -973,6 +980,7 @@ fn part(bodies: &mut [Rigid], blocks: &mut [Block], contacts: &mut [Contact], h:
             With::Car(j, _) => bodies[j].gives(contact.other, contact.out),
         };
         contact.whole = 1.0 / gives;
+        contact.closing = (-parting(bodies, blocks, contact).dot(contact.out)).max(0.0);
     }
     for _ in 0..ROUNDS {
         let mut changed = false;
@@ -982,11 +990,11 @@ fn part(bodies: &mut [Rigid], blocks: &mut [Block], contacts: &mut [Contact], h:
             // What is deep comes out slowly, leaving a small slop so resting contacts settle.
             // Once penetration exceeds normal sheet-metal crumple depth, ramp up separation speed
             // and bearing limit so high-speed impacts cannot bury a car inside a wall or another car.
-            let (wants, most) = if deep > 0.08 {
-                let excess = deep - 0.08;
+            let (wants, most) = if deep > 0.11 {
+                let excess = deep - 0.11;
                 (
                     ((deep - SLOP) * 0.22 / h).min(2.2),
-                    contact.most + excess * 2.5e6 * h,
+                    contact.most + excess * 1.8e6 * h,
                 )
             } else if deep > SLOP {
                 (((deep - SLOP) * 0.12 / h).min(0.4), contact.most)
@@ -1069,7 +1077,7 @@ fn dent_pass(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch
             scratch.moved.push(k as u16);
             scratch.prev.push(light.nodes[k]);
         }
-        light.nodes[k] += by.clamp_length_max(0.16);
+        light.nodes[k] += by.clamp_length_max(0.24);
         if scratch.held[k] != held_gen {
             scratch.held[k] = held_gen;
             scratch.now.push(k as u16);
@@ -1082,7 +1090,7 @@ fn dent_pass(light: &mut Light, dents: &[(u16, Vec3)], scratch: &mut DentScratch
         let k = usize::from(k);
         let off = light.nodes[k] - rest[k].at;
         light.nodes[k] = rest[k].at + off.clamp_length_max(1.1);
-        let req = by.clamp_length_max(0.16);
+        let req = by.clamp_length_max(0.24);
         let req_len = req.length();
         if req_len > 1e-4 && off.length_squared() > 0.35 * 0.35 {
             let actual = (light.nodes[k] - was).dot(req / req_len);
@@ -1426,11 +1434,19 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                 if contact.press < contact.most * 0.98 {
                     continue;
                 }
-                let closing = -now.dot(contact.out);
+                let post_closing = -now.dot(contact.out);
+                // When the rigid bottom-out stop arrested a hard slam (press > most), post-solve
+                // closing speed drops to zero/negative even though sheet metal yielded; keep
+                // pre-solve closing speed so heavy hits still crumple deeply.
+                let closing = if contact.press > contact.most {
+                    post_closing.max(contact.closing)
+                } else {
+                    post_closing
+                };
                 if closing <= 0.06 {
                     continue;
                 }
-                let deep = (closing * h + (contact.deep - SLOP).max(0.0) * 0.15).min(0.05);
+                let deep = (closing * h + (contact.deep - SLOP).max(0.0) * 0.22).min(0.075);
                 let mut share = 1.0;
                 if let With::Car(j, other) = contact.with
                     && !cars[j].asleep
@@ -1492,7 +1508,7 @@ pub fn step(cars: &mut [Car], blocks: &mut [Block], dt: f32, gravity: f32) {
                 dents.dedup_by(|b, a| {
                     let same = a.0 == b.0;
                     if same {
-                        a.1 = (a.1 + b.1).clamp_length_max(0.16);
+                        a.1 = (a.1 + b.1).clamp_length_max(0.24);
                     }
                     same
                 });
