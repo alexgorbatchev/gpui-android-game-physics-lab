@@ -84,7 +84,7 @@ pub fn yard(yard: &Yard) -> [Skin; 2] {
             at = to;
         }
     }
-    grass(&mut skin, low, high);
+    grass(&mut skin, low, high, yard.clear_side);
     for stripe in &yard.stripes {
         let along = stripe.to - stripe.from;
         let way = along.normalize_or(Vec2::X);
@@ -160,7 +160,7 @@ pub fn dome(night: bool) -> Skin {
     skin
 }
 
-fn grass(skin: &mut Skin, low: Vec2, high: Vec2) {
+fn grass(skin: &mut Skin, low: Vec2, high: Vec2, clear_side: bool) {
     const CELL: f32 = 7.5;
     let cells = ((high - low + 2.0 * AROUND) / CELL).ceil();
     for i in 0..cells.x as i32 {
@@ -177,7 +177,7 @@ fn grass(skin: &mut Skin, low: Vec2, high: Vec2) {
             let middle = (from + to) / 2.0;
             let outside = (low - 3.0 - middle).max(middle - high - 3.0).max_element();
             // Nothing stands between the eye and the yard.
-            let clear = middle.y < high.y + 4.0;
+            let clear = middle.y < high.y + 4.0 && (!clear_side || middle.x > low.x - 1.0);
             if outside > 0.0 && clear && noise(i * 3, k * 5) > 0.72 {
                 let size = 1.3 + 1.2 * noise(k, i);
                 let off = Vec2::new(noise(i, k + 9), noise(i + 9, k)) * 3.0;

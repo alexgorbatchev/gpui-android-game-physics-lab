@@ -294,7 +294,7 @@ pub struct Pose {
     /// Where each pane is as a whole, and how it is turned.
     pub panes: Vec<(Vec3, Quat)>,
     /// Where the nodes of a light car were read from, which hold as long as it has no new dent.
-    shape: usize,
+    pub shape: usize,
 }
 
 /// A cable that pulls at a car.
@@ -551,7 +551,7 @@ impl Car {
     /// Gently keeps a tumbling car inside the side-view lane (`x ≈ 0`) without flattening
     /// its 3D crumpling, door swings, or end-over-end rolls.
     pub fn steady_side(&mut self, dt: f32) {
-        if self.asleep || self.light.is_some() {
+        if self.asleep {
             return;
         }
         let damp = (-dt * 2.2).exp();
@@ -560,6 +560,11 @@ impl Car {
         } else {
             0.0
         };
+        if let Some(light) = &mut self.light {
+            light.velocity.x = light.velocity.x * damp + pull;
+            self.velocity.x = light.velocity.x;
+            return;
+        }
         for k in 0..self.soft.count() {
             let mut v = self.soft.velocity(k);
             v.x = v.x * damp + pull;

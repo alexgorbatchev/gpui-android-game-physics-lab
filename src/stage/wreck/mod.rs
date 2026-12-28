@@ -99,6 +99,8 @@ struct Shown {
     /// Kept, so that no other moment gets the same address.
     shots: Option<[Shot; 2]>,
     drawn: Option<Drawn>,
+    /// Cached `(pose.shape, wear_ptr, strain)` for O(1) skip of `Frame::new` on undented light cars.
+    panel_key: Option<(usize, usize, bool)>,
 }
 
 type ShoePart = (Owner, Handle<Mesh>, Finish);
@@ -487,7 +489,7 @@ impl Wreck {
         let ground = if stand == Stand::Street {
             vec![street::ground()]
         } else {
-            props::ground().into()
+            props::ground(stand.side_view()).into()
         };
         let ground: Vec<_> = ground
             .into_iter()
@@ -596,6 +598,7 @@ impl Wreck {
             seen: true,
             shots: None,
             drawn: None,
+            panel_key: None,
         }
     }
 
@@ -651,18 +654,24 @@ impl Wreck {
             if shown.drawn.as_ref() == Some(&drawn) && shown.braking == to.braking {
                 continue;
             }
-            // Stagger panel mesh rebuilds across 4 frames for crowded multi-car scenes while
-            // keeping smaller side-view scenes at full 60 fps deformation.
-            let stagger = crash.cars.len() > MANY;
+            // Stagger panel mesh rebuilds across frames for crowded and multi-car side-view scenes
+            // while keeping rigid transforms and wheels at full frame rate.
+            let stride = if crash.cars.len() > MANY {
+                4
+            } else if crash.stand.side_view() && crash.cars.len() > 1 {
+                2
+            } else {
+                1
+            };
             let mode_changed = shown
                 .drawn
                 .as_ref()
                 .is_none_or(|prev| prev.xray != crash.xray || prev.strain != crash.strain);
-            let fit_panels = !stagger
+            let fit_panels = stride == 1
                 || still
                 || mode_changed
                 || shown.pose.nodes.is_empty()
-                || (tick + k).is_multiple_of(4);
+                || (tick + k).is_multiple_of(stride);
             if fit_panels {
                 shown.drawn = Some(drawn);
             }
@@ -731,6 +740,12 @@ impl Wreck {
                         continue;
                     }
                     let wear = &*view.to.cars[car_idx].wear;
+                    let wear_ptr = std::sync::Arc::as_ptr(&view.to.cars[car_idx].wear).addr();
+                    let panel_key = (shown.pose.shape, wear_ptr, crash.strain);
+                    if shown.pose.shape != 0 && shown.panel_key == Some(panel_key) {
+                        continue;
+                    }
+                    shown.panel_key = (shown.pose.shape != 0).then_some(panel_key);
                     let frame = Frame::new(shown.make, wear, &shown.pose, paint, crash.strain);
                     let fi = frames.len();
                     let car_panels = panels(shown.make, shown.coarse);

@@ -29,8 +29,9 @@ const STEEL: u32 = 0x8a_92_9a;
 const RUBBER: u32 = 0x1d_1e_20;
 
 /// The test track: pavement with a lane down its middle and a mark every ten meters.
-pub fn ground() -> [Skin; 2] {
+pub fn ground(side_view: bool) -> [Skin; 2] {
     let mut yard = Yard {
+        clear_side: side_view,
         low: Vec2::new(-SIDE, BACK),
         high: Vec2::new(SIDE, FAR),
         ..Yard::default()
@@ -57,9 +58,11 @@ pub fn ground() -> [Skin; 2] {
         let z = BACK + 8.0 + k as f32 * 6.0;
         line((0.0, z), (0.0, z + 2.4), 0.1, YELLOW);
     }
-    // Lamps far enough out that nothing hits them.
+    // Lamps far enough out that nothing hits them. Keep the -x side clear for side-view cameras.
     for z in [10.0, 60.0, 110.0] {
-        yard.poles.push(Vec2::new(-SIDE + 1.0, z));
+        if !side_view {
+            yard.poles.push(Vec2::new(-SIDE + 1.0, z));
+        }
         yard.poles.push(Vec2::new(SIDE - 1.0, z));
     }
     yard::yard(&yard)

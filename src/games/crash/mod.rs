@@ -2011,7 +2011,9 @@ impl Crash {
             options: vec!["Full".to_owned(), "Light".to_owned()],
             on: usize::from(light),
         });
-        let note = if self.stand.crowded() {
+        let note = if self.stand.side_view() {
+            "Side-view mayhem scenes always use light cars for speed.".to_owned()
+        } else if self.stand.crowded() {
             "So many cars are always light ones.".to_owned()
         } else if self.stand.tears() {
             "Only full cars come apart, so this one always is.".to_owned()

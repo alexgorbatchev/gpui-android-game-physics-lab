@@ -207,6 +207,8 @@ pub struct House {
 #[derive(Clone, Debug, Default)]
 pub struct Yard {
     pub night: bool,
+    /// Keeps the -x side free of trees so a side-view camera never looks through foliage.
+    pub clear_side: bool,
     /// The paved ground, by its corners in x and z.
     pub low: Vec2,
     pub high: Vec2,

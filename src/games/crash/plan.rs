@@ -214,26 +214,14 @@ impl Stand {
         )
     }
 
-    /// Whether there are so many cars that they can only be light ones.
+    /// Whether there are so many cars (or fast side-view mayhem) that they run as light cars.
     pub fn crowded(self) -> bool {
-        matches!(self, Self::Stack | Self::Pileup)
+        matches!(self, Self::Stack | Self::Pileup) || self.side_view()
     }
 
     /// Whether the cars must come apart, which light ones do not.
     pub fn tears(self) -> bool {
-        matches!(
-            self,
-            Self::Winch
-                | Self::Grenade
-                | Self::Cliff(_)
-                | Self::Shredder(_)
-                | Self::Alpine(_)
-                | Self::Viaduct(_)
-                | Self::Catapult(_)
-                | Self::Lever(_)
-                | Self::Chute(_)
-                | Self::Ram(_)
-        )
+        matches!(self, Self::Winch | Self::Grenade)
     }
 
     /// Whether the scene runs as a 2.5D side-scroller camera along the z-y plane.
