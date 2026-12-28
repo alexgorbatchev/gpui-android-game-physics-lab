@@ -323,6 +323,15 @@ export default {
       seconds: 9,
       poster: 0.45,
     },
+    S70: {
+      source: [
+        ...code("games/crash/side", "pub const RAM_SPEEDS", "pub struct Ram"),
+      ],
+      scene: scene("ram-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.42,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

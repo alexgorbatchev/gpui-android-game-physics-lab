@@ -1014,6 +1014,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S70",
+    name: "Plow run",
+    description:
+      "A realistic 2.5D side-view downhill scrapyard ramming run in the Crash tab. Drive a crumpling SUV, sedan or van fitted with a front steel wedge plow, roof rocket boost and nose hood bomb through wooden shacks, crate barricades, barrels and parked junker cars.",
+    adjustments: [
+      ["Power", "Light, Heavy or Max sets the ramming speed and wedge plow push."],
+      ["Rocket & Boom", "Arm the roof rocket for a launch burn plus mid-run Boost!, and tap Boom! to detonate the nose charge into the scrap pile."],
+      ["Courses", "Junkyard run, Shack alley and Mega gauntlet."],
+    ],
+    keywords: "crash side view 2.5d plow run scrapyard ramming wedge rocket boost hood bomb shack junker cars crumple realistic 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

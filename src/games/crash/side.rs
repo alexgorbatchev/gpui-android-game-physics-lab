@@ -1105,3 +1105,219 @@ impl Chute {
         std::mem::take(&mut self.blasts)
     }
 }
+
+/// Target ramming speeds for Plow run: Light, Heavy, Max (m/s).
+pub const RAM_SPEEDS: [f32; 3] = [15.0, 21.0, 27.5];
+/// Wedge scoop multiplier for each ramming power level.
+pub const RAM_PUSH: [f32; 3] = [0.7, 1.05, 1.5];
+
+/// Side-view downhill scrapyard plow run: nose-mounted steel wedge plow, roof rocket boost,
+/// and hood bomb blast through wooden shacks, crate barricades, and parked junker cars.
+#[derive(Clone, Debug)]
+pub struct Ram {
+    /// Selected ramming rig speed (`0..3`: Light, Heavy, Max).
+    pub power: usize,
+    /// Whether the roof rocket auto-fires at launch.
+    pub armed: bool,
+    /// Whether the run has started.
+    pub gone: bool,
+    /// Whether mid-run Boost! was triggered.
+    pub boosted: bool,
+    /// Whether the nose hood bomb has detonated.
+    pub bombed: bool,
+    /// Remaining roof rocket fuel, in seconds.
+    pub fuel: f32,
+    /// Whether the roof rocket is actively burning this step.
+    pub firing: bool,
+    /// Guided steel wedge plow body riding on the hero car's front pushbars.
+    pub plow: usize,
+    pub plow_at: Vec3,
+    pub plow_turn: Quat,
+    pub plow_vel: Vec3,
+    /// Track end z coordinate where drive assistance cuts out.
+    pub track_end: f32,
+    pub elapsed: f32,
+    pub blasts: Vec<Vec3>,
+    /// Initial positions of parked junker target cars (`cars[1..]`).
+    pub target_homes: Vec<Vec3>,
+    pub smashed: usize,
+}
+
+impl Ram {
+    pub fn new(plow: usize, start_pos: Vec3, track_end: f32) -> Self {
+        Self {
+            power: 1,
+            armed: true,
+            gone: false,
+            boosted: false,
+            bombed: false,
+            fuel: 2.3,
+            firing: false,
+            plow,
+            plow_at: start_pos + vec3(0.0, 0.56, 2.8),
+            plow_turn: Quat::from_rotation_x(-0.34),
+            plow_vel: Vec3::ZERO,
+            track_end,
+            elapsed: 0.0,
+            blasts: Vec::new(),
+            target_homes: Vec::new(),
+            smashed: 0,
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        self.target_homes = cars.iter().skip(1).map(|c| c.at).collect();
+        cars[0].handbrake = false;
+        let speed = RAM_SPEEDS[self.power];
+        cars[0].boost(vec3(0.0, -0.4, speed * 0.72));
+    }
+
+    pub fn toggle_or_boost(&mut self) {
+        if !self.gone {
+            self.armed = !self.armed;
+        } else if self.fuel > 0.05 {
+            self.boosted = true;
+        }
+    }
+
+    pub fn detonate(&mut self, cars: &mut [Car]) {
+        if !self.gone || self.bombed {
+            return;
+        }
+        self.bombed = true;
+        let center = self.plow_at + vec3(0.0, 0.35, 0.5);
+        self.blasts.push(center);
+        // Blast parked junker cars within reach forward and skyward.
+        for car in cars.iter_mut().skip(1) {
+            let off = car.at - center;
+            let dist = off.length();
+            if dist < 12.5 {
+                let falloff = (1.0 - dist / 12.5).powf(1.4);
+                let dir = (off.with_x(0.0).normalize_or(Vec3::Z) + Vec3::Y * 0.85).normalize();
+                car.handbrake = false;
+                car.wake();
+                car.boost(dir * (20.0 * falloff));
+            }
+        }
+        // Small forward kick to keep hero momentum through the shockwave.
+        cars[0].boost(vec3(0.0, 1.2, 2.5));
+    }
+
+    pub fn sync_plow(&mut self, car: &Car) {
+        // `size.z` is already the half-length of the car, so `front_z + 0.55` clears the bumper.
+        let front_z = car.make.figures().size.z;
+        let forward = (car.turn * Vec3::Z).normalize_or(Vec3::Z);
+        let up = (car.turn * Vec3::Y).normalize_or(Vec3::Y);
+        self.plow_at = car.at + forward * (front_z + 0.55) + up * 0.54;
+        self.plow_turn = car.turn * Quat::from_rotation_x(-0.34);
+        self.plow_vel = car.velocity;
+    }
+
+    pub fn step(&mut self, cars: &mut [Car], dt: f32) {
+        self.firing = false;
+        if cars.is_empty() {
+            return;
+        }
+        self.sync_plow(&cars[0]);
+        if !self.gone {
+            return;
+        }
+        self.elapsed += dt;
+        let target_v = RAM_SPEEDS[self.power];
+        let push = RAM_PUSH[self.power];
+
+        // Steady downhill ramming drive while upright and before the end wall.
+        {
+            let hero = &mut cars[0];
+            hero.handbrake = false;
+            let forward = (hero.turn * Vec3::Z).normalize_or(Vec3::Z);
+            let upright = (hero.turn * Vec3::Y).y > 0.35;
+            if hero.at.z < self.track_end - 6.0 && self.elapsed < 10.5 && upright {
+                let deficit = (target_v - hero.velocity.z).clamp(0.0, 9.0);
+                if deficit > 0.2 {
+                    let dir = (forward * 0.78 + Vec3::Z * 0.22).normalize_or(Vec3::Z);
+                    hero.boost(dir * (deficit * 1.45 * dt));
+                }
+            }
+            // Roof rocket: initial 0.9s launch burst if armed, plus manual mid-run Boost!.
+            let auto_burn = self.armed && self.elapsed < 0.9 && self.fuel > 1.35;
+            let air_burn = self.boosted && self.fuel > 0.0;
+            if auto_burn || air_burn {
+                self.firing = true;
+                self.fuel = (self.fuel - dt).max(0.0);
+                let dir = (forward * 0.92 + Vec3::Y * 0.08).normalize_or(Vec3::Z);
+                hero.boost(dir * (19.0 * dt));
+            }
+        }
+
+        // Wedge plow scoops parked junker cars upward and forward on contact.
+        let hero_vz = cars[0].velocity.z;
+        let plow_at = self.plow_at;
+        if hero_vz > 4.0 {
+            for target in cars.iter_mut().skip(1) {
+                let off = target.at - plow_at;
+                let dist = off.with_x(0.0).length();
+                if dist < 3.4 && off.z > -1.4 {
+                    target.handbrake = false;
+                    target.wake();
+                    let scale = ((hero_vz / 18.0).clamp(0.4, 1.5)) * push;
+                    target.boost(vec3(0.0, 7.5 * scale, 8.2 * scale) * (dt * 6.0).min(0.45));
+                }
+            }
+        }
+
+        self.sync_plow(&cars[0]);
+
+        // Count smashed junker cars (displaced or crumpled).
+        self.smashed = cars
+            .iter()
+            .skip(1)
+            .enumerate()
+            .filter(|(i, car)| {
+                let moved = self
+                    .target_homes
+                    .get(*i)
+                    .is_some_and(|home| car.at.distance(*home) > 1.2);
+                moved || car.jolt > 5.0 || car.hurt > 200.0
+            })
+            .count();
+    }
+
+    pub fn pressing(&self) -> bool {
+        self.gone && self.plow_vel.length() > 3.0
+    }
+
+    pub fn exhaust(&self, cars: &[Car]) -> Option<(Vec3, Vec3)> {
+        if !self.firing || cars.is_empty() {
+            return None;
+        }
+        let car = &cars[0];
+        let back = -(car.turn * Vec3::Z);
+        let at = car.at + car.turn * vec3(0.0, 1.0, -1.7);
+        Some((at, back * 15.0 + car.velocity * 0.4))
+    }
+
+    pub fn kinematics(&self) -> Vec<(usize, Vec3, Quat, Vec3)> {
+        vec![(self.plow, self.plow_at, self.plow_turn, self.plow_vel)]
+    }
+
+    pub fn links(&self, _body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
+        // Two heavy steel pushbars bolting the wedge plow blade to the front frame rails.
+        let mut out = Vec::with_capacity(2);
+        let back = -(self.plow_turn * Vec3::Z);
+        let right = self.plow_turn * Vec3::X;
+        for side in [-0.62, 0.62] {
+            let blade = self.plow_at + right * side;
+            let mount = blade + back * 0.58;
+            out.push((mount, blade, 0.085, Link::Steel));
+        }
+        out
+    }
+
+    pub fn drain_blasts(&mut self) -> Vec<Vec3> {
+        std::mem::take(&mut self.blasts)
+    }
+}

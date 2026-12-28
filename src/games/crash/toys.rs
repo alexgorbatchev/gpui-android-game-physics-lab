@@ -10,7 +10,7 @@ use super::{
     Link,
     bomb::Bomb,
     plan::LOW,
-    side::{Alpine, Catapult, Chute, Lever, Shredder, Viaduct},
+    side::{Alpine, Catapult, Chute, Lever, Ram, Shredder, Viaduct},
 };
 use crate::crumple::{
     car::{Car, Tow},
@@ -1185,6 +1185,7 @@ pub enum Toy {
     Catapult(Catapult),
     Lever(Lever),
     Chute(Chute),
+    Ram(Ram),
 }
 
 impl Toy {
@@ -1211,6 +1212,7 @@ impl Toy {
             Self::Catapult(catapult) => catapult.step(cars),
             Self::Lever(lever) => lever.step(cars, dt, gravity),
             Self::Chute(chute) => chute.step(cars, dt, gravity),
+            Self::Ram(ram) => ram.step(cars, dt),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1225,6 +1227,7 @@ impl Toy {
                 car.clamp();
                 winch.under = (car.at, car.turn);
             }
+            Self::Ram(ram) => ram.sync_plow(car),
             _ => {}
         }
     }
@@ -1315,6 +1318,7 @@ impl Toy {
             Self::Viaduct(viaduct) => Some(&mut viaduct.power),
             Self::Catapult(catapult) => Some(&mut catapult.power),
             Self::Lever(lever) => Some(&mut lever.power),
+            Self::Ram(ram) => Some(&mut ram.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1344,7 +1348,8 @@ impl Toy {
             | Self::Viaduct(_)
             | Self::Catapult(_)
             | Self::Lever(_)
-            | Self::Chute(_) => false,
+            | Self::Chute(_)
+            | Self::Ram(_) => false,
         }
     }
 
@@ -1374,6 +1379,7 @@ impl Toy {
             Self::Viaduct(viaduct) => !viaduct.gone || !viaduct.any_intact(),
             Self::Lever(lever) => !lever.dropped || lever.planks.iter().all(|p| p.triggered),
             Self::Chute(chute) => !chute.dropped,
+            Self::Ram(ram) => !ram.gone,
             Self::Stack(stack) => {
                 stack.carries.is_none()
                     && stack.at.distance(vec3(3.4, HANGS, 0.0)) < 0.02
@@ -1393,6 +1399,9 @@ impl Toy {
             now.film = was.film;
         }
         if let (Self::Alpine(now), Self::Alpine(was)) = (&mut *self, &old) {
+            now.armed = was.armed;
+        }
+        if let (Self::Ram(now), Self::Ram(was)) = (&mut *self, &old) {
             now.armed = was.armed;
         }
         if let (Self::Catapult(now), Self::Catapult(was)) = (&mut *self, &old) {
@@ -1417,6 +1426,7 @@ impl Toy {
             || matches!(self, Self::Catapult(catapult) if catapult.gone)
             || matches!(self, Self::Lever(lever) if lever.dropped)
             || matches!(self, Self::Chute(chute) if chute.dropped)
+            || matches!(self, Self::Ram(ram) if ram.gone)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
@@ -1424,6 +1434,7 @@ impl Toy {
         matches!(self, Self::Press(press) if press.pace() < 0.0)
             || matches!(self, Self::Shredder(shredder) if shredder.pressing())
             || matches!(self, Self::Chute(chute) if chute.pressing())
+            || matches!(self, Self::Ram(ram) if ram.pressing())
     }
 
     /// Animated heavy kinematic bodies `(body, at, turn, velocity)` that override physics poses.
@@ -1440,6 +1451,7 @@ impl Toy {
             Self::Viaduct(viaduct) => viaduct.kinematics(),
             Self::Lever(lever) => lever.kinematics(),
             Self::Chute(chute) => chute.kinematics(),
+            Self::Ram(ram) => ram.kinematics(),
             _ => Vec::new(),
         }
     }
@@ -1448,6 +1460,7 @@ impl Toy {
     pub fn exhaust(&self, cars: &[Car]) -> Option<(Vec3, Vec3)> {
         match self {
             Self::Alpine(alpine) => alpine.exhaust(cars),
+            Self::Ram(ram) => ram.exhaust(cars),
             _ => None,
         }
     }
@@ -1458,6 +1471,7 @@ impl Toy {
             Self::Viaduct(viaduct) => viaduct.drain_blasts(),
             Self::Lever(lever) => lever.drain_blasts(),
             Self::Chute(chute) => chute.drain_blasts(),
+            Self::Ram(ram) => ram.drain_blasts(),
             _ => Vec::new(),
         }
     }
@@ -1469,6 +1483,7 @@ impl Toy {
             Self::Catapult(catapult) => catapult.links(),
             Self::Lever(lever) => lever.links(body_pos),
             Self::Chute(chute) => chute.links(body_pos),
+            Self::Ram(ram) => ram.links(body_pos),
             _ => Vec::new(),
         }
     }
@@ -1497,6 +1512,11 @@ impl Toy {
                 .map(|(body, at, turn, _)| (body, at, turn))
                 .collect(),
             Self::Chute(chute) => chute
+                .kinematics()
+                .into_iter()
+                .map(|(body, at, turn, _)| (body, at, turn))
+                .collect(),
+            Self::Ram(ram) => ram
                 .kinematics()
                 .into_iter()
                 .map(|(body, at, turn, _)| (body, at, turn))

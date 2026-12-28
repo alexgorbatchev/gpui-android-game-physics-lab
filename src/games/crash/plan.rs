@@ -9,8 +9,8 @@ use super::{
     bomb::{self, Bomb, ROUND},
     road,
     side::{
-        Alpine, Belt, Catapult, Chute, Jaw, Lever, Paddle, Pendulum, Plank, Shredder, Span, Stomp,
-        Trap, Viaduct,
+        Alpine, Belt, Catapult, Chute, Jaw, Lever, Paddle, Pendulum, Plank, Ram, Shredder, Span,
+        Stomp, Trap, Viaduct,
     },
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
@@ -42,6 +42,7 @@ pub enum Stand {
     Catapult(CatapultKind),
     Lever(LeverKind),
     Chute(ChuteKind),
+    Ram(RamKind),
     Street,
     Wall,
     Pole,
@@ -116,6 +117,14 @@ pub enum ChuteKind {
     JawsPit,
 }
 
+/// Which realistic side-view downhill scrapyard plow course is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RamKind {
+    JunkyardRun,
+    ShackAlley,
+    MegaGauntlet,
+}
+
 /// Framing bounds for a 2.5D side-view Crash scene.
 #[derive(Clone, Copy, Debug)]
 pub struct SideCam {
@@ -179,6 +188,11 @@ impl Stand {
                 Self::Chute(ChuteKind::PaddleShaft),
                 Self::Chute(ChuteKind::JawsPit),
             ]),
+            Scene::Ram => pick(&[
+                Self::Ram(RamKind::JunkyardRun),
+                Self::Ram(RamKind::ShackAlley),
+                Self::Ram(RamKind::MegaGauntlet),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -218,6 +232,7 @@ impl Stand {
                 | Self::Catapult(_)
                 | Self::Lever(_)
                 | Self::Chute(_)
+                | Self::Ram(_)
         )
     }
 
@@ -232,6 +247,7 @@ impl Stand {
                 | Self::Catapult(_)
                 | Self::Lever(_)
                 | Self::Chute(_)
+                | Self::Ram(_)
         )
     }
 
@@ -280,6 +296,13 @@ impl Stand {
                 y_bounds: (8.5, 13.5),
                 follow_dist: (56.0, 60.0),
             },
+            Self::Ram(_) => SideCam {
+                start_focus: Vec2::new(start.z + 2.6, start.y + 0.4),
+                start_dist: 48.0,
+                z_bounds: (-4.0, 86.0),
+                y_bounds: (2.0, 16.0),
+                follow_dist: (32.0, 44.0),
+            },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
                 start_dist: 37.5,
@@ -302,6 +325,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Catapult => &["Container stack", "Twin towers", "Scrap fortress"],
         Scene::Lever => &["Double catapult", "Domino relay", "Canyon seesaw"],
         Scene::Chute => &["Plinko chute", "Paddle shaft", "Crusher jaws"],
+        Scene::Ram => &["Junkyard run", "Shack alley", "Mega gauntlet"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -600,7 +624,8 @@ impl Stand {
             | Self::Viaduct(_)
             | Self::Catapult(_)
             | Self::Lever(_)
-            | Self::Chute(_) => &[Sedan, Van, Suv],
+            | Self::Chute(_)
+            | Self::Ram(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -1646,6 +1671,192 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             }
             plan.toy = Toy::Chute(Chute::new(anvil, traps, paddles, jaws));
+        }
+        Stand::Ram(kind) => {
+            plan.cars.clear();
+            let ram_y = |z: f32| -> f32 {
+                match kind {
+                    RamKind::JunkyardRun => {
+                        let base = if z <= 2.0 {
+                            8.5
+                        } else {
+                            (8.5 - (z - 2.0) * 0.135).max(0.0)
+                        };
+                        let bump1 = 0.85 * (-((z - 29.0) / 3.8).powi(2)).exp();
+                        let bump2 = 0.95 * (-((z - 54.0) / 4.0).powi(2)).exp();
+                        base + bump1 + bump2
+                    }
+                    RamKind::ShackAlley => {
+                        let base = if z <= 2.0 {
+                            10.0
+                        } else {
+                            (10.0 - (z - 2.0) * 0.145).max(0.0)
+                        };
+                        let bump = 0.9 * (-((z - 35.0) / 3.8).powi(2)).exp();
+                        base + bump
+                    }
+                    RamKind::MegaGauntlet => {
+                        let base = if z <= 2.0 {
+                            12.0
+                        } else {
+                            (12.0 - (z - 2.0) * 0.16).max(0.0)
+                        };
+                        let bump1 = 1.05 * (-((z - 26.0) / 3.6).powi(2)).exp();
+                        let bump2 = 1.1 * (-((z - 55.0) / 3.8).powi(2)).exp();
+                        base + bump1 + bump2
+                    }
+                }
+            };
+            let track_end = match kind {
+                RamKind::JunkyardRun => 84.0,
+                RamKind::ShackAlley => 88.0,
+                RamKind::MegaGauntlet => 90.0,
+            };
+
+            // Build smooth downhill concrete scrapyard hillside with solid bedrock beneath.
+            let seg_z: f32 = 4.0;
+            let mut z: f32 = -10.0;
+            while z < track_end - 2.0 {
+                let z0 = z;
+                let z1 = (z + seg_z).min(track_end - 2.0);
+                let y0 = ram_y(z0);
+                let y1 = ram_y(z1);
+                if y0 > 0.05 || y1 > 0.05 {
+                    let dz = z1 - z0;
+                    let dy = y1 - y0;
+                    let slope = (dy / dz).atan();
+                    let len = dz.hypot(dy);
+                    let half = vec3(3.6, 0.36, len * 0.5 + 0.08);
+                    let turn = Quat::from_rotation_x(-slope);
+                    let top = vec3(0.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+                    let at = top - turn * Vec3::Y * half.y;
+                    plan.add(Prop::Concrete, Shape::Cuboid(half), at, turn);
+                    // Solid concrete support underneath, tucked cleanly below the sloped deck.
+                    let fill_top = y0.min(y1) - 0.34;
+                    if fill_top > 0.2 {
+                        let half_y = fill_top * 0.5;
+                        let half_z = (z1 - z0) * 0.5 + 0.05;
+                        plan.add(
+                            Prop::Concrete,
+                            Shape::Cuboid(vec3(3.4, half_y, half_z)),
+                            vec3(0.0, half_y, (z0 + z1) * 0.5),
+                            Quat::IDENTITY,
+                        );
+                    }
+                }
+                z = z1;
+            }
+            // Roadside steel distance posts every 20 m behind the lane.
+            for k in 0..4 {
+                let pz = 20.0 + k as f32 * 20.0;
+                let py = ram_y(pz);
+                plan.add(
+                    Prop::Post,
+                    Shape::Cuboid(vec3(0.22, 1.8, 0.22)),
+                    vec3(4.2, py + 1.8, pz),
+                    Quat::IDENTITY,
+                );
+            }
+            // End-of-line concrete target backstop.
+            plan.block(Prop::Target, 0.0, track_end, vec3(3.6, 2.0, 0.9), 0.0);
+
+            // Helper to spawn a destructible scrapyard shack on the hillside.
+            let add_shack = |plan: &mut Plan, sz: f32| {
+                let y_back = ram_y(sz - 1.9);
+                let y_front = ram_y(sz + 1.9);
+                let y_mid = ram_y(sz);
+                let top = y_back.max(y_front) + 3.2;
+                // Left and right timber walls (along z).
+                plan.add(
+                    Prop::Crate,
+                    Shape::Cuboid(vec3(1.15, 1.55, 0.24)),
+                    vec3(0.0, y_back + 1.55, sz - 1.9),
+                    Quat::IDENTITY,
+                );
+                plan.add(
+                    Prop::Crate,
+                    Shape::Cuboid(vec3(1.15, 1.55, 0.24)),
+                    vec3(0.0, y_front + 1.55, sz + 1.9),
+                    Quat::IDENTITY,
+                );
+                // Loose overhead timber crossbeam and pitched steel roof planks.
+                let beam = plan.add(
+                    Prop::Crate,
+                    Shape::Cuboid(vec3(1.25, 0.24, 2.4)),
+                    vec3(0.0, top, sz),
+                    Quat::IDENTITY,
+                );
+                plan.recipe.bodies[beam].fixed = false;
+                plan.recipe.bodies[beam].density = 110.0;
+                for (dz, ang) in [(-1.1, -0.34_f32), (1.1, 0.34_f32)] {
+                    let roof = plan.add(
+                        Prop::Crown,
+                        Shape::Cuboid(vec3(1.25, 0.16, 1.35)),
+                        vec3(0.0, top + 0.65, sz + dz),
+                        Quat::from_rotation_x(ang),
+                    );
+                    plan.recipe.bodies[roof].fixed = false;
+                    plan.recipe.bodies[roof].density = 110.0;
+                }
+                plan.crate_at(-0.35, y_mid, sz - 0.55, 0.45, 0.04);
+                plan.crate_at(0.35, y_mid, sz + 0.55, 0.45, -0.05);
+                plan.barrel(0.0, y_mid, sz + 0.05);
+            };
+
+            let start_y = ram_y(-3.0);
+            plan.car(0.0, start_y, -3.0, 0.0);
+
+            // Guided steel wedge plow riding in front of the player's car.
+            let plow = plan.add(
+                Prop::Crown,
+                Shape::Cuboid(vec3(1.18, 0.52, 0.22)),
+                vec3(0.0, start_y + 0.54, -3.0 + size.z + 0.55),
+                Quat::from_rotation_x(-0.34),
+            );
+            plan.recipe.bodies[plow].fixed = false;
+            plan.recipe.bodies[plow].guided = true;
+
+            match kind {
+                RamKind::JunkyardRun => {
+                    // Crate barricade, parked junkers, wooden shack, and final scrap pile.
+                    let y1 = ram_y(10.0);
+                    plan.crate_at(-0.4, y1, 10.0, 0.52, 0.04);
+                    plan.crate_at(0.4, y1, 10.0, 0.52, -0.06);
+                    plan.crate_at(0.0, y1 + 1.04, 10.0, 0.52, 0.02);
+                    plan.barrel(0.0, ram_y(14.0), 14.0);
+                    plan.car(0.0, ram_y(20.0) + 0.05, 20.0, FRAC_PI_2);
+                    add_shack(&mut plan, 40.0);
+                    plan.car(0.0, ram_y(52.0) + 0.05, 52.0, PI);
+                    plan.barrel(-0.5, ram_y(60.0), 60.0);
+                    plan.barrel(0.5, ram_y(60.0), 60.0);
+                    plan.car(0.0, ram_y(67.0) + 0.05, 67.0, FRAC_PI_2);
+                    let y2 = ram_y(75.0);
+                    plan.crate_at(0.0, y2, 75.0, 0.55, 0.0);
+                    plan.crate_at(0.0, y2 + 1.1, 75.0, 0.55, 0.05);
+                }
+                RamKind::ShackAlley => {
+                    // Three timber-and-steel shacks alternating with parked junker cars.
+                    add_shack(&mut plan, 15.0);
+                    plan.car(0.0, ram_y(27.0) + 0.05, 27.0, FRAC_PI_2);
+                    add_shack(&mut plan, 43.0);
+                    plan.car(0.0, ram_y(55.0) + 0.05, 55.0, PI);
+                    add_shack(&mut plan, 68.0);
+                    plan.car(0.0, ram_y(78.0) + 0.05, 78.0, FRAC_PI_2);
+                }
+                RamKind::MegaGauntlet => {
+                    // Steep downhill with stacked crates, container jump, heavy shack, and 2-car blockade.
+                    let y1 = ram_y(10.0);
+                    for row in 0..3 {
+                        plan.crate_at(0.0, y1 + row as f32 * 0.96, 10.0, 0.48, 0.03 * row as f32);
+                    }
+                    plan.car(0.0, ram_y(19.0) + 0.05, 19.0, FRAC_PI_2);
+                    add_shack(&mut plan, 39.0);
+                    plan.car(0.0, ram_y(52.0) + 0.05, 52.0, PI);
+                    plan.car(0.0, ram_y(64.0) + 0.05, 64.0, FRAC_PI_2);
+                    add_shack(&mut plan, 75.0);
+                }
+            }
+            plan.toy = Toy::Ram(Ram::new(plow, vec3(0.0, start_y, -3.0), track_end));
         }
         Stand::Street => road::lay(&mut plan),
     }

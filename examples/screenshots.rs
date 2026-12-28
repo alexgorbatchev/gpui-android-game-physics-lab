@@ -3256,5 +3256,26 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("ram", Rapier3d, Setup::Ram, 0, &[], 0.0),
+        still("ram-mid", Rapier3d, Setup::Ram, 0, &[12, 1], 2.8),
+        still("ram-shack", Rapier3d, Setup::Ram, 1, &[12, 1], 3.2),
+        shot("ram-clip", PHONE, Rapier3d, Setup::Ram, |driver| {
+            with(driver, |lab| lab.show_stats = false)?;
+            play(driver, 4)?;
+            let step = Cell::new(0u8);
+            film(driver, "ram-clip", 9.0, |lab, t| {
+                if step.get() == 0 && t >= 0.35 {
+                    step.set(1);
+                    lab.sim.strike(12); // Max power
+                    lab.sim.strike(1); // Go
+                } else if step.get() == 1 && t >= 2.2 {
+                    step.set(2);
+                    lab.sim.strike(15); // Boost!
+                } else if step.get() == 2 && t >= 3.6 {
+                    step.set(3);
+                    lab.sim.strike(1); // Boom!
+                }
+            })
+        }),
     ]
 }

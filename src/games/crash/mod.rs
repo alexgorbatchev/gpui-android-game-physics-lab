@@ -935,7 +935,8 @@ impl Crash {
             | Toy::Viaduct(_)
             | Toy::Catapult(_)
             | Toy::Lever(_)
-            | Toy::Chute(_) => {
+            | Toy::Chute(_)
+            | Toy::Ram(_) => {
                 return (vec3(-0.6, 0.2, 75.5), 0.8);
             }
             Toy::Bomb(_) => {
@@ -1018,6 +1019,19 @@ impl Game for Crash {
                 self.grain(Matter::Fire, blast_at, dir * 0.7, 0.45, 0.48);
                 self.grain(Matter::Smoke, blast_at, dir * 0.45, 2.4, 0.65);
                 self.grain(Matter::Dust, blast_at, dir, 1.9, 0.36);
+            }
+            for k in 0..field.bodies.len() {
+                if field.bodies[k].fixed || field.bodies[k].guided {
+                    continue;
+                }
+                let off = field.at(k) - blast_at;
+                let dist = off.length();
+                if dist < 9.5 {
+                    let falloff = (1.0 - dist / 9.5).powf(1.5);
+                    let dir = (off.normalize_or(Vec3::Z) + Vec3::Y * 0.75).normalize();
+                    let vel = field.world.velocity(k) + dir * (16.0 * falloff);
+                    field.world.push(k, vel.clamp_length_max(28.0));
+                }
             }
         }
         self.smolder(field, dt);
@@ -1397,6 +1411,15 @@ impl Game for Crash {
                 toys.push(blast);
                 Some("Drop cars")
             }
+            Toy::Ram(ram) => {
+                three(["Light", "Heavy", "Max"], ram.power);
+                let mut rocket = Key::new(EXTRA, if ram.gone { "Boost!" } else { "Rocket" });
+                rocket.on = if ram.gone { ram.firing } else { ram.armed };
+                rocket.live = !ram.gone || (ram.fuel > 0.05 && !ram.boosted);
+                rocket.apart = true;
+                toys.push(rocket);
+                Some(if ram.gone { "Boom!" } else { "Go" })
+            }
             Toy::Bomb(bomb) => {
                 three(NOOKS, bomb.nook);
                 for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
@@ -1433,6 +1456,7 @@ impl Game for Crash {
                 Toy::Catapult(catapult) => !catapult.gone,
                 Toy::Lever(lever) => !lever.dropped,
                 Toy::Chute(chute) => !chute.dropped,
+                Toy::Ram(ram) => !ram.gone || !ram.bombed,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
                 Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
@@ -1522,6 +1546,7 @@ impl Game for Crash {
                 Toy::Catapult(catapult) => catapult.cycle_tension(),
                 Toy::Lever(lever) => lever.cycle_height(),
                 Toy::Chute(chute) => chute.floor_blast(&mut self.cars),
+                Toy::Ram(ram) => ram.toggle_or_boost(),
                 _ => {}
             }
             return;
@@ -1577,6 +1602,13 @@ impl Game for Crash {
                     chute.drop_anvil();
                 } else {
                     chute.drop_cars(&mut self.cars);
+                }
+            }
+            Toy::Ram(ram) => {
+                if !ram.gone {
+                    ram.go(&mut self.cars);
+                } else {
+                    ram.detonate(&mut self.cars);
                 }
             }
             Toy::Winch(winch) if !winch.rests() => winch.let_go(),
@@ -1643,7 +1675,8 @@ impl Game for Crash {
             | Toy::Viaduct(_)
             | Toy::Catapult(_)
             | Toy::Lever(_)
-            | Toy::Chute(_) => (-FRAC_PI_2, 0.08),
+            | Toy::Chute(_)
+            | Toy::Ram(_) => (-FRAC_PI_2, 0.08),
             Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
@@ -1785,6 +1818,7 @@ impl Game for Crash {
             Stand::Chute(_) => {
                 Some("Drop the cars down the shaft, slam the 20 t block, or trigger Blast!")
             }
+            Stand::Ram(_) => Some("Pick power, tap Go, then fire Boost! or Boom!"),
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1857,6 +1891,15 @@ impl Game for Crash {
                 .count();
             facts.push(("In pit", format!("{pit} of {}", self.cars.len())));
             facts.push(("Blasts", chute.charges.to_string()));
+            if let Some((_, jolt)) = self.impact {
+                facts.push(("Peak", format!("{jolt:.0} g")));
+            }
+        } else if let Toy::Ram(ram) = &self.toy {
+            let z = view.to.cars[0].moment.stood().0.z;
+            let dist = (z - self.start_z).max(0.0).round() as u32;
+            facts.push(("Dist", format!("{dist} m")));
+            let targets = self.cars.len().saturating_sub(1);
+            facts.push(("Smashed", format!("{}/{}", ram.smashed, targets)));
             if let Some((_, jolt)) = self.impact {
                 facts.push(("Peak", format!("{jolt:.0} g")));
             }
