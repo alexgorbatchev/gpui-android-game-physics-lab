@@ -928,7 +928,12 @@ impl Crash {
                 let high = 3.2 + stack.count as f32 * 0.11;
                 return (vec3(0.9, high, 0.0), 0.86 + stack.count as f32 * 0.01);
             }
-            Toy::Rush(_) | Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) | Toy::Viaduct(_) => {
+            Toy::Rush(_)
+            | Toy::Launch(_)
+            | Toy::Shredder(_)
+            | Toy::Alpine(_)
+            | Toy::Viaduct(_)
+            | Toy::Catapult(_) => {
                 return (vec3(-0.6, 0.2, 75.5), 0.8);
             }
             Toy::Bomb(_) => {
@@ -1364,6 +1369,14 @@ impl Game for Crash {
                 toys.push(blow);
                 Some("Go")
             }
+            Toy::Catapult(catapult) => {
+                three(["Low", "Mid", "High"], catapult.power);
+                let mut pull = Key::new(EXTRA, side::SLING_LABELS[catapult.tension]);
+                pull.live = !catapult.gone;
+                pull.apart = true;
+                toys.push(pull);
+                Some("Fire!")
+            }
             Toy::Bomb(bomb) => {
                 three(NOOKS, bomb.nook);
                 for (id, label, film) in [(REAL, "Real", false), (FILM, "Movie", true)] {
@@ -1397,6 +1410,7 @@ impl Game for Crash {
                 Toy::Launch(launch) => !launch.gone,
                 Toy::Alpine(alpine) => !alpine.gone,
                 Toy::Viaduct(viaduct) => !viaduct.gone,
+                Toy::Catapult(catapult) => !catapult.gone,
                 Toy::Stack(stack) => stack.takes(self.cars.len()),
                 Toy::Bomb(bomb) => bomb.waits(),
                 _ => true,
@@ -1483,6 +1497,7 @@ impl Game for Crash {
                     self.begun = true;
                     viaduct.blow_all(&mut self.cars);
                 }
+                Toy::Catapult(catapult) => catapult.cycle_tension(),
                 _ => {}
             }
             return;
@@ -1528,6 +1543,7 @@ impl Game for Crash {
             Toy::Shredder(shredder) => shredder.toggle(&mut self.cars),
             Toy::Alpine(alpine) => alpine.go(&mut self.cars),
             Toy::Viaduct(viaduct) => viaduct.go(&mut self.cars),
+            Toy::Catapult(catapult) => catapult.go(&mut self.cars),
             Toy::Winch(winch) if !winch.rests() => winch.let_go(),
             toy => toy.strike(),
         }
@@ -1586,9 +1602,11 @@ impl Game for Crash {
             Toy::Winch(_) => (0.4, 0.34),
             Toy::Stack(_) => (0.62, 0.12),
             Toy::Rush(_) => (3.0, 0.42),
-            Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) | Toy::Viaduct(_) => {
-                (-FRAC_PI_2, 0.08)
-            }
+            Toy::Launch(_)
+            | Toy::Shredder(_)
+            | Toy::Alpine(_)
+            | Toy::Viaduct(_)
+            | Toy::Catapult(_) => (-FRAC_PI_2, 0.08),
             Toy::Bomb(_) => (0.9, 0.22),
         };
         Orbit {
@@ -1723,6 +1741,7 @@ impl Game for Crash {
             Stand::Viaduct(_) => {
                 Some("Press Go to send the convoy, or tap Blow! to drop every span.")
             }
+            Stand::Catapult(_) => Some("Pick an angle and tension, then fire into the tower."),
             Stand::Street => Some("A quiet street. Everything on it breaks off."),
             Stand::Wall => Some("Push the stick up and hit the wall."),
             Stand::Pole => Some("All of the car, on one pole."),
@@ -1786,7 +1805,9 @@ impl Game for Crash {
                 "Spans",
                 format!("{}/{}", viaduct.blown_count(), viaduct.spans.len()),
             ));
-        } else if let Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) = &self.toy {
+        } else if let Toy::Launch(_) | Toy::Shredder(_) | Toy::Alpine(_) | Toy::Catapult(_) =
+            &self.toy
+        {
             let z = view.to.cars[0].moment.stood().0.z;
             let dist = (z - self.start_z).max(0.0).round() as u32;
             facts.push(("Dist", format!("{dist} m")));

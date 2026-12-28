@@ -10,7 +10,7 @@ use super::{
     Link,
     bomb::Bomb,
     plan::LOW,
-    side::{Alpine, Shredder, Viaduct},
+    side::{Alpine, Catapult, Shredder, Viaduct},
 };
 use crate::crumple::{
     car::{Car, Tow},
@@ -1182,6 +1182,7 @@ pub enum Toy {
     Shredder(Shredder),
     Alpine(Alpine),
     Viaduct(Viaduct),
+    Catapult(Catapult),
 }
 
 impl Toy {
@@ -1205,6 +1206,7 @@ impl Toy {
             Self::Shredder(shredder) => shredder.step(cars, dt),
             Self::Alpine(alpine) => alpine.step(cars, dt),
             Self::Viaduct(viaduct) => viaduct.step(cars, dt, gravity),
+            Self::Catapult(catapult) => catapult.step(cars),
             // An explosion is more than a push. `Crash::smolder` sees to it.
             Self::None | Self::Press(_) | Self::Bomb(_) | Self::Launch(_) => {}
         }
@@ -1307,6 +1309,7 @@ impl Toy {
             Self::Shredder(shredder) => Some(&mut shredder.power),
             Self::Alpine(alpine) => Some(&mut alpine.power),
             Self::Viaduct(viaduct) => Some(&mut viaduct.power),
+            Self::Catapult(catapult) => Some(&mut catapult.power),
             Self::Bomb(bomb) => Some(&mut bomb.nook),
             _ => None,
         }
@@ -1333,14 +1336,17 @@ impl Toy {
             | Self::Launch(_)
             | Self::Shredder(_)
             | Self::Alpine(_)
-            | Self::Viaduct(_) => false,
+            | Self::Viaduct(_)
+            | Self::Catapult(_) => false,
         }
     }
 
     /// Whether the toy itself has finished moving and needs no further ticks.
     pub fn resting(&self) -> bool {
         match self {
-            Self::None | Self::Rush(_) | Self::Launch(_) | Self::Alpine(_) => true,
+            Self::None | Self::Rush(_) | Self::Launch(_) | Self::Alpine(_) | Self::Catapult(_) => {
+                true
+            }
             Self::Arm(arm) => {
                 matches!(arm.phase, Phase::Rest) && !arm.fires && arm.post.roll.is_none()
             }
@@ -1380,6 +1386,9 @@ impl Toy {
         if let (Self::Alpine(now), Self::Alpine(was)) = (&mut *self, &old) {
             now.armed = was.armed;
         }
+        if let (Self::Catapult(now), Self::Catapult(was)) = (&mut *self, &old) {
+            now.tension = was.tension;
+        }
         if let (Self::Drop(now), Self::Drop(was)) = (self, old) {
             (now.high, now.tilt) = (was.high, was.tilt);
             (now.spot, now.yaw) = (was.spot, was.yaw);
@@ -1392,6 +1401,7 @@ impl Toy {
             || matches!(self, Self::Shredder(shredder) if shredder.running)
             || matches!(self, Self::Alpine(alpine) if alpine.gone)
             || matches!(self, Self::Viaduct(viaduct) if viaduct.gone)
+            || matches!(self, Self::Catapult(catapult) if catapult.gone)
     }
 
     /// Whether a powered hazard is actively crushing or slamming into cars.
@@ -1436,6 +1446,7 @@ impl Toy {
     pub fn side_links(&self, body_pos: &impl Fn(usize) -> Vec3) -> Vec<(Vec3, Vec3, f32, Link)> {
         match self {
             Self::Shredder(shredder) => shredder.links(body_pos),
+            Self::Catapult(catapult) => catapult.links(),
             _ => Vec::new(),
         }
     }
@@ -1443,7 +1454,7 @@ impl Toy {
     /// Where its bodies belong now.
     pub fn places(&self) -> Vec<(usize, Vec3, Quat)> {
         match self {
-            Self::None | Self::Rush(_) | Self::Launch(_) => Vec::new(),
+            Self::None | Self::Rush(_) | Self::Launch(_) | Self::Catapult(_) => Vec::new(),
             Self::Shredder(shredder) => shredder
                 .kinematics()
                 .into_iter()

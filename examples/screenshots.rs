@@ -3198,5 +3198,27 @@ fn sides() -> Vec<Shot> {
                 }
             })
         }),
+        still("catapult", Rapier3d, Setup::Catapult, 0, &[], 0.0),
+        still("catapult-hit", Rapier3d, Setup::Catapult, 0, &[11, 1], 2.2),
+        still("catapult-done", Rapier3d, Setup::Catapult, 0, &[11, 1], 4.8),
+        still("catapult-fort", Rapier3d, Setup::Catapult, 2, &[11, 1], 2.5),
+        shot(
+            "catapult-clip",
+            PHONE,
+            Rapier3d,
+            Setup::Catapult,
+            |driver| {
+                with(driver, |lab| lab.show_stats = false)?;
+                play(driver, 4)?;
+                let launched = Cell::new(false);
+                film(driver, "catapult-clip", 9.0, |lab, t| {
+                    if !launched.get() && t >= 0.35 {
+                        launched.set(true);
+                        lab.sim.strike(11); // Mid angle
+                        lab.sim.strike(1); // Fire!
+                    }
+                })
+            },
+        ),
     ]
 }

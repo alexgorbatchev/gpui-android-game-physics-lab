@@ -975,6 +975,19 @@ export const entries = [
     clip: true,
   },
   {
+    code: "S67",
+    name: "Car catapult",
+    description:
+      "A realistic 2.5D side-view car slingshot in the Crash tab. Aim the launch angle and tension to fling a crumpling SUV, sedan or van into multi-story container towers, crates, barrels and perched target cars.",
+    adjustments: [
+      ["Angle", "Low, Mid or High tilts the launch trajectory before firing."],
+      ["Tension", "Cycles Soft, Hard or Full launch velocity."],
+      ["Towers", "Container stack, Twin towers and Scrap fortress."],
+    ],
+    keywords: "crash side view 2.5d car catapult slingshot launch tower containers fortress perched cars crumple realistic 3d",
+    clip: true,
+  },
+  {
     code: "G01",
     name: "Grab and throw",
     description:

@@ -8,7 +8,7 @@ use bevy::math::{Quat, Vec2, Vec3, vec3};
 use super::{
     bomb::{self, Bomb, ROUND},
     road,
-    side::{Alpine, Belt, Pendulum, Shredder, Span, Stomp, Viaduct},
+    side::{Alpine, Belt, Catapult, Pendulum, Shredder, Span, Stomp, Viaduct},
     toys::{
         Arm, BALL_SIZE, Cannon, Crane, Drop, GLOVE, HANGS, HEAD, Launch, Press, Rush, Stack, Tool,
         Toy, WEIGHT, Winch,
@@ -36,6 +36,7 @@ pub enum Stand {
     Shredder(ShredderKind),
     Alpine(AlpineKind),
     Viaduct(ViaductKind),
+    Catapult(CatapultKind),
     Street,
     Wall,
     Pole,
@@ -86,6 +87,14 @@ pub enum ViaductKind {
     WideGorge,
 }
 
+/// Which realistic side-view car catapult tower layout is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatapultKind {
+    ContainerStack,
+    TwinTowers,
+    ScrapFortress,
+}
+
 /// Framing bounds for a 2.5D side-view Crash scene.
 #[derive(Clone, Copy, Debug)]
 pub struct SideCam {
@@ -134,6 +143,11 @@ impl Stand {
                 Self::Viaduct(ViaductKind::TwinDeck),
                 Self::Viaduct(ViaductKind::WideGorge),
             ]),
+            Scene::Catapult => pick(&[
+                Self::Catapult(CatapultKind::ContainerStack),
+                Self::Catapult(CatapultKind::TwinTowers),
+                Self::Catapult(CatapultKind::ScrapFortress),
+            ]),
             Scene::Street => Self::Street,
             Scene::Stunts => pick(&[Self::Jump, Self::Deck, Self::Yard]),
             _ => pick(&[Self::Wall, Self::Pole, Self::Head, Self::Side]),
@@ -170,6 +184,7 @@ impl Stand {
                 | Self::Shredder(_)
                 | Self::Alpine(_)
                 | Self::Viaduct(_)
+                | Self::Catapult(_)
         )
     }
 
@@ -177,7 +192,11 @@ impl Stand {
     pub fn side_view(self) -> bool {
         matches!(
             self,
-            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) | Self::Viaduct(_)
+            Self::Cliff(_)
+                | Self::Shredder(_)
+                | Self::Alpine(_)
+                | Self::Viaduct(_)
+                | Self::Catapult(_)
         )
     }
 
@@ -205,6 +224,13 @@ impl Stand {
                 y_bounds: (2.0, 20.0),
                 follow_dist: (34.0, 46.0),
             },
+            Self::Catapult(_) => SideCam {
+                start_focus: Vec2::new(start.z + 2.8, start.y + 1.4),
+                start_dist: 46.0,
+                z_bounds: (-4.0, 62.0),
+                y_bounds: (2.0, 22.0),
+                follow_dist: (32.0, 44.0),
+            },
             _ => SideCam {
                 start_focus: Vec2::new(start.z + 2.6, start.y - 3.0),
                 start_dist: 37.5,
@@ -224,6 +250,7 @@ pub fn names(scene: Scene) -> &'static [&'static str] {
         Scene::Shredder => &["Stomp line", "Pendulum gauntlet", "Two-tier shredder"],
         Scene::Alpine => &["Junker valley", "Container leap", "Mega jump"],
         Scene::Viaduct => &["Canyon viaduct", "Twin trestle", "Wide gorge"],
+        Scene::Catapult => &["Container stack", "Twin towers", "Scrap fortress"],
         Scene::Crash => &["Wall", "Pole", "Head-on", "Broadside"],
         Scene::Stunts => &["Big jump", "Off the deck", "Junkyard"],
         _ => &[],
@@ -516,9 +543,11 @@ impl Stand {
         use Make::{Sedan, Suv, Van};
         match self {
             Self::Pileup => &[Van, Suv, Sedan, Sedan, Suv, Van, Sedan, Suv, Sedan],
-            Self::Cliff(_) | Self::Shredder(_) | Self::Alpine(_) | Self::Viaduct(_) => {
-                &[Sedan, Van, Suv]
-            }
+            Self::Cliff(_)
+            | Self::Shredder(_)
+            | Self::Alpine(_)
+            | Self::Viaduct(_)
+            | Self::Catapult(_) => &[Sedan, Van, Suv],
             Self::Yard | Self::Street => &[Van, Sedan],
             Self::Deck => &[Sedan, Van],
             _ => &[Sedan, Suv],
@@ -1241,6 +1270,80 @@ fn lay(stand: Stand, make: Make) -> Plan {
                 }
             };
             plan.toy = Toy::Viaduct(Viaduct::new(deck_y, convoy_speed, spans));
+        }
+        Stand::Catapult(kind) => {
+            plan.cars.clear();
+            let pad_y = 3.0;
+            // Concrete launch pedestal at z = -8..4, with car poised at z = -1.5.
+            plan.cliff(-8.0, 3.0, pad_y, 3.8);
+            plan.car(0.0, pad_y, -1.5, 0.0);
+
+            // Dynamic corrugated container helper (loose heavy prop so impacts topple towers!).
+            let loose_container = |plan: &mut Plan, z: f32, y_bottom: f32| {
+                let half = vec3(1.22, 1.3, 3.8);
+                let id = plan.add(
+                    Prop::Container,
+                    Shape::Cuboid(half),
+                    vec3(0.0, y_bottom + half.y, z),
+                    Quat::from_rotation_y(FRAC_PI_2),
+                );
+                plan.recipe.bodies[id].fixed = false;
+                plan.recipe.bodies[id].density = 350.0;
+                id
+            };
+
+            match kind {
+                CatapultKind::ContainerStack => {
+                    // Two-tier container stack with crates, barrels and a perched Sedan on top.
+                    loose_container(&mut plan, 26.0, 0.0);
+                    loose_container(&mut plan, 31.0, 0.0);
+                    loose_container(&mut plan, 28.5, 2.6);
+                    for &(x, z) in &[(-0.6, 25.0), (0.6, 25.0), (0.0, 32.5)] {
+                        plan.barrel(x, 2.6, z);
+                    }
+                    plan.crate_at(-0.5, 5.2, 26.2, 0.5, 0.05);
+                    plan.crate_at(0.5, 5.2, 26.2, 0.5, -0.05);
+                    plan.car(0.0, 5.2, 29.2, FRAC_PI_2);
+                    plan.stack(0.0, 37.0);
+                    plan.car(0.0, 0.0, 42.5, PI);
+                    plan.block(Prop::Target, 0.0, 50.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                CatapultKind::TwinTowers => {
+                    // Twin container towers with crates, barrels and perched target cars.
+                    loose_container(&mut plan, 22.0, 0.0);
+                    loose_container(&mut plan, 22.0, 2.6);
+                    plan.crate_at(0.0, 5.2, 22.0, 0.55, 0.04);
+                    plan.crate_at(0.0, 6.3, 22.0, 0.55, -0.04);
+
+                    plan.stack(0.0, 28.5);
+                    plan.car(0.0, 0.0, 29.0, FRAC_PI_2);
+
+                    loose_container(&mut plan, 35.5, 0.0);
+                    loose_container(&mut plan, 35.5, 2.6);
+                    loose_container(&mut plan, 35.5, 5.2);
+                    plan.car(0.0, 7.8, 35.5, FRAC_PI_2);
+                    plan.barrel(-0.6, 7.8, 33.8);
+                    plan.barrel(0.6, 7.8, 37.2);
+                    plan.block(Prop::Target, 0.0, 46.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+                CatapultKind::ScrapFortress => {
+                    // Three-story scrapyard fortress with perched target cars on tiers 2 and 3.
+                    loose_container(&mut plan, 24.0, 0.0);
+                    loose_container(&mut plan, 31.0, 0.0);
+                    loose_container(&mut plan, 38.0, 0.0);
+                    loose_container(&mut plan, 27.5, 2.6);
+                    loose_container(&mut plan, 34.5, 2.6);
+                    loose_container(&mut plan, 31.0, 5.2);
+                    plan.car(0.0, 5.2, 25.5, FRAC_PI_2);
+                    plan.car(0.0, 7.8, 31.0, PI);
+                    for &(x, z) in &[(-0.5, 35.5), (0.5, 35.5), (0.0, 38.5)] {
+                        plan.barrel(x, 2.6, z);
+                    }
+                    plan.stack(0.0, 44.0);
+                    plan.block(Prop::Target, 0.0, 52.0, vec3(3.4, 1.6, 0.9), 0.0);
+                }
+            }
+            plan.toy = Toy::Catapult(Catapult::new(2.0, pad_y));
         }
         Stand::Street => road::lay(&mut plan),
     }

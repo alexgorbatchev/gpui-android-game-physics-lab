@@ -10,7 +10,7 @@
   },
   "B04": {
     "src/ui.rs#fn scene_sheet(": "2f83ab8b9f20",
-    "src/scene.rs#pub fn name(self)": "b05e2ec378ec"
+    "src/scene.rs#pub fn name(self)": "9188c4266b5d"
   },
   "B05": {
     "src/ui.rs#fn segments<": "b206ff52a774"
@@ -40,7 +40,7 @@
   },
   "B12": {
     "src/ui.rs#fn scene_sheet(": "2f83ab8b9f20",
-    "src/scene.rs#pub fn engines(self)": "334f7450dece",
+    "src/scene.rs#pub fn engines(self)": "40f0c856dff7",
     "src/lab.rs#pub fn open(": "cc2aa8d9f74d"
   },
   "G01": {
@@ -390,8 +390,8 @@
     "src/stage/highrise/mod.rs": "7632c3bce8f8"
   },
   "S42": {
-    "src/games/crash/mod.rs": "4b94661c4913",
-    "src/games/crash/plan.rs": "9191a4bd8057",
+    "src/games/crash/mod.rs": "096863250f67",
+    "src/games/crash/plan.rs": "632660edbc86",
     "src/crumple/car.rs": "0d48bba63f6c",
     "src/crumple/drive.rs": "a62a5a24e74a",
     "src/crumple/health.rs": "44ce4aa850c8",
@@ -436,7 +436,7 @@
     "src/stage/wreck/street.rs": "e0c7e0aa848d"
   },
   "S50": {
-    "src/games/crash/plan.rs": "9191a4bd8057",
+    "src/games/crash/plan.rs": "632660edbc86",
     "src/stage/wreck/props.rs": "282a56efc34c"
   },
   "S51": {
@@ -502,6 +502,10 @@
   "S66": {
     "src/games/crash/side.rs#pub struct Span": "946a7af6eb67",
     "src/games/crash/side.rs#pub struct Viaduct": "171fec785b10"
+  },
+  "S67": {
+    "src/games/crash/side.rs#pub const SLING_ANGLES": "a03e394b2856",
+    "src/games/crash/side.rs#pub struct Catapult": "1a46dc1e3aab"
   },
   "T01": {
     "src/ui.rs#fn tweak_sheet(": "af08b2c2e548"

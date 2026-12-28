@@ -296,6 +296,15 @@ export default {
       seconds: 9,
       poster: 0.48,
     },
+    S67: {
+      source: [
+        ...code("games/crash/side", "pub const SLING_ANGLES", "pub struct Catapult"),
+      ],
+      scene: scene("catapult-clip"),
+      ...phone,
+      seconds: 9,
+      poster: 0.40,
+    },
 
     G01: {
       source: [...code("lab", "pub fn press("), ...code("sim", "pub fn grab(", "fn tug(")],

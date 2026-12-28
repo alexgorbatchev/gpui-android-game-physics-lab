@@ -559,3 +559,94 @@ impl Viaduct {
         std::mem::take(&mut self.blasts)
     }
 }
+
+/// Launch angles (radians) and speeds (m/s) for Car catapult.
+pub const SLING_ANGLES: [f32; 3] = [0.32, 0.46, 0.64];
+pub const SLING_SPEEDS: [f32; 3] = [15.5, 19.5, 24.0];
+pub const SLING_LABELS: [&str; 3] = ["Soft ›", "Hard ›", "Full ›"];
+
+/// Side-view ballistic car slingshot hurling a full crumple car into multi-story towers.
+#[derive(Clone, Debug)]
+pub struct Catapult {
+    /// Selected launch angle index (`0 = Low, 1 = Mid, 2 = High`).
+    pub power: usize,
+    /// Selected tension index (`0 = Soft, 1 = Hard, 2 = Full`).
+    pub tension: usize,
+    pub gone: bool,
+    pub fork_z: f32,
+    pub fork_y: f32,
+    pub pad_y: f32,
+    pub car_at: Vec3,
+}
+
+impl Catapult {
+    pub fn new(fork_z: f32, pad_y: f32) -> Self {
+        Self {
+            power: 1,
+            tension: 1,
+            gone: false,
+            fork_z,
+            fork_y: pad_y + 4.4,
+            pad_y,
+            car_at: vec3(0.0, pad_y + 0.8, fork_z - 3.0),
+        }
+    }
+
+    pub fn cycle_tension(&mut self) {
+        if !self.gone {
+            self.tension = (self.tension + 1) % SLING_SPEEDS.len();
+        }
+    }
+
+    pub fn go(&mut self, cars: &mut [Car]) {
+        if std::mem::replace(&mut self.gone, true) {
+            return;
+        }
+        let angle = SLING_ANGLES[self.power];
+        let speed = SLING_SPEEDS[self.tension];
+        let (s, c) = angle.sin_cos();
+        cars[0].handbrake = false;
+        cars[0].push(vec3(0.0, speed * s, speed * c));
+    }
+
+    pub fn step(&mut self, cars: &[Car]) {
+        self.car_at = cars[0].at;
+    }
+
+    pub fn links(&self) -> Vec<(Vec3, Vec3, f32, Link)> {
+        let mut out = Vec::new();
+        // Slingshot steel fork posts standing behind the lane (+x) and beside the launch pad.
+        let far_base = vec3(2.5, self.pad_y, self.fork_z);
+        let far_tip = vec3(2.5, self.fork_y, self.fork_z);
+        out.push((far_base, far_tip, 0.22, Link::Yellow));
+        // Diagonal brace behind the fork.
+        out.push((
+            vec3(2.5, self.pad_y, self.fork_z - 3.6),
+            far_tip,
+            0.16,
+            Link::Yellow,
+        ));
+        // Elastic sling bands: taut from fork tips to the car's front tow point while poised.
+        let anchor = if self.gone {
+            vec3(1.2, self.pad_y + 0.8, self.fork_z + 0.6)
+        } else {
+            self.car_at + vec3(0.0, 0.15, 1.85)
+        };
+        out.push((far_tip, anchor, 0.08, Link::Rope));
+        out.push((
+            vec3(2.5, self.fork_y - 0.9, self.fork_z),
+            anchor,
+            0.08,
+            Link::Rope,
+        ));
+        // Aiming guide rod cleanly ahead of the fork showing the selected launch angle.
+        if !self.gone {
+            let angle = SLING_ANGLES[self.power];
+            let (s, c) = angle.sin_cos();
+            let from = vec3(0.0, self.pad_y + 1.0, self.fork_z + 0.8);
+            let to = from + vec3(0.0, s, c) * (3.2 + self.tension as f32 * 1.4);
+            out.push((from, to, 0.06, Link::Yellow));
+        }
+        out
+    }
+}
